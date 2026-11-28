@@ -5,15 +5,56 @@ from pathlib import Path
 import subprocess
 
 
+def _program_files_x86():
+    """Locate the 32-bit Program Files root without trusting the environment.
+
+    Callers may run with a cleared environment (the avatar worker is started
+    with only PATH/INCLUDE/LIB forwarded), so the installer cannot be found
+    through `ProgramFiles(x86)` alone; the registry value is authoritative.
+    """
+    import winreg
+    value = os.environ.get('ProgramFiles(x86)')
+    if value:
+        return value
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                r'SOFTWARE\Microsoft\Windows\CurrentVersion', 0,
+                winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+            return winreg.QueryValueEx(key, 'ProgramFilesDir (x86)')[0]
+    except OSError:
+        return r'C:\Program Files (x86)'
+
+
+def _installer_environment():
+    """Give vswhere the variables its instance store is keyed on.
+
+    A sealed worker keeps only PATH/INCLUDE/LIB and SystemRoot, so vswhere
+    cannot read `%ProgramData%\\Microsoft\\VisualStudio\\Packages\\_Instances`
+    and reports no installation even when one is installed.
+    """
+    environment = dict(os.environ)
+    system_root = environment.get('SystemRoot') or r'C:\Windows'
+    drive = Path(system_root).drive or 'C:'
+    for name, value in {
+        'SystemRoot': system_root,
+        'SystemDrive': drive,
+        'ProgramData': f'{drive}\\ProgramData',
+        'ProgramFiles': f'{drive}\\Program Files',
+        'ProgramFiles(x86)': f'{drive}\\Program Files (x86)',
+    }.items():
+        environment.setdefault(name, value)
+    return environment
+
+
 def discover_compiler():
     import winreg
-    program_files = os.environ.get('ProgramFiles(x86)')
-    if not program_files:
+    vswhere = Path(_program_files_x86())/'Microsoft Visual Studio/Installer/vswhere.exe'
+    if not vswhere.is_file():
         raise RuntimeError('GEMM_NATIVE_COMPILER_UNAVAILABLE')
-    vswhere = Path(program_files)/'Microsoft Visual Studio/Installer/vswhere.exe'
     result = subprocess.run([str(vswhere), '-latest', '-prerelease', '-products', '*',
         '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-format', 'json', '-utf8'],
-        capture_output=True, text=True, encoding='utf-8-sig', timeout=10, check=True)
+        capture_output=True, text=True, encoding='utf-8-sig', timeout=10, check=True,
+        env=_installer_environment())
     installations = json.loads(result.stdout)
     if not installations:
         raise RuntimeError('GEMM_NATIVE_COMPILER_UNAVAILABLE')

@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import sys
 
 
 def configure_windows_compiler(discover=None):
@@ -22,6 +23,22 @@ def configure_windows_compiler(discover=None):
     return dict(compiler=str(cc), include_paths=len(includes), library_paths=len(libraries))
 
 
+def ensure_native_compiler():
+    """Make an MSVC toolchain reachable from this process before compiling.
+
+    The engine starts the worker with a cleared environment and forwards only
+    INCLUDE/LIB/PATH, which are absent when the desktop app is launched from
+    Explorer rather than a developer shell. Inheriting a configured toolchain
+    is preferred; otherwise the installed one is discovered in-process so that
+    torch.compile does not fail with a missing-compiler error.
+    """
+    if sys.platform != 'win32':
+        return None
+    if os.environ.get('INCLUDE') and os.environ.get('LIB'):
+        return None
+    return configure_windows_compiler()
+
+
 @contextmanager
 def gemm_autotune_candidate(torch, pipeline):
     saved = list(pipeline.model.blocks)
@@ -38,6 +55,7 @@ def gemm_autotune_candidate(torch, pipeline):
             pipeline.model.blocks[index] = block
 
 def install(torch, pipeline, eager_sdpa=False, blocks=False):
+    ensure_native_compiler()
     torch._dynamo.config.suppress_errors = False
     if eager_sdpa:
         # Explicit measured graph boundary: keep the actual cuDNN SDPA call in

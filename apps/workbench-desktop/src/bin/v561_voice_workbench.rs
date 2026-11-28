@@ -109,19 +109,36 @@ fn find_root(start: &Path) -> Option<PathBuf> {
     }
     None
 }
-/// Pick the first Python that can import the worker's base dependencies:
-/// `google.protobuf` (wire), `numpy` and `soxr`. Missing any one makes the
-/// worker die before it can write a startup-failure record, so Prepare stalls
-/// for the whole maintenance window with no usable error. Heavier model
-/// dependencies (CUDA torch / flash_head) are a separate readiness check and
-/// are reported by the engine as MODEL_PREPARATION_FAILED. Candidates: explicit
-/// env override, repo-local venv, then PATH.
+/// Pick the first Python that can actually run the whole avatar worker. Two
+/// dependency layers are checked separately because they fail differently:
+/// the wire layer (`google.protobuf`, `numpy`, `soxr`) kills the worker before
+/// it can write a startup-failure record, while a missing CUDA torch only
+/// shows up as MODEL_PREPARATION_FAILED with the worker log as the sole clue.
+/// The repo-local FlashHead venv carries both layers; the worker venv carries
+/// only the wire layer, so it must not win just because it is found first.
+fn python_imports(python: &Path, code: &str) -> bool {
+    std::process::Command::new(python)
+        .arg("-c")
+        .arg(code)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
 fn python_executable(root: &Path) -> Result<PathBuf, String> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(value) = std::env::var_os("NAI_V561_PYTHON") {
         candidates.push(PathBuf::from(value));
     }
-    candidates.push(root.join("target-windows/v561-worker-python/Scripts/python.exe"));
+    for relative in [
+        "target-windows/flashhead-venv/Scripts/python.exe",
+        "target-windows/v561-worker-python/Scripts/python.exe",
+    ] {
+        let candidate = root.join(relative);
+        if !candidates.contains(&candidate) {
+            candidates.push(candidate);
+        }
+    }
     if let Some(paths) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&paths) {
             let candidate = dir.join("python.exe");
@@ -131,26 +148,30 @@ fn python_executable(root: &Path) -> Result<PathBuf, String> {
         }
     }
     let mut found_any = false;
+    let mut found_wire = false;
     for candidate in candidates {
         if !candidate.is_file() {
             continue;
         }
         found_any = true;
-        let usable = std::process::Command::new(&candidate)
-            .arg("-c")
-            .arg("import google.protobuf.internal.builder, numpy, soxr")
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success());
-        if usable {
+        if !python_imports(
+            &candidate,
+            "import google.protobuf.internal.builder, numpy, soxr",
+        ) {
+            continue;
+        }
+        found_wire = true;
+        if !python_imports(&candidate, "import torch") {
+            continue;
+        }
+        if python_imports(&candidate, "import torch; assert torch.cuda.is_available()") {
             return Ok(candidate);
         }
     }
-    let code = if found_any {
-        "PYTHON_DEPS_MISSING"
-    } else {
-        "PYTHON_MISSING"
+    let code = match (found_any, found_wire) {
+        (_, true) => "PYTHON_CUDA_UNAVAILABLE",
+        (true, false) => "PYTHON_DEPS_MISSING",
+        _ => "PYTHON_MISSING",
     };
     Err(code.into())
 }
