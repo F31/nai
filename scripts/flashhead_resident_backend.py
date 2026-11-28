@@ -54,8 +54,9 @@ class Backend:
         self.inference.get_base_data(self.pipeline, path, self.config['seed'], False)
 
     def _infer_block(self, history):
-        """Shared GPU algorithm; callers own no-grad/SDPA and task lifetime."""
+        """Shared GPU algorithm; callers own no-grad/task lifetime."""
         from avatar_compute_profile import BlockProfile
+        from torch.nn.attention import SDPBackend, sdpa_kernel
         profile = BlockProfile(self.torch.cuda)
         params = self.params
         end = params['cached_audio_duration'] * params['tgt_fps']
@@ -63,7 +64,10 @@ class Backend:
             self.np.asarray(history, dtype=self.np.float32), end-params['frame_num'], end)
         profile.feature_done()
         with profile.video_stages(self.pipeline, params['sample_steps']):
-            frames = self.inference.run_pipeline(self.pipeline, embedding)[params['motion_frames_num']:]
+            # cuDNN attention is a video-model decision only. The wav2vec2
+            # audio encoder runs in fp32 and needs the math kernel.
+            with sdpa_kernel(SDPBackend.CUDNN_ATTENTION):
+                frames = self.inference.run_pipeline(self.pipeline, embedding)[params['motion_frames_num']:]
         profile.submitted()
         self._compute_profile = profile
         return frames
@@ -83,7 +87,6 @@ class Backend:
         import librosa
         from v561 import avatar_worker_pb2 as wire
         from avatar_frame_prefix import to_host_prefix
-        from torch.nn.attention import SDPBackend, sdpa_kernel
         from avatar_owner_frames import OwnerFrames
         from avatar_delivery import Delivery, intersection_ns
         np, torch, params, c = self.np, self.torch, self.params, self.config
@@ -117,7 +120,7 @@ class Backend:
                 stats.padded_feature_samples+=step-len(block)
                 history.extend(np.pad(block, (0, step-len(block))).tolist())
                 compute_at=time.monotonic_ns()
-                with torch.no_grad(), sdpa_kernel(SDPBackend.CUDNN_ATTENTION):
+                with torch.no_grad():
                     frames = self._infer_block(history)
                     torch.cuda.synchronize()
                     job.check()

@@ -55,7 +55,6 @@ class StreamRender:
         self.job.check()
 
     def _block(self, block):
-        from torch.nn.attention import SDPBackend, sdpa_kernel
         self._guard()
         b = self.backend
         np, torch = b.np, b.torch
@@ -63,7 +62,7 @@ class StreamRender:
             raise ValueError('FEATURE_OFFSET')
         self.history.extend(block.samples.tolist())
         compute_at = time.monotonic_ns()
-        with torch.no_grad(), sdpa_kernel(SDPBackend.CUDNN_ATTENTION):
+        with torch.no_grad():
             frames = b._infer_block(self.history)
             torch.cuda.synchronize()
             self.job.check()

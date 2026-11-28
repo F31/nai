@@ -189,21 +189,32 @@ fn default_config(live: &Live) -> Result<PathBuf, String> {
     let runtime = &live.runtime;
     fs::create_dir_all(runtime).map_err(|_| "DEFAULT_WRITE_FAILED")?;
 
-    let model_dir = root.join("target-windows/models/SoulX-FlashHead-1_3B/Model_Lite");
+    // FlashHeadPipeline joins `Model_Lite` and `VAE_LTX` onto checkpoint_dir,
+    // so this must be the model family root rather than the Lite subfolder.
+    let model_dir = root.join("target-windows/models/SoulX-FlashHead-1_3B");
+    let model_lite = model_dir.join("Model_Lite");
+    let model_vae = model_dir.join("VAE_LTX");
     let wav2vec_dir = root.join("target-windows/models/wav2vec2-base-960h");
     let portrait = root.join("docs/jjf.jpg");
     // Resident::start requires this exact file name (avatar_stream wire protocol).
     let worker = root.join("scripts/flashhead_stream_worker.py");
     let scripts = root.join("scripts");
     let contracts = root.join("packages/contracts-python/src/generated");
+    // FlashHead resolves `flash_head/configs/*.yaml` relative to the worker's
+    // working directory, so upstream_dir must be the checked-out upstream
+    // package, not the repo's `scripts` (which only holds our glue modules).
+    let upstream = root.join("target-windows/flashhead-upstream");
     let source_wav = root.join("target-windows/v561-qwen-restart-check.wav");
     for (path, code) in [
         (&model_dir, "MODEL_MISSING"),
+        (&model_lite, "MODEL_LITE_MISSING"),
+        (&model_vae, "MODEL_VAE_MISSING"),
         (&wav2vec_dir, "WAV2VEC_MISSING"),
         (&portrait, "PORTRAIT_MISSING"),
         (&worker, "WORKER_MISSING"),
         (&scripts, "WORKER_DEPS_MISSING"),
         (&contracts, "CONTRACTS_MISSING"),
+        (&upstream, "UPSTREAM_MISSING"),
     ] {
         if !path.exists() {
             return Err(code.into());
@@ -229,7 +240,7 @@ fn default_config(live: &Live) -> Result<PathBuf, String> {
         &serde_json::json!({
             "safetensors_backend": "mmap",
             "python": python,
-            "upstream_dir": scripts,
+            "upstream_dir": upstream,
             "dependency_dirs": [scripts, contracts],
             "model_dir": model_dir,
             "wav2vec_dir": wav2vec_dir,
