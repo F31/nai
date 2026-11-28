@@ -27,9 +27,24 @@ impl Drop for Reader {
         let _ = self.child.wait();
     }
 }
+/// The worker owns its pool through Python's `multiprocessing.shared_memory`,
+/// so a `.py` copier keeps the reader on exactly that mapping flavour without
+/// needing a native helper; anything else is spawned as an executable.
+fn reader_command(binary: &Path, python: &Path) -> Command {
+    if binary
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("py"))
+    {
+        let mut command = Command::new(python);
+        command.arg("-B").arg(binary);
+        command
+    } else {
+        Command::new(binary)
+    }
+}
 impl Reader {
-    fn start(binary: &Path, name: &str, bytes: u64) -> Result<Self, Error> {
-        let mut command = Command::new(binary);
+    fn start(binary: &Path, python: &Path, name: &str, bytes: u64) -> Result<Self, Error> {
+        let mut command = reader_command(binary, python);
         command.env_clear();
         for key in ["SystemRoot", "WINDIR"] {
             if let Some(value) = std::env::var_os(key) {
@@ -41,7 +56,7 @@ impl Reader {
             .arg(bytes.to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(Stdio::inherit());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -191,12 +206,18 @@ impl Ingress {
         metadata: FrameRef,
         name: &str,
         binary: &Path,
+        python: &Path,
         op: &Operation,
     ) -> Result<(Frame, FrameRelease), Error> {
         op.check()?;
         self.validate(&metadata, name)?;
         if self.reader.is_none() {
-            self.reader = Some(Reader::start(binary, name, metadata.payload_bytes * 3)?);
+            self.reader = Some(Reader::start(
+                binary,
+                python,
+                name,
+                metadata.payload_bytes * 3,
+            )?);
         }
         let pixels = self.reader.as_ref().ok_or(Error::IoFailed)?.read(
             u64::from(metadata.slot_index.ok_or(Error::ProtocolError)?) * metadata.payload_bytes,
@@ -254,5 +275,22 @@ mod tests {
         let mut ingress = Ingress::new(7, 24000, 256, 256).unwrap();
         assert!(ingress.own(frame(), "wnsm_valid", vec![1; 262144]).is_err());
         assert_eq!(ingress.count(), 0);
+    }
+    #[test]
+    fn script_readers_run_under_the_worker_interpreter() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("avatar_mapping_reader.py");
+        std::fs::write(&script, b"").unwrap();
+        let python = dir.path().join("python.exe");
+        let command = reader_command(&script, &python);
+        assert_eq!(command.get_program(), python.as_os_str());
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            vec![std::ffi::OsStr::new("-B"), script.as_os_str()]
+        );
+        let binary = dir.path().join("reader.exe");
+        let command = reader_command(&binary, &python);
+        assert_eq!(command.get_program(), binary.as_os_str());
+        assert_eq!(command.get_args().count(), 0);
     }
 }

@@ -433,9 +433,13 @@ impl Resident {
             t.samples,
             t.eos,
         )?;
-        let (frame, release) =
-            t.ingress
-                .read(f, &e.mapping_name, &self.config.mapping_reader, &t.op)?;
+        let (frame, release) = t.ingress.read(
+            f,
+            &e.mapping_name,
+            &self.config.mapping_reader,
+            &self.config.python,
+            &t.op,
+        )?;
         t.op.check()?;
         accept(frame)?;
         t.op.check()?;

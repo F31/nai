@@ -18,6 +18,7 @@ errors.PYTHON_MISSING = '未找到本机 Python 解释器，无法启动形象 w
 errors.PYTHON_DEPS_MISSING = '本机 Python 缺少形象 worker 依赖（protobuf/numpy/soxr），无法生成默认配置；请安装后重试或选择已有配置。';
 errors.PYTHON_CUDA_UNAVAILABLE = '本机 Python 缺少可用的 CUDA torch，数字人画面无法预热；请准备 FlashHead 运行环境（torch cu128 与可见 GPU）后重试，或选择已有配置。';
 errors.MODEL_MISSING = '默认 FlashHead 模型缺失，未生成配置。';
+errors.MAPPING_READER_MISSING = '缺少画面读取脚本（scripts/avatar_mapping_reader.py），未生成配置。';
 errors.WAV2VEC_MISSING = '默认 wav2vec 模型缺失，未生成配置。';
 errors.PORTRAIT_MISSING = '默认授权肖像缺失，未生成配置。';
 errors.WORKER_MISSING = '默认形象 worker 脚本缺失，未生成配置。';

@@ -184,6 +184,7 @@ pub struct Resident {
     pub warmup: nai_contracts::v561_avatar::WarmupStats,
     portrait: Vec<u8>,
     mapping_reader: PathBuf,
+    python: PathBuf,
     width: u32,
     height: u32,
     frame_num: u32,
@@ -275,6 +276,7 @@ impl Resident {
             warmup: Default::default(),
             portrait,
             mapping_reader: config.mapping_reader.clone(),
+            python: config.python.clone(),
             width: config.width,
             height: config.height,
             frame_num: config.frame_num,
@@ -395,8 +397,13 @@ impl Resident {
                 Ok(Kind::Frame) if accepted && event.busy => {
                     let result = (|| {
                         let frame = event.frame.ok_or(Error::ProtocolError)?;
-                        let (frame, release) =
-                            ingress.read(frame, &event.mapping_name, &self.mapping_reader, op)?;
+                        let (frame, release) = ingress.read(
+                            frame,
+                            &event.mapping_name,
+                            &self.mapping_reader,
+                            &self.python,
+                            op,
+                        )?;
                         op.check()?;
                         accept(frame)?;
                         op.check()?;

@@ -249,11 +249,16 @@ fn default_config(live: &Live) -> Result<PathBuf, String> {
 
     let avatar_config = runtime.join("default-avatar.json");
     let tts_config = runtime.join("default-tts.json");
-    let mapping_reader = runtime.join("default-mapping.json");
+    // The worker publishes frames through Python's shared-memory pool, so the
+    // copier the engine spawns is the script that maps exactly that flavour;
+    // a placeholder file used to sit here and the first frame read failed.
+    let mapping_reader = root.join("scripts/avatar_mapping_reader.py");
+    if !mapping_reader.is_file() {
+        return Err("MAPPING_READER_MISSING".into());
+    }
     let temp_dir = runtime.join("avatar-temp");
     let reference_file = runtime.join("default-reference.wav");
     fs::create_dir_all(&temp_dir).map_err(|_| "DEFAULT_WRITE_FAILED")?;
-    fs::write(&mapping_reader, b"{}").map_err(|_| "DEFAULT_WRITE_FAILED")?;
     reference_wav(&reference_file, &source_wav)?;
 
     write_json(
@@ -299,7 +304,12 @@ fn default_config(live: &Live) -> Result<PathBuf, String> {
             "avatar_config": avatar_config,
             "tts_config": tts_config,
             "worker": worker,
-            "prefill_samples": 2400,
+            // The device keeps PCM and video on one gate, so the first block's
+            // compute time is what the prefill must absorb: measured 2.1s for
+            // the first 1.6s block at 768² on this machine, with later blocks
+            // faster than realtime. A 0.1s prefill starved the device on every
+            // play (NAI_STREAM_DEVICE_UNDERRUN); 2s completes.
+            "prefill_samples": 48000,
             "tts_warmup_text": "你好，这是数字人直播。",
             "prepared_cache": {
                 "max_bytes": 67108864,
