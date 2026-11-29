@@ -68,7 +68,7 @@ test('new local generation shows elapsed and Stop; cached playback never claims 
  Module._extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
  try {
   for(const code of ['PLAYING','PLAYING_PREPARED','GENERATING_ANSWER']) {
-   let hook=0;const api=load({useEffect(){},useState(initial){return [hook++===0?{...initial,kind:4,busy:true,code,requestSequence:3n,visualPrepared:true,ttsPrepared:true}:initial,()=>{}];}});
+   let hook=0;const api=load({useRef(v){return {current:v};},useEffect(){},useState(initial){return [hook++===0?{...initial,kind:4,busy:true,code,requestSequence:3n,visualPrepared:true,ttsPrepared:true}:initial,()=>{}];}});
    const html=require('react-dom/server').renderToStaticMarkup(require('react').createElement(api.Voice));
    assert.equal(html.includes('本次已用'),code!=='PLAYING_PREPARED');
    const stop=html.match(/<button[^>]*class="stop"[^>]*>停止<\/button>/)[0];assert.ok(!stop.includes('disabled'));
@@ -91,13 +91,27 @@ test('elapsed uses monotonic difference and timer is removed when operation ends
  }finally{global.window=previous;global.setInterval=oldSet;global.clearInterval=oldClear;}
 });
 
+test('repeat loop states how many times it replayed instead of a bare flag',()=>{
+ const previous=global.window,oldTs=Module._extensions['.ts'];
+ global.window={};
+ Module._extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
+ try {
+  const {loopStatus}=load();
+  assert.equal(loopStatus(false,0),'');
+  assert.equal(loopStatus(false,7),'');
+  assert.equal(loopStatus(true,0),'循环播放已启用。');
+  assert.equal(loopStatus(true,1),'循环播放已启用（已重播 1 次）。');
+  assert.equal(loopStatus(true,12),'循环播放已启用（已重播 12 次）。');
+ } finally {global.window=previous;if(oldTs)Module._extensions['.ts']=oldTs;else delete Module._extensions['.ts'];}
+});
+
 test('AI answer is enabled only during cached narration and never auto invoked',()=>{
  const previous=global.window,oldTs=Module._extensions['.ts'];
  global.window={__TAURI__:{core:{invoke(){throw Error('no automatic model call');}}}};
  Module._extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
  try {
   for(const code of ['PLAYING_PREPARED','GENERATING_ANSWER','PLAYING','STOPPED']) {
-   let hook=0; const api=load({useEffect(){},useState(initial){const i=hook++;return [i===0?{...initial,kind:code==='STOPPED'?6:4,busy:code!=='STOPPED',code,visualPrepared:true,ttsPrepared:true}:i===6?'介绍什么？':initial,()=>{}];}});
+   let hook=0; const api=load({useRef(v){return {current:v};},useEffect(){},useState(initial){const i=hook++;return [i===0?{...initial,kind:code==='STOPPED'?6:4,busy:code!=='STOPPED',code,visualPrepared:true,ttsPrepared:true}:i===6?'介绍什么？':initial,()=>{}];}});
    const html=require('react-dom/server').renderToStaticMarkup(require('react').createElement(api.Voice));
    const button=html.match(/<button[^>]*>AI回答<\/button>/)[0];
    assert.equal(button.includes('disabled'),code!=='PLAYING_PREPARED');

@@ -7,8 +7,11 @@ test('AV workbench renders explicit actions and browser preview never invokes mo
   const file=path.resolve('apps/workbench-desktop/ui/v561-voice.tsx');
   const source=fs.readFileSync(file,'utf8').replace("import './v561-voice.css';",'').replace(/createRoot\(document\.getElementById\('root'\)!\)\.render\(<Voice\s*\/>\);/,'');
   const compiled=new Module(file);compiled.filename=file;compiled.paths=Module._nodeModulePaths(path.dirname(file));
+  const React=require('react');
+  const ownRequire=Module.prototype.require.bind(compiled);
+  compiled.require=id=>id==='react'?React:ownRequire(id);
   compiled._compile(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText,file);
-  const html=require('react-dom/server').renderToStaticMarkup(require('react').createElement(compiled.exports.Voice));
+  const html=require('react-dom/server').renderToStaticMarkup(React.createElement(compiled.exports.Voice));
   for(const label of ['准备数字人','播放已备内容','生成并播放','停止','设置','网页预览不会调用模型'])assert.ok(html.includes(label),label);
   assert.match(html, /<button class="primary" disabled="">播放已备内容<\/button>/);
   assert.ok(html.includes('准备讲解内容'));assert.match(compiled.exports.message('CONTENT_NOT_PREPARED'),/未自动生成/);
