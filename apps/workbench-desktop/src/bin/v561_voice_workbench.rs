@@ -205,6 +205,14 @@ fn reference_wav(path: &Path, source: &Path) -> Result<(), String> {
 }
 fn default_config(live: &Live) -> Result<PathBuf, String> {
     use sha2::{Digest, Sha256};
+    // Geometry and sentence length are shared by the avatar config, the TTS
+    // limits and the prepared-cache budget; keeping them in one place stops the
+    // three from drifting apart (a cache sized for 512² silently caps 768²).
+    const FRAME_WIDTH: u32 = 768;
+    const FRAME_HEIGHT: u32 = 768;
+    const FRAME_NUM: u32 = 49;
+    const MAX_SAMPLES: u64 = 144_000;
+    const SAMPLES_PER_FRAME: u64 = 960;
     let root = find_root(&live.runtime).ok_or("DEFAULT_ASSETS_MISSING")?;
     let python = python_executable(&root)?;
     let runtime = &live.runtime;
@@ -275,9 +283,9 @@ fn default_config(live: &Live) -> Result<PathBuf, String> {
             "portrait_authorized": true,
             "mapping_reader": mapping_reader,
             "temp_dir": temp_dir,
-            "width": 768,
-            "height": 768,
-            "frame_num": 49,
+            "width": FRAME_WIDTH,
+            "height": FRAME_HEIGHT,
+            "frame_num": FRAME_NUM,
             "seed": 42,
             "face_ratio": 2.0,
             "timeout_ms": 45000,
@@ -293,11 +301,20 @@ fn default_config(live: &Live) -> Result<PathBuf, String> {
             "reference_file": reference_file,
             "prompt_text": "你好，这是数字人直播。<|endofprompt|>",
             "deadline_ms": 30000,
-            "max_samples": 144000
+            "max_samples": MAX_SAMPLES
         }),
     )?;
 
     let profile = runtime.join("live-session.json");
+    // The prepared cache holds one sentence per entry, so its byte budget has to
+    // cover the largest sentence the TTS surface may return rather than a fixed
+    // number chosen for a smaller geometry: at 768² one frame is 2.25 MiB, and a
+    // 6s sentence is 150 frames (~338 MiB). A 64 MiB budget fitted only 28
+    // frames, so every default sentence died in `Builder::budget` with
+    // RESOURCE_EXHAUSTED before playback could begin.
+    let frame_bytes = u64::from(FRAME_WIDTH) * u64::from(FRAME_HEIGHT) * 4;
+    let sentence_frames = MAX_SAMPLES.div_ceil(SAMPLES_PER_FRAME);
+    let sentence_bytes = frame_bytes * sentence_frames + MAX_SAMPLES * 2;
     write_json(
         &profile,
         &serde_json::json!({
@@ -312,11 +329,11 @@ fn default_config(live: &Live) -> Result<PathBuf, String> {
             "prefill_samples": 48000,
             "tts_warmup_text": "你好，这是数字人直播。",
             "prepared_cache": {
-                "max_bytes": 67108864,
+                "max_bytes": sentence_bytes,
                 "ttl_ms": 600000,
                 "max_entries": 4,
-                "max_total_bytes": 268435456,
-                "prefetch_max_bytes": 33554432
+                "max_total_bytes": sentence_bytes * 4,
+                "prefetch_max_bytes": frame_bytes * u64::from(FRAME_NUM)
             }
         }),
     )?;
