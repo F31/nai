@@ -28,6 +28,11 @@ impl Provider {
         Self::with_samples(fail_second, 4800, false)
     }
     fn with_samples(fail_second: bool, samples: u64, silent: bool) -> Self {
+        Self::with_sequence(fail_second, vec![samples], silent)
+    }
+    /// Each request takes the next length in `sequence`; the last entry repeats,
+    /// so a single entry means every attempt answers the same.
+    fn with_sequence(fail_second: bool, sequence: Vec<u64>, silent: bool) -> Self {
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let endpoint = format!("http://{}/inference_zero_shot", server.server_addr());
         let directory = tempfile::tempdir().unwrap();
@@ -72,12 +77,13 @@ impl Provider {
                     seen.lock().unwrap().push(text.clone());
                     index += 1;
                     let id = format!("{index:032x}");
-                    let pcm = vec![if silent { 0 } else { value }; (samples * 2) as usize];
+                    let take = sequence[(index as usize - 1).min(sequence.len() - 1)];
+                    let pcm = vec![if silent { 0 } else { value }; (take * 2) as usize];
                     let hash = Sha256::digest(&pcm)
                         .iter()
                         .map(|b| format!("{b:02x}"))
                         .collect::<String>();
-                    evidence.insert(id.clone(),serde_json::json!({"protocol":"nai.cosyvoice.completion.v1","request_id":id,"instance_id":"a".repeat(32),"state":if fail_second && text=="第二句。" {"failed"}else{"completed"},"samples":samples,"sha256":hash}));
+                    evidence.insert(id.clone(),serde_json::json!({"protocol":"nai.cosyvoice.completion.v1","request_id":id,"instance_id":"a".repeat(32),"state":if fail_second && text=="第二句。" {"failed"}else{"completed"},"samples":take,"sha256":hash}));
                     let mut response = tiny_http::Response::from_data(pcm);
                     for (key, value) in [
                         ("X-Sample-Rate", "24000"),
@@ -140,7 +146,9 @@ use std::io::Read;
 fn a_complete_receipt_for_a_clip_that_cannot_hold_the_sentence_is_a_failure() {
     // The provider stopped after a few tokens but still reported EOS: 2 880
     // samples is 0.12 s, far less than "第一句。" needs. Length is the only
-    // evidence, so the production must fail instead of playing 0.12 s.
+    // evidence, so the production must fail instead of playing 0.12 s - and it
+    // must fail before the sink hears anything, because a rejected attempt
+    // cannot be taken back.
     for samples in [2_880, 4_319] {
         let provider = Provider::with_samples(false, samples, false);
         let root = Operation::model_task(4000).unwrap();
@@ -153,9 +161,9 @@ fn a_complete_receipt_for_a_clip_that_cannot_hold_the_sentence_is_a_failure() {
             Ok(())
         });
         assert!(matches!(result, Err(Error::Truncated)), "{samples}");
-        // Length is only known at EOS, so the short clip did reach the sink;
-        // the failure is still reported instead of being played as a sentence.
-        assert_eq!(delivered.load(Ordering::Acquire), samples);
+        assert_eq!(delivered.load(Ordering::Acquire), 0);
+        // Every attempt collapsed, so the sentence was never spoken once.
+        assert_eq!(provider.calls.lock().unwrap().len(), 3);
     }
     // One sample above the floor is still a short but possible sentence.
     let provider = Provider::with_samples(false, 4_320, false);
@@ -166,6 +174,51 @@ fn a_complete_receipt_for_a_clip_that_cannot_hold_the_sentence_is_a_failure() {
         produce(provider.config.clone(), plan, root, played, |_| Ok(())).is_ok(),
         "the floor itself must stay acceptable"
     );
+}
+
+#[test]
+fn one_collapsed_attempt_is_synthesised_again_from_silence() {
+    // The first try stops after 0.12 s and the second says the sentence. The
+    // sink must receive the sentence once, and nothing from the failed try.
+    let provider = Provider::with_sequence(false, vec![2_880, 4_800], false);
+    let operation = Operation::model_task(4000).unwrap();
+    let delivered = Arc::new(AtomicU64::new(0));
+    let seen = delivered.clone();
+    let summary = nai_workbench_engine::v561_tts::stream(
+        &provider.config,
+        "第一句。",
+        operation,
+        &mut move |bytes| {
+            seen.fetch_add(bytes.len() as u64 / 2, Ordering::AcqRel);
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(summary.samples, 4_800);
+    assert_eq!(delivered.load(Ordering::Acquire), 4_800);
+    assert_eq!(provider.calls.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn a_collapse_that_repeats_stops_after_the_measured_ceiling() {
+    // Three collapses in a row are the measured worst case, not a reason to
+    // keep trying: the sentence fails and the sink stays silent.
+    let provider = Provider::with_sequence(false, vec![2_880], false);
+    let operation = Operation::model_task(4000).unwrap();
+    let delivered = Arc::new(AtomicU64::new(0));
+    let seen = delivered.clone();
+    let result = nai_workbench_engine::v561_tts::stream(
+        &provider.config,
+        "第一句。",
+        operation,
+        &mut move |bytes| {
+            seen.fetch_add(bytes.len() as u64 / 2, Ordering::AcqRel);
+            Ok(())
+        },
+    );
+    assert!(matches!(result, Err(Error::Truncated)));
+    assert_eq!(provider.calls.lock().unwrap().len(), 3);
+    assert_eq!(delivered.load(Ordering::Acquire), 0);
 }
 
 #[test]

@@ -22,12 +22,24 @@ pub fn prepare(
     // A previous cancelled delivery may still be draining on the single server.
     // Waiting does not issue another synthesis or reset the child deadline.
     cosyvoice::wait_idle(config, operation.clone())?;
-    discard(config, text, operation, |config, text, op, accept| {
+    // Warmup owns its own counter, so it counts the requests it really issued:
+    // a collapsed clip is synthesised again, which is one more model call than
+    // the single silent delivery this used to be.
+    let (summary, _) = crate::v561_tts::verified(text, &operation, |operation| {
         *attempts += 1;
-        cosyvoice::stream(config, text, op, accept)
-    })
+        discard(
+            config,
+            text,
+            operation.clone(),
+            |config, text, op, accept| cosyvoice::stream(config, text, op, accept),
+        )
+    })?;
+    Ok(summary)
 }
 
+/// One silent delivery. A clip too short for the sentence is not judged here:
+/// the shared entry point owns that verdict, and it needs the sample count to
+/// decide whether another attempt is worth it.
 fn discard(
     config: &Config,
     text: &str,
@@ -38,7 +50,7 @@ fn discard(
         Operation,
         &mut dyn FnMut(&[u8]) -> Result<(), Error>,
     ) -> Result<Summary, Error>,
-) -> Result<Summary, Error> {
+) -> Result<(Summary, u64), Error> {
     validate_text(text)?;
     operation.check()?;
     let mut bounded = config.clone();
@@ -65,10 +77,7 @@ fn discard(
     if first.is_none() || samples == 0 || summary.samples != samples {
         return Err(Error::ProtocolError);
     }
-    // Warmup owns its own counter, so the floor is applied here rather than in
-    // the shared entry point: a provider that stops early still reports EOS.
-    nai_runtime_core::tts::verify_duration(text, samples)?;
-    Ok(summary)
+    Ok((summary, samples))
 }
 
 #[cfg(test)]
@@ -92,12 +101,28 @@ mod tests {
             transport_eof_ms: 2,
         }
     }
+    /// What `prepare` does around one attempt, so a unit test can see the same
+    /// verdict without a second copy of the retry policy.
+    fn prepared(
+        text: &str,
+        operation: Operation,
+        mut synth: impl FnMut(
+            &Config,
+            &str,
+            Operation,
+            &mut dyn FnMut(&[u8]) -> Result<(), Error>,
+        ) -> Result<Summary, Error>,
+    ) -> Result<Summary, Error> {
+        crate::v561_tts::verified(text, &operation, |operation| {
+            discard(&config(), text, operation.clone(), &mut synth)
+        })
+        .map(|(summary, _)| summary)
+    }
     #[test]
     fn silence_discards_all_chunks_and_requires_complete_sample_count() {
         let floor = nai_runtime_core::tts::minimum_samples("语音准备。");
         assert!(floor > 4800);
-        let result = discard(
-            &config(),
+        let result = prepared(
             "语音准备。",
             Operation::model_task(1000).unwrap(),
             |cfg, _, _, push| {
@@ -110,9 +135,8 @@ mod tests {
         .unwrap();
         assert_eq!(result.samples, floor);
         // A complete receipt for a clip too short to hold the sentence is not
-        // a prepared voice; the sample count alone can prove it.
-        let result = discard(
-            &config(),
+        // a prepared voice; repeating the same collapse never becomes one.
+        let result = prepared(
             "语音准备。",
             Operation::model_task(1000).unwrap(),
             |_, _, _, push| {
@@ -123,8 +147,7 @@ mod tests {
         assert!(matches!(result, Err(Error::Truncated)));
         // A provider summary that disagrees with what was delivered stays a
         // protocol fault, never a shortened but accepted preparation.
-        let result = discard(
-            &config(),
+        let result = prepared(
             "准备。",
             Operation::model_task(1000).unwrap(),
             |_, _, _, push| {
@@ -139,7 +162,7 @@ mod tests {
         for during in [true, false] {
             let op = Operation::model_task(1000).unwrap();
             let cancel = op.clone();
-            let result = discard(&config(), "准备。", op, |_, _, _, push| {
+            let result = prepared("准备。", op, |_, _, _, push| {
                 push(&[1, 0])?;
                 cancel.cancel();
                 if during {
@@ -154,8 +177,7 @@ mod tests {
     fn invalid_text_or_cancelled_parent_never_calls_synthesis() {
         for text in [" ".to_string(), "字".repeat(65)] {
             assert!(
-                discard(
-                    &config(),
+                prepared(
                     &text,
                     Operation::model_task(1000).unwrap(),
                     |_, _, _, _| panic!("must not call")
@@ -165,19 +187,13 @@ mod tests {
         }
         let op = Operation::model_task(1000).unwrap();
         op.cancel();
-        assert!(
-            discard(&config(), "准备。", op, |_, _, _, _| panic!(
-                "must not call"
-            ))
-            .is_err()
-        );
+        assert!(prepared("准备。", op, |_, _, _, _| panic!("must not call")).is_err());
     }
     #[test]
     fn malformed_or_over_budget_pcm_and_provider_failure_are_rejected() {
         for bytes in [vec![], vec![1], vec![0; 288002]] {
             assert!(
-                discard(
-                    &config(),
+                prepared(
                     "准备。",
                     Operation::model_task(1000).unwrap(),
                     |_, _, _, push| {
@@ -189,8 +205,7 @@ mod tests {
             );
         }
         assert!(matches!(
-            discard(
-                &config(),
+            prepared(
                 "准备。",
                 Operation::model_task(1000).unwrap(),
                 |_, _, _, _| Err(Error::CapabilityUnavailable)
