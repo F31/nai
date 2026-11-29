@@ -1,6 +1,6 @@
 //! One TTS producer: streaming current source and exactly one future PCM slot.
 use nai_contracts::workbench::WorkbenchError as Error;
-use nai_llm_openai::cosyvoice::{self, Config, Summary};
+use nai_llm_openai::cosyvoice::{Config, Summary};
 use nai_runtime_core::foundation::Operation;
 use std::{
     sync::{
@@ -138,7 +138,7 @@ pub struct Pipeline {
 impl Pipeline {
     pub fn new(config: Config, text: &str, root: Operation) -> Result<Self, Error> {
         Self::start(config, text, root, |config, text, op, accept| {
-            cosyvoice::stream(config, text, op, accept)
+            crate::v561_tts::stream(config, text, op, accept)
         })
     }
     fn start(

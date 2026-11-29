@@ -1,7 +1,7 @@
 //! One source producer, one bounded delivery slot; owner keeps pumping frames.
 use crate::v561_avatar_stream::Resident;
 use nai_contracts::{v561_avatar_stream::Event, workbench::WorkbenchError as Error};
-use nai_llm_openai::cosyvoice::{self, Config, Summary};
+use nai_llm_openai::cosyvoice::{Config, Summary};
 use nai_media_core::v561_frame_scheduler::Frame;
 use nai_runtime_core::foundation::Operation;
 use sha2::{Digest, Sha256};
@@ -98,7 +98,7 @@ pub fn generate_media(
         operation,
         sink,
         move |op, accept| {
-            cosyvoice::stream(config, text, op.model_child(config.deadline_ms)?, accept)
+            crate::v561_tts::stream(config, text, op.model_child(config.deadline_ms)?, accept)
         },
     )
 }

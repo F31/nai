@@ -65,6 +65,9 @@ fn discard(
     if first.is_none() || samples == 0 || summary.samples != samples {
         return Err(Error::ProtocolError);
     }
+    // Warmup owns its own counter, so the floor is applied here rather than in
+    // the shared entry point: a provider that stops early still reports EOS.
+    nai_runtime_core::tts::verify_duration(text, samples)?;
     Ok(summary)
 }
 
@@ -91,26 +94,42 @@ mod tests {
     }
     #[test]
     fn silence_discards_all_chunks_and_requires_complete_sample_count() {
+        let floor = nai_runtime_core::tts::minimum_samples("语音准备。");
+        assert!(floor > 4800);
         let result = discard(
             &config(),
             "语音准备。",
             Operation::model_task(1000).unwrap(),
             |cfg, _, _, push| {
                 assert_eq!(cfg.max_samples, 144000);
-                push(&[1, 0, 2, 0])?;
-                push(&[3, 0])?;
-                Ok(summary(3))
+                push(&vec![1; 9600])?;
+                push(&vec![2; (floor as usize - 4800) * 2])?;
+                Ok(summary(floor))
             },
         )
         .unwrap();
-        assert_eq!(result.samples, 3);
+        assert_eq!(result.samples, floor);
+        // A complete receipt for a clip too short to hold the sentence is not
+        // a prepared voice; the sample count alone can prove it.
+        let result = discard(
+            &config(),
+            "语音准备。",
+            Operation::model_task(1000).unwrap(),
+            |_, _, _, push| {
+                push(&vec![1; 9600])?;
+                Ok(summary(4800))
+            },
+        );
+        assert!(matches!(result, Err(Error::Truncated)));
+        // A provider summary that disagrees with what was delivered stays a
+        // protocol fault, never a shortened but accepted preparation.
         let result = discard(
             &config(),
             "准备。",
             Operation::model_task(1000).unwrap(),
             |_, _, _, push| {
-                push(&[1, 0])?;
-                Ok(summary(2))
+                push(&vec![1; 3360 * 2])?;
+                Ok(summary(3361))
             },
         );
         assert!(matches!(result, Err(Error::ProtocolError)));

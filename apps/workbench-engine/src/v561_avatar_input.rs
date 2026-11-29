@@ -1,7 +1,7 @@
 //! One synchronous PCM assembly slot. Blocks are provisional computation input,
 //! never a playback grant. The current avatar worker does not consume these yet.
 use nai_contracts::workbench::WorkbenchError as Error;
-use nai_llm_openai::cosyvoice::{self, Config, Summary};
+use nai_llm_openai::cosyvoice::{Config, Summary};
 use nai_runtime_core::foundation::Operation;
 
 pub struct Block {
@@ -126,7 +126,7 @@ pub fn produce(
             config.max_samples,
             operation.clone(),
         )?;
-        let summary = cosyvoice::stream(config, text, operation.clone(), |part| {
+        let summary = crate::v561_tts::stream(config, text, operation.clone(), &mut |part| {
             input.push(part, &mut emit)
         })?;
         input.finish(summary.samples, &mut emit)?;

@@ -47,7 +47,7 @@ impl Context {
         }
         let operation = self.0.operation.clone();
         let (pcm, summary) = collect_verified(config.max_samples, &operation, |accept| {
-            nai_llm_openai::cosyvoice::stream(config, text, operation.clone(), accept)
+            crate::v561_tts::stream(config, text, operation.clone(), accept)
         })?;
         Ok((self.source(id, pcm)?, summary))
     }

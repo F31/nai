@@ -137,6 +137,38 @@ impl Drop for Provider {
 use std::io::Read;
 
 #[test]
+fn a_complete_receipt_for_a_clip_that_cannot_hold_the_sentence_is_a_failure() {
+    // The provider stopped after a few tokens but still reported EOS: 2 880
+    // samples is 0.12 s, far less than "第一句。" needs. Length is the only
+    // evidence, so the production must fail instead of playing 0.12 s.
+    for samples in [2_880, 4_319] {
+        let provider = Provider::with_samples(false, samples, false);
+        let root = Operation::model_task(4000).unwrap();
+        let plan = Plan::new("第一句。", Policy::default(), root.clone()).unwrap();
+        let played = Arc::new(AtomicU64::new(0));
+        let delivered = Arc::new(AtomicU64::new(0));
+        let seen = delivered.clone();
+        let result = produce(provider.config.clone(), plan, root, played, move |bytes| {
+            seen.fetch_add(bytes.len() as u64 / 2, Ordering::AcqRel);
+            Ok(())
+        });
+        assert!(matches!(result, Err(Error::Truncated)), "{samples}");
+        // Length is only known at EOS, so the short clip did reach the sink;
+        // the failure is still reported instead of being played as a sentence.
+        assert_eq!(delivered.load(Ordering::Acquire), samples);
+    }
+    // One sample above the floor is still a short but possible sentence.
+    let provider = Provider::with_samples(false, 4_320, false);
+    let root = Operation::model_task(4000).unwrap();
+    let plan = Plan::new("第一句。", Policy::default(), root.clone()).unwrap();
+    let played = Arc::new(AtomicU64::new(4_320));
+    assert!(
+        produce(provider.config.clone(), plan, root, played, |_| Ok(())).is_ok(),
+        "the floor itself must stay acceptable"
+    );
+}
+
+#[test]
 #[cfg(windows)]
 #[ignore = "explicit Windows silent consumer-ready gate test"]
 fn prepared_source_waits_for_consumer_ready_and_rejects_lost_gate() {

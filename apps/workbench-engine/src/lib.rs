@@ -46,6 +46,7 @@ pub mod v561_stream_script;
 pub mod v561_stream_synthesis;
 pub mod v561_task_control;
 pub mod v561_tasks;
+pub mod v561_tts;
 pub mod v561_voice_preparation;
 #[cfg(windows)]
 mod v561_window_witness;

@@ -61,21 +61,26 @@ pub fn produce(
         let mut buffer = Vec::new();
         let mut count = 0u64;
         calls += 1;
-        let result = cosyvoice::stream(&request, &ticket.text, ticket.operation.clone(), |bytes| {
-            plan.check(&ticket)?;
-            count = count
-                .checked_add((bytes.len() / 2) as u64)
-                .ok_or(Error::ResourceExhausted)?;
-            if count > request.max_samples {
-                return Err(Error::ResourceExhausted);
-            }
-            if prefetch {
-                buffer.extend_from_slice(bytes);
-                Ok(())
-            } else {
-                accept(bytes)
-            }
-        });
+        let result = crate::v561_tts::stream(
+            &request,
+            &ticket.text,
+            ticket.operation.clone(),
+            &mut |bytes| {
+                plan.check(&ticket)?;
+                count = count
+                    .checked_add((bytes.len() / 2) as u64)
+                    .ok_or(Error::ResourceExhausted)?;
+                if count > request.max_samples {
+                    return Err(Error::ResourceExhausted);
+                }
+                if prefetch {
+                    buffer.extend_from_slice(bytes);
+                    Ok(())
+                } else {
+                    accept(bytes)
+                }
+            },
+        );
         let summary = match result {
             Err(Error::Cancelled) if root.check().is_ok() => {
                 cosyvoice::wait_idle(&config, root.model_child(config.lookahead.idle_wait_ms)?)?;

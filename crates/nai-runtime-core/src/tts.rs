@@ -45,6 +45,46 @@ pub fn validate_profile(kind: &str, url: &str, language: &str) -> Result<bool, E
     }
     Ok(local)
 }
+/// Ten milliseconds of 24 kHz mono PCM: the unit the speech floor is priced in.
+const SAMPLES_PER_TENTH_MS: u64 = (SAMPLE_RATE as u64) / 100;
+/// One CJK character is one syllable. Mandarin above 16 characters per second
+/// stops being speech (the local provider's own fastest rate is about 80 ms per
+/// character), so a shorter clip cannot hold the character it claims.
+const CJK_CHARACTER_TENTHS_MS: u64 = 6;
+/// Latin text reads at roughly 10 characters per 100 ms before it stops being
+/// speech, so one letter only claims the 10 ms unit.
+const OTHER_CHARACTER_TENTHS_MS: u64 = 1;
+fn cjk(character: char) -> bool {
+    matches!(character as u32,
+        0x3040..=0x30FF      // kana: one mora per character
+        | 0x3400..=0x4DBF    // CJK extension A
+        | 0x4E00..=0x9FFF    // CJK unified ideographs
+        | 0xAC00..=0xD7AF    // hangul syllables
+        | 0xF900..=0xFAFF) // CJK compatibility ideographs
+}
+/// Shortest clip that could still contain `text`. Only characters that must be
+/// voiced count, so punctuation and spaces never inflate the floor.
+pub fn minimum_samples(text: &str) -> u64 {
+    text.chars()
+        .filter(|character| character.is_alphanumeric())
+        .map(|character| {
+            if cjk(character) {
+                CJK_CHARACTER_TENTHS_MS
+            } else {
+                OTHER_CHARACTER_TENTHS_MS
+            }
+        })
+        .sum::<u64>()
+        .saturating_mul(SAMPLES_PER_TENTH_MS)
+}
+/// A provider that stops early still reports a completed receipt; only the
+/// clip length shows the sentence was never said.
+pub fn verify_duration(text: &str, samples: u64) -> Result<(), Error> {
+    if samples == 0 || samples < minimum_samples(text) {
+        return Err(Error::Truncated);
+    }
+    Ok(())
+}
 pub const MAX_CHARACTERS: usize = 256;
 pub const MAX_AUDIO_BYTES: usize = 1_048_576;
 pub const MAX_SAMPLES: usize = SAMPLE_RATE as usize * 20;
@@ -117,6 +157,27 @@ mod tests {
             validate_profile("", "https://example.invalid/v1", ""),
             Ok(false)
         );
+    }
+    #[test]
+    fn a_clip_shorter_than_its_text_is_a_truncated_sentence() {
+        // Punctuation is not voiced: 9 ideographs at 60 ms each.
+        let sentence = "你好，这是数字人直播。";
+        assert_eq!(sentence.chars().count(), 11);
+        assert_eq!(minimum_samples(sentence), 9 * 6 * 240);
+        assert_eq!(verify_duration(sentence, 9 * 6 * 240), Ok(()));
+        assert_eq!(
+            verify_duration(sentence, 9 * 6 * 240 - 1),
+            Err(Error::Truncated)
+        );
+        // Observed provider collapse: a complete receipt after 0.12 s.
+        assert_eq!(verify_duration(sentence, 2_880), Err(Error::Truncated));
+        // Latin text is priced per letter, so normal fast speech still passes.
+        assert_eq!(minimum_samples("test"), 4 * 240);
+        assert_eq!(verify_duration("test", 960), Ok(()));
+        assert_eq!(verify_duration("test", 959), Err(Error::Truncated));
+        // Silence with no voiced character is still not a finished sentence.
+        assert_eq!(verify_duration("…", 0), Err(Error::Truncated));
+        assert_eq!(verify_duration("…", 1), Ok(()));
     }
     #[test]
     fn character_estimate_is_bounded_rounded_and_unknown_is_not_free() {
