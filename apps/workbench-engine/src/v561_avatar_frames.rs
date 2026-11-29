@@ -30,17 +30,37 @@ impl Drop for Reader {
 /// The worker owns its pool through Python's `multiprocessing.shared_memory`,
 /// so a `.py` copier keeps the reader on exactly that mapping flavour without
 /// needing a native helper; anything else is spawned as an executable.
-fn reader_command(binary: &Path, python: &Path) -> Command {
-    if binary
-        .extension()
+fn runs_under_interpreter(path: &Path) -> bool {
+    path.extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("py"))
-    {
+}
+fn reader_command(binary: &Path, python: &Path) -> Command {
+    if runs_under_interpreter(binary) {
         let mut command = Command::new(python);
         command.arg("-B").arg(binary);
         command
     } else {
         Command::new(binary)
     }
+}
+/// A copier has exactly two shapes here: a script run under the worker
+/// interpreter, or an executable spawned directly. Existence is not enough —
+/// a generated config once pointed this at a `{}` placeholder, validation
+/// accepted it as "an existing absolute file", and the first frame of the
+/// business phase died in `Ingress::read` as IO_FAILED. Rejecting the shape
+/// early keeps that class of misconfiguration out of the play path.
+#[cfg(windows)]
+pub(crate) fn copier_is_runnable(path: &Path) -> bool {
+    runs_under_interpreter(path)
+        || path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+}
+/// Unix decides execution by mode bits and shebang, which is not part of this
+/// validation surface; the production path is Windows only.
+#[cfg(not(windows))]
+pub(crate) fn copier_is_runnable(_path: &Path) -> bool {
+    true
 }
 impl Reader {
     fn start(binary: &Path, python: &Path, name: &str, bytes: u64) -> Result<Self, Error> {
@@ -275,6 +295,22 @@ mod tests {
         let mut ingress = Ingress::new(7, 24000, 256, 256).unwrap();
         assert!(ingress.own(frame(), "wnsm_valid", vec![1; 262144]).is_err());
         assert_eq!(ingress.count(), 0);
+    }
+    #[cfg(windows)]
+    #[test]
+    fn copier_shape_matches_the_spawn_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("avatar_mapping_reader.py");
+        let binary = dir.path().join("reader.exe");
+        let placeholder = dir.path().join("mapping_reader.json");
+        for path in [&script, &binary, &placeholder] {
+            std::fs::write(path, b"{}").unwrap();
+            assert!(path.is_file());
+        }
+        assert!(copier_is_runnable(&script));
+        assert!(copier_is_runnable(&binary));
+        assert!(!copier_is_runnable(&placeholder));
+        assert!(!copier_is_runnable(&dir.path().join("no_extension")));
     }
     #[test]
     fn script_readers_run_under_the_worker_interpreter() {

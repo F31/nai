@@ -55,6 +55,7 @@ impl Config {
     pub fn validate(&self) -> Result<(), Error> {
         let files = [&self.python, &self.portrait, &self.mapping_reader];
         if files.iter().any(|p| !p.is_absolute() || !p.is_file())
+            || !crate::v561_avatar_frames::copier_is_runnable(&self.mapping_reader)
             || [
                 &self.upstream_dir,
                 &self.model_dir,
@@ -610,26 +611,25 @@ mod tests {
             Err(Error::AuthenticationFailed)
         );
     }
-    #[test]
-    fn sample_steps_only_two_through_four_and_roundtrip() {
-        let directory = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(directory.path()).unwrap();
+    fn base_config(root: &Path) -> Config {
         let portrait = root.join("portrait");
         std::fs::write(&portrait, b"x").unwrap();
         let python = root.join("python");
         std::fs::write(&python, b"x").unwrap();
-        let base = Config {
+        let reader = root.join("avatar_mapping_reader.py");
+        std::fs::write(&reader, b"# copier").unwrap();
+        Config {
             safetensors_backend: Default::default(),
             python,
-            upstream_dir: root.clone(),
-            dependency_dirs: vec![root.clone()],
-            model_dir: root.clone(),
-            wav2vec_dir: root.clone(),
+            upstream_dir: root.to_path_buf(),
+            dependency_dirs: vec![root.to_path_buf()],
+            model_dir: root.to_path_buf(),
+            wav2vec_dir: root.to_path_buf(),
             portrait: portrait.clone(),
             portrait_sha256: "0".repeat(64),
             portrait_authorized: true,
-            mapping_reader: portrait,
-            temp_dir: root,
+            mapping_reader: reader,
+            temp_dir: root.to_path_buf(),
             width: 512,
             height: 512,
             frame_num: 41,
@@ -639,7 +639,35 @@ mod tests {
             maintenance_timeout_ms: 240000,
             warmup_samples: 76800,
             sample_steps: None,
-        };
+        }
+    }
+    #[cfg(windows)]
+    #[test]
+    fn mapping_reader_must_be_a_copier_not_a_placeholder() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(directory.path()).unwrap();
+        let base = base_config(&root);
+        assert!(base.validate().is_ok());
+        for name in ["mapping_reader.json", "mapping_reader", "reader.txt"] {
+            let placeholder = root.join(name);
+            std::fs::write(&placeholder, b"{}").unwrap();
+            let mut config = base.clone();
+            config.mapping_reader = placeholder;
+            assert_eq!(config.validate(), Err(Error::InvalidArgument));
+        }
+        for name in ["reader.exe", "reader.py"] {
+            let copier = root.join(name);
+            std::fs::write(&copier, b"{}").unwrap();
+            let mut config = base.clone();
+            config.mapping_reader = copier;
+            assert!(config.validate().is_ok());
+        }
+    }
+    #[test]
+    fn sample_steps_only_two_through_four_and_roundtrip() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(directory.path()).unwrap();
+        let base = base_config(&root);
         assert!(base.validate().is_ok());
         let json = serde_json::to_string(&base).unwrap();
         assert!(!json.contains("sample_steps"));
@@ -676,6 +704,8 @@ mod tests {
             std::fs::write(&fixture, "import pathlib,time\np=pathlib.Path(__file__).with_name('heartbeat')\nn=0\nwhile True:\n p.write_text(str(n));n+=1;time.sleep(.01)\n").unwrap();
             let portrait = root.join("portrait");
             std::fs::write(&portrait, b"test-only-never-ready").unwrap();
+            let reader = root.join("avatar_mapping_reader.py");
+            std::fs::write(&reader, b"# copier").unwrap();
             let config = Config {
                 safetensors_backend: Default::default(),
                 python: python.clone().into(),
@@ -686,7 +716,7 @@ mod tests {
                 portrait: portrait.clone(),
                 portrait_sha256: "0".repeat(64),
                 portrait_authorized: true,
-                mapping_reader: portrait,
+                mapping_reader: reader,
                 temp_dir: root.clone(),
                 width: 768,
                 height: 768,

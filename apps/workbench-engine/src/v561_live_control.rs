@@ -89,6 +89,15 @@ impl ObsProfile {
         Ok(encoder)
     }
 }
+/// The device keeps PCM and video on one gate, so a whole render block of
+/// audio has to be resident before the first frame can be shown. A block is
+/// `frame_num` frames of 40 ms (960 samples at 24 kHz), which is also the unit
+/// the prepared cache reserves a prefetch slot for. A 0.1 s prefill starved
+/// every play with NAI_STREAM_DEVICE_UNDERRUN reason=PCM_AND_VIDEO_GATE.
+#[cfg(windows)]
+fn prefill_covers_first_block(prefill: u64, frame_num: u32) -> bool {
+    prefill >= u64::from(frame_num) * 960
+}
 fn read(path: &Path, limit: u64) -> Result<Vec<u8>, ()> {
     if !path.is_absolute() {
         return Err(());
@@ -194,7 +203,10 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
     let avatar: Config = serde_json::from_slice(&read(&p.avatar_config, 65536)?).map_err(|_| ())?;
     let tts: nai_llm_openai::cosyvoice::Config =
         serde_json::from_slice(&read(&p.tts_config, 32768)?).map_err(|_| ())?;
-    if tts.max_samples > 144000 || p.prefill_samples > tts.max_samples {
+    if tts.max_samples > 144000
+        || p.prefill_samples > tts.max_samples
+        || !prefill_covers_first_block(p.prefill_samples, avatar.frame_num)
+    {
         return Err(());
     }
     std::fs::create_dir_all(artifacts).map_err(|_| ())?;
@@ -1184,6 +1196,14 @@ mod tests {
         assert!(profile.recording_ended());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn prefill_must_cover_one_render_block() {
+        assert!(prefill_covers_first_block(48_000, 49));
+        assert!(prefill_covers_first_block(49 * 960, 49));
+        assert!(!prefill_covers_first_block(2_400, 49));
+        assert!(!prefill_covers_first_block(49 * 960 - 1, 49));
+    }
     #[test]
     fn malformed_or_oversized_packets_rejected() {
         assert!(packet(&mut &0u32.to_le_bytes()[..]).is_err());
