@@ -163,7 +163,7 @@ fn a_complete_receipt_for_a_clip_that_cannot_hold_the_sentence_is_a_failure() {
         assert!(matches!(result, Err(Error::Truncated)), "{samples}");
         assert_eq!(delivered.load(Ordering::Acquire), 0);
         // Every attempt collapsed, so the sentence was never spoken once.
-        assert_eq!(provider.calls.lock().unwrap().len(), 3);
+        assert_eq!(provider.calls.lock().unwrap().len(), 5);
     }
     // One sample above the floor is still a short but possible sentence.
     let provider = Provider::with_samples(false, 4_320, false);
@@ -201,7 +201,7 @@ fn one_collapsed_attempt_is_synthesised_again_from_silence() {
 
 #[test]
 fn a_collapse_that_repeats_stops_after_the_measured_ceiling() {
-    // Three collapses in a row are the measured worst case, not a reason to
+    // A collapse on every attempt is the measured worst case, not a reason to
     // keep trying: the sentence fails and the sink stays silent.
     let provider = Provider::with_sequence(false, vec![2_880], false);
     let operation = Operation::model_task(4000).unwrap();
@@ -217,7 +217,7 @@ fn a_collapse_that_repeats_stops_after_the_measured_ceiling() {
         },
     );
     assert!(matches!(result, Err(Error::Truncated)));
-    assert_eq!(provider.calls.lock().unwrap().len(), 3);
+    assert_eq!(provider.calls.lock().unwrap().len(), 5);
     assert_eq!(delivered.load(Ordering::Acquire), 0);
 }
 

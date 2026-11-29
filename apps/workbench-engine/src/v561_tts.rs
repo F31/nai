@@ -9,12 +9,13 @@ use nai_contracts::workbench::WorkbenchError as Error;
 use nai_llm_openai::cosyvoice::{self, Config, Summary};
 use nai_runtime_core::foundation::Operation;
 
-/// The provider stops after a fraction of the sentence in seven of ten measured
-/// requests, so one collapse usually says nothing about the next try. Three
-/// attempts take a sentence from roughly one chance in three to two in three;
-/// more would only let one sentence own the whole deadline. Each attempt is
-/// still bounded by the operation's own deadline check.
-pub const MAX_ATTEMPTS: u32 = 3;
+/// A single attempt delivered a usable clip in 3 of 10 measured runs, and three
+/// attempts in 6 of 10, so a collapse says little about the next try. The cheap
+/// case is the collapse itself - it stops early, in about two seconds - so the
+/// ceiling is five attempts, which is about four in five if the attempts are
+/// independent. `Operation::check` still owns the deadline, so a slow sequence
+/// ends as `DeadlineExceeded` rather than running on.
+pub const MAX_ATTEMPTS: u32 = 5;
 
 /// The adapter's own chunk size. A buffered attempt reaches the sink with the
 /// block boundaries it would have had while streaming.
