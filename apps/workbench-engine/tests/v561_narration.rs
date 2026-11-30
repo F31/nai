@@ -199,6 +199,144 @@ fn one_collapsed_attempt_is_synthesised_again_from_silence() {
     assert_eq!(provider.calls.lock().unwrap().len(), 2);
 }
 
+/// A body that feeds the floor first and then only advances slowly while
+/// watching for the sink. A whole-clip buffer keeps the sink silent, so the
+/// watch never fires before the last byte.
+struct GatedBody {
+    pcm: Vec<u8>,
+    offset: usize,
+    floor_bytes: usize,
+    gate: std::sync::mpsc::Receiver<()>,
+    opened_early: Arc<AtomicBool>,
+}
+impl Read for GatedBody {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.offset >= self.pcm.len() {
+            return Ok(0);
+        }
+        if self.offset >= self.floor_bytes {
+            if self.gate.try_recv().is_ok() {
+                self.opened_early.store(true, Ordering::Release);
+            }
+            // Stay behind the consumer: an unthrottled body would reach EOS
+            // before the sink ever runs, which is the state being ruled out.
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let n = (self.pcm.len() - self.offset).min(buf.len());
+        buf[..n].copy_from_slice(&self.pcm[self.offset..self.offset + n]);
+        self.offset += n;
+        Ok(n)
+    }
+}
+
+#[test]
+fn the_sentence_reaches_the_sink_before_the_provider_reaches_eos() {
+    use std::sync::mpsc;
+    let text = "第一句。第二句。";
+    // One second of audio against a floor of 8 640 samples (0.36 s), so the
+    // clip is comfortable and the body still has plenty left to hand over after
+    // the sink has heard something.
+    let total = 24_000u64;
+    let floor_bytes = (nai_runtime_core::tts::minimum_samples(text) * 2) as usize;
+    let pcm = vec![7u8; (total * 2) as usize];
+    let hash = Sha256::digest(&pcm)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    let id = "b".repeat(32);
+    let receipt = serde_json::to_vec(&serde_json::json!({
+        "protocol": "nai.cosyvoice.completion.v1",
+        "request_id": id,
+        "instance_id": "a".repeat(32),
+        "state": "completed",
+        "samples": total,
+        "sha256": hash,
+    }))
+    .unwrap();
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/inference_zero_shot", server.server_addr());
+    let directory = tempfile::tempdir().unwrap();
+    let reference = directory.path().join("fixture.wav");
+    std::fs::write(&reference, b"reference fixture").unwrap();
+    let (fed, heard) = mpsc::channel::<()>();
+    let opened_early = Arc::new(AtomicBool::new(false));
+    let flag = opened_early.clone();
+    let worker = std::thread::spawn(move || {
+        let Some(mut request) = server.recv_timeout(Duration::from_secs(10)).unwrap() else {
+            return;
+        };
+        let mut body = String::new();
+        let _ = request.as_reader().take(32769).read_to_string(&mut body);
+        let instance = "a".repeat(32);
+        let headers = [
+            ("X-Sample-Rate", "24000"),
+            ("X-Audio-Channels", "1"),
+            ("X-Audio-Encoding", "pcm_s16le"),
+            ("X-Model-Stream", "true"),
+            ("X-Nai-Request", id.as_str()),
+            ("X-Nai-Instance", instance.as_str()),
+        ];
+        let length = pcm.len();
+        let response = tiny_http::Response::new(
+            tiny_http::StatusCode(200),
+            headers
+                .iter()
+                .map(|(key, value)| tiny_http::Header::from_bytes(*key, *value).unwrap())
+                .collect(),
+            GatedBody {
+                pcm,
+                offset: 0,
+                floor_bytes,
+                gate: heard,
+                opened_early: flag,
+            },
+            Some(length),
+            None,
+        );
+        let _ = request.respond(response);
+        if let Some(status) = server.recv_timeout(Duration::from_secs(10)).unwrap() {
+            let _ = status.respond(tiny_http::Response::from_data(receipt));
+        }
+    });
+    let config = Config {
+        endpoint,
+        reference_file: reference,
+        prompt_text: "fixture<|endofprompt|>".into(),
+        deadline_ms: 4000,
+        max_samples: 480000,
+        lookahead: Policy::default(),
+    };
+    let delivered = Arc::new(AtomicU64::new(0));
+    let sizes = Arc::new(Mutex::new(Vec::<usize>::new()));
+    let (count, blocks) = (delivered.clone(), sizes.clone());
+    let mut sink = move |bytes: &[u8]| {
+        count.fetch_add(bytes.len() as u64 / 2, Ordering::AcqRel);
+        blocks.lock().unwrap().push(bytes.len());
+        let _ = fed.send(());
+        Ok(())
+    };
+    let summary = nai_workbench_engine::v561_tts::stream(
+        &config,
+        text,
+        Operation::model_task(4000).unwrap(),
+        &mut sink,
+    )
+    .unwrap();
+    assert_eq!(summary.samples, total);
+    assert_eq!(delivered.load(Ordering::Acquire), total);
+    // The sink heard the sentence while the provider was still holding the
+    // second part; a whole-clip buffer would have left this false.
+    assert!(
+        opened_early.load(Ordering::Acquire),
+        "the sentence must start before EOS"
+    );
+    assert!(
+        sizes.lock().unwrap().iter().all(|n| *n <= 9600),
+        "chunks keep the adapter's block shape"
+    );
+    worker.join().unwrap();
+}
+
 #[test]
 fn a_collapse_that_repeats_stops_after_the_measured_ceiling() {
     // A collapse on every attempt is the measured worst case, not a reason to

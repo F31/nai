@@ -22,10 +22,10 @@ pub const MAX_ATTEMPTS: u32 = 5;
 const CHUNK_BYTES: usize = 9600;
 
 /// Runs one attempt at a time until the clip can hold `text`, and hands back
-/// only the payload of an attempt that did. `attempt` must return the payload
-/// and the sample count it produced; it must be free of effects the caller
-/// cannot take back, because a rejected attempt is thrown away rather than
-/// played. `operation` bounds the whole sequence, not one attempt.
+/// only the payload of an attempt that did. `attempt` returns that payload and
+/// the number of samples it accounts for - for `stream` that is what actually
+/// reached the sink, so a rejected attempt has no lasting effect to take back.
+/// `operation` bounds the whole sequence, not one attempt.
 pub fn verified<T>(
     text: &str,
     operation: &Operation,
@@ -50,23 +50,38 @@ pub fn stream(
     operation: Operation,
     accept: &mut dyn FnMut(&[u8]) -> Result<(), Error>,
 ) -> Result<Summary, Error> {
-    // Length is only known at EOS, and a caller's sink cannot be rewound once
-    // it has played something. So the attempt is held here and only a clip that
-    // can still hold the sentence is forwarded: a retry then starts from
-    // silence instead of after a half-spoken sentence. The adapter already
-    // refuses more than `config.max_samples`, which bounds what is held at
-    // twice that many bytes.
-    let ((held, summary), _) = verified(text, &operation, |operation| {
-        let mut held = Vec::new();
+    // The floor is monotone - samples only accumulate - so once a clip holds
+    // enough of them the verdict can no longer turn out short, and the rest can
+    // go straight to the sink. Only the part before that point has to be held,
+    // which is a fraction of a sentence rather than all of it, and a rejected
+    // attempt still never reaches the sink, so a retry keeps starting from
+    // silence instead of after a half-spoken sentence.
+    let floor = nai_runtime_core::tts::minimum_samples(text).max(1);
+    let (summary, _) = verified(text, &operation, |operation| {
+        let mut held: Vec<u8> = Vec::new();
+        let mut speaking = false;
+        let mut forwarded = 0u64;
         let summary = cosyvoice::stream(config, text, operation.clone(), &mut |part: &[u8]| {
+            if speaking {
+                forwarded += (part.len() / 2) as u64;
+                return accept(part);
+            }
             held.extend_from_slice(part);
+            let buffered = (held.len() / 2) as u64;
+            if buffered >= floor {
+                speaking = true;
+                forwarded = buffered;
+                for chunk in held.chunks(CHUNK_BYTES) {
+                    accept(chunk)?;
+                }
+                held.clear();
+            }
             Ok(())
         })?;
-        let samples = summary.samples;
-        Ok(((held, summary), samples))
+        // Only what actually reached the sink counts. If the floor was never
+        // crossed nothing was delivered, and reporting the provider's own
+        // length here would let a silent sentence pass as a spoken one.
+        Ok((summary, forwarded))
     })?;
-    for part in held.chunks(CHUNK_BYTES) {
-        accept(part)?;
-    }
     Ok(summary)
 }
