@@ -385,3 +385,37 @@ fn drain_observation_only_polls_health_and_remains_cancellable() {
         }
     }
 }
+#[test]
+fn startup_probe_checks_health_and_never_synthesizes() {
+    for (body, outcome) in [
+        (
+            r#"{"status":"ok","busy":false,"sample_rate":24000}"#,
+            Ok(false),
+        ),
+        (
+            r#"{"status":"ok","busy":true,"sample_rate":24000}"#,
+            Ok(true),
+        ),
+        (
+            r#"{"status":"ok","busy":false,"sample_rate":16000}"#,
+            Err(Error::ProtocolError),
+        ),
+        ("<html>another service</html>", Err(Error::ProtocolError)),
+    ] {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/inference_zero_shot", server.server_addr());
+        let fixture = std::thread::spawn(move || {
+            let request = server
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap()
+                .unwrap();
+            assert_eq!(request.method(), &tiny_http::Method::Get);
+            assert_eq!(request.url(), "/health");
+            request
+                .respond(tiny_http::Response::from_string(body))
+                .unwrap();
+        });
+        assert_eq!(cosyvoice::probe_health(&endpoint), outcome);
+        fixture.join().unwrap();
+    }
+}

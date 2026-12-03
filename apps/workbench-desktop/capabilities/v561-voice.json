@@ -1,1 +1,1 @@
-{"identifier":"v561-voice","windows":["v561-voice"],"permissions":["allow-v561-voice-control"]}
+{"identifier":"v561-voice","windows":["v561-voice"],"permissions":["allow-v561-voice-control","allow-v561-knowledge-import"]}

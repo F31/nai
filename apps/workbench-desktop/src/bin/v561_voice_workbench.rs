@@ -1,23 +1,34 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 //! Current single-room AV entry. No legacy DB or audio-only fallback.
 use nai_contracts::v561_live::{Event, Kind};
+use nai_contracts::workbench::WorkbenchError;
+use nai_foundation_sqlite::v561::{V561AssetKind, V561DataRoot, V561ImportOptions, V561StoreError};
 use nai_workbench_host::v561_live::Controller;
 use prost::Message;
 use std::{
     fs,
+    io::Read,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
+
+fn data_path(data: &V561DataRoot, path: &str) -> Result<PathBuf, String> {
+    data.resolve(path)
+        .map_err(|_| "DATA_ROOT_UNAVAILABLE".into())
+}
 struct Live {
-    controller: Mutex<Option<Arc<Controller>>>,
+    controller: Mutex<Option<(Arc<Controller>, PathBuf)>>,
     runtime: PathBuf,
+    data: Result<V561DataRoot, String>,
+    importing: Arc<Mutex<()>>,
     error: Mutex<String>,
 }
 fn controller(live: &Live) -> Result<Arc<Controller>, String> {
     live.controller
         .lock()
         .map_err(|_| "STATE_FAILED")?
-        .clone()
+        .as_ref()
+        .map(|(controller, _)| Arc::clone(controller))
         .ok_or_else(|| {
             live.error
                 .lock()
@@ -40,6 +51,10 @@ fn v561_live_status(live: tauri::State<Live>) -> Vec<u8> {
 #[tauri::command]
 fn v561_live_prepare(live: tauri::State<Live>) -> Result<(), String> {
     controller(&live)?.prepare()
+}
+#[tauri::command]
+fn v561_live_begin_local(text: String, live: tauri::State<Live>) -> Result<(), String> {
+    controller(&live)?.begin_local(text)
 }
 #[tauri::command]
 fn v561_live_start(text: String, live: tauri::State<Live>) -> Result<(), String> {
@@ -73,6 +88,8 @@ fn v561_live_stop(live: tauri::State<Live>) {
     }
 }
 fn load(live: &Live, profile: PathBuf) -> Result<(), String> {
+    let data = live.data.as_ref().map_err(Clone::clone)?;
+    let logs = data.logs_dir().map_err(|_| "DATA_ROOT_UNAVAILABLE")?;
     if controller(live).is_ok_and(|c| c.status().busy) {
         return Err("BUSY".into());
     }
@@ -86,14 +103,96 @@ fn load(live: &Live, profile: PathBuf) -> Result<(), String> {
     let next = Controller::new(
         live.runtime.join("v561_live_control.exe"),
         live.runtime.join("nai-v561-stream-audio-output.exe"),
-        profile,
-        live.runtime
-            .join("operator-artifacts")
+        profile.clone(),
+        logs.join("operator-artifacts")
             .join(format!("session-{stamp}")),
     )?;
-    *live.controller.lock().map_err(|_| "STATE_FAILED")? = Some(Arc::new(next));
+    *live.controller.lock().map_err(|_| "STATE_FAILED")? = Some((Arc::new(next), profile));
     *live.error.lock().map_err(|_| "STATE_FAILED")? = String::new();
     Ok(())
+}
+
+fn read_setup_config(path: &Path, max_bytes: u64) -> Option<serde_json::Value> {
+    if !path.is_absolute() || !path.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .ok()?
+        .take(max_bytes + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > max_bytes {
+        return None;
+    }
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn setup_checks(profile: &Path) -> Vec<&'static str> {
+    let Some(profile) = read_setup_config(profile, 32768) else {
+        return vec!["CONFIG_INVALID"];
+    };
+    let read_config = |field: &str| {
+        let value = profile.get(field)?.as_str()?;
+        read_setup_config(Path::new(value), 65536)
+    };
+    let mut issues = Vec::new();
+    let speech = read_config("tts_config")
+        .and_then(|config| config.get("endpoint")?.as_str().map(str::to_owned))
+        .ok_or(WorkbenchError::InvalidArgument)
+        .and_then(|endpoint| nai_llm_openai::cosyvoice::probe_health(&endpoint));
+    match speech {
+        Ok(false) => {}
+        Ok(true) => issues.push("SETUP_TTS_BUSY"),
+        Err(WorkbenchError::InvalidArgument) => issues.push("SETUP_TTS_CONFIG"),
+        Err(WorkbenchError::CapabilityUnavailable) => issues.push("SETUP_TTS_OFFLINE"),
+        Err(_) => issues.push("SETUP_TTS_HEALTH_INVALID"),
+    }
+    match read_config("avatar_config") {
+        Some(config) => {
+            let model = config
+                .get("model_dir")
+                .and_then(|path| path.as_str())
+                .map(Path::new);
+            if !model.is_some_and(|path| {
+                path.is_absolute()
+                    && ["Model_Lite", "VAE_LTX"].into_iter().all(|part| {
+                        path.join(part)
+                            .join("diffusion_pytorch_model.safetensors")
+                            .metadata()
+                            .is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
+                    })
+            }) {
+                issues.push("SETUP_WEIGHTS_MISSING");
+            }
+        }
+        None => issues.push("SETUP_AVATAR_CONFIG"),
+    }
+    match nai_runtime_core::v561_probe::obs_running() {
+        Some(false) => issues.push("SETUP_OBS_STOPPED"),
+        None => issues.push("SETUP_OBS_UNKNOWN"),
+        Some(true) => {}
+    }
+    issues
+}
+
+#[tauri::command]
+async fn v561_live_setup_checks(live: tauri::State<'_, Live>) -> Result<Vec<&'static str>, String> {
+    let profile = live
+        .controller
+        .lock()
+        .map_err(|_| "STATE_FAILED")?
+        .as_ref()
+        .map(|(_, profile)| profile.clone());
+    let profile = profile.ok_or_else(|| {
+        live.error
+            .lock()
+            .map(|code| code.clone())
+            .unwrap_or_else(|_| "STATE_FAILED".into())
+    })?;
+    tauri::async_runtime::spawn_blocking(move || setup_checks(&profile))
+        .await
+        .map_err(|_| "STATE_FAILED".into())
 }
 fn find_root(start: &Path) -> Option<PathBuf> {
     let mut dir = start.to_path_buf();
@@ -213,10 +312,9 @@ fn default_config(live: &Live) -> Result<PathBuf, String> {
     const FRAME_NUM: u32 = 49;
     const MAX_SAMPLES: u64 = 144_000;
     const SAMPLES_PER_FRAME: u64 = 960;
+    let data = live.data.as_ref().map_err(Clone::clone)?;
     let root = find_root(&live.runtime).ok_or("DEFAULT_ASSETS_MISSING")?;
     let python = python_executable(&root)?;
-    let runtime = &live.runtime;
-    fs::create_dir_all(runtime).map_err(|_| "DEFAULT_WRITE_FAILED")?;
 
     // FlashHeadPipeline joins `Model_Lite` and `VAE_LTX` onto checkpoint_dir,
     // so this must be the model family root rather than the Lite subfolder.
@@ -255,8 +353,8 @@ fn default_config(live: &Live) -> Result<PathBuf, String> {
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
 
-    let avatar_config = runtime.join("default-avatar.json");
-    let tts_config = runtime.join("default-tts.json");
+    let avatar_config = data_path(data, "cache/default-avatar.json")?;
+    let tts_config = data_path(data, "cache/default-tts.json")?;
     // The worker publishes frames through Python's shared-memory pool, so the
     // copier the engine spawns is the script that maps exactly that flavour;
     // a placeholder file used to sit here and the first frame read failed.
@@ -264,8 +362,8 @@ fn default_config(live: &Live) -> Result<PathBuf, String> {
     if !mapping_reader.is_file() {
         return Err("MAPPING_READER_MISSING".into());
     }
-    let temp_dir = runtime.join("avatar-temp");
-    let reference_file = runtime.join("default-reference.wav");
+    let temp_dir = data_path(data, "cache/avatar-temp")?;
+    let reference_file = data_path(data, "cache/default-reference.wav")?;
     fs::create_dir_all(&temp_dir).map_err(|_| "DEFAULT_WRITE_FAILED")?;
     reference_wav(&reference_file, &source_wav)?;
 
@@ -305,7 +403,7 @@ fn default_config(live: &Live) -> Result<PathBuf, String> {
         }),
     )?;
 
-    let profile = runtime.join("live-session.json");
+    let profile = data_path(data, "cache/live-session.json")?;
     // The prepared cache holds one sentence per entry, so its byte budget has to
     // cover the largest sentence the TTS surface may return rather than a fixed
     // number chosen for a smaller geometry: at 768² one frame is 2.25 MiB, and a
@@ -359,32 +457,116 @@ async fn v561_live_config(live: tauri::State<'_, Live>) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[tauri::command]
+async fn v561_live_import_knowledge(
+    source: String,
+    authorized: bool,
+    live: tauri::State<'_, Live>,
+) -> Result<String, String> {
+    use std::path::{Component, Prefix};
+
+    if !authorized {
+        return Err("IMPORT_CONFIRM_REQUIRED".into());
+    }
+    let source = PathBuf::from(source.trim());
+    if !source.is_absolute()
+        || source.as_os_str().len() > 4096
+        || !matches!(
+            source.components().next(),
+            Some(Component::Prefix(prefix))
+                if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+        )
+        || !source
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                ["txt", "md"]
+                    .iter()
+                    .any(|ext| extension.eq_ignore_ascii_case(ext))
+            })
+    {
+        return Err("IMPORT_SOURCE_INVALID".into());
+    }
+    let data = live.data.as_ref().map_err(Clone::clone)?.clone();
+    let importing = Arc::clone(&live.importing);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = importing.try_lock().map_err(|_| "BUSY")?;
+        data.import_asset(
+            V561AssetKind::Knowledge,
+            source,
+            V561ImportOptions {
+                name: None,
+                license_note: Some("operator confirmed use in V5.6.1 workbench"),
+            },
+        )
+        .map(|asset| asset.id)
+        .map_err(|error| match error {
+            V561StoreError::UnsafePath(_) => "IMPORT_PATH_REJECTED",
+            _ => "IMPORT_FAILED",
+        })
+    })
+    .await
+    .map_err(|_| "STATE_FAILED")?
+    .map_err(str::to_owned)
+}
+fn open_data_root(path: Option<PathBuf>) -> Result<V561DataRoot, String> {
+    let path = path
+        .or_else(|| {
+            std::env::var_os("LOCALAPPDATA").map(|value| PathBuf::from(value).join("nai-v561"))
+        })
+        .ok_or("DATA_ROOT_UNAVAILABLE")?;
+    V561DataRoot::open(path).map_err(|error| match error {
+        V561StoreError::IncompatibleDatabase => "DATA_ROOT_INCOMPATIBLE".into(),
+        _ => "DATA_ROOT_UNAVAILABLE".into(),
+    })
+}
 fn setup() -> Live {
-    let runtime = std::env::current_exe()
+    let mut runtime = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|p| p.to_path_buf()))
         .unwrap_or_default();
-    let mut live = Live {
-        controller: Mutex::new(None),
-        runtime,
-        error: Mutex::new("CONFIG_REQUIRED".into()),
-    };
+    let mut data_root = None;
     let mut profile = None;
     let mut args = std::env::args_os().skip(1);
+    let mut arguments_valid = true;
     while let Some(key) = args.next() {
-        let Some(value) = args.next() else { break };
+        let Some(value) = args.next() else {
+            arguments_valid = false;
+            break;
+        };
         match key.to_str() {
-            Some("--runtime-dir") => live.runtime = value.into(),
+            Some("--runtime-dir") => runtime = value.into(),
+            Some("--data-root") => data_root = Some(value.into()),
             Some("--profile") => profile = Some(PathBuf::from(value)),
             _ => {
-                *live.error.lock().unwrap() = "ARGUMENTS_INVALID".into();
-                return live;
+                arguments_valid = false;
+                break;
             }
         }
     }
+    let data = if arguments_valid {
+        open_data_root(data_root)
+    } else {
+        Err("ARGUMENTS_INVALID".into())
+    };
+    let live = Live {
+        controller: Mutex::new(None),
+        runtime,
+        error: Mutex::new(
+            data.as_ref()
+                .err()
+                .cloned()
+                .unwrap_or_else(|| "CONFIG_REQUIRED".into()),
+        ),
+        data,
+        importing: Arc::new(Mutex::new(())),
+    };
+    let Ok(data) = &live.data else { return live };
     if profile.is_none() {
-        let default = live.runtime.join("live-session.json");
-        if default.is_file() {
+        if let Ok(default) = data.resolve("cache/live-session.json")
+            && default.is_file()
+        {
             profile = Some(default);
         } else {
             match default_config(&live) {
@@ -403,27 +585,29 @@ fn setup() -> Live {
 fn main() {
     use tauri::Manager;
     let mut context = tauri::generate_context!("v561-voice/tauri.conf.json");
-    let profile = std::env::current_exe()
-        .expect("executable")
-        .parent()
-        .expect("runtime")
-        .join("v561-voice-webview");
-    std::fs::create_dir_all(&profile).expect("webview directory");
-    for window in &mut context.config_mut().app.windows {
-        window.data_directory = Some(profile.clone());
+    let live = setup();
+    if let Ok(data) = &live.data
+        && let Ok(profile) = data.resolve("cache/v561-voice-webview")
+    {
+        for window in &mut context.config_mut().app.windows {
+            window.data_directory = Some(profile.clone());
+        }
     }
     tauri::Builder::default()
-        .manage(setup())
+        .manage(live)
         .invoke_handler(tauri::generate_handler![
             v561_live_status,
             v561_live_prepare,
+            v561_live_begin_local,
             v561_live_start,
             v561_live_prepare_content,
             v561_live_play_prepared,
             v561_live_ask,
             v561_live_stop,
             v561_live_config,
-            v561_live_default_config
+            v561_live_default_config,
+            v561_live_setup_checks,
+            v561_live_import_knowledge
         ])
         .build(context)
         .expect("AV workbench initialization")

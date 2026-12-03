@@ -1,21 +1,32 @@
 #requires -Version 7.0
-<#
-.SYNOPSIS
-  V5.6.1 workbench entry point.
-.DESCRIPTION
-  The V5.6.1 engine and desktop assembly is not yet available. This entry
-  point fails closed rather than running the legacy foundation engine against
-  the new data root. Dependency diagnostics can be run separately with
-  nai-v561-probe --data-root <path>; the probe initializes a new data root.
-#>
+<# Start the current Windows AV workbench from one runtime directory. #>
 param(
   [string]$DataRoot = "",
   [string]$RuntimeDir = "",
-  [switch]$AllowDegraded,
-  [switch]$Build,
-  [switch]$NoProbe
+  [string]$Profile = ""
 )
 
 $ErrorActionPreference = 'Stop'
-throw 'NAI_V561_ASSEMBLY_NOT_READY: V5.6.1 工作台尚不可启动：新引擎和桌面程序尚未接入 V5.6.1 数据根及协议。未启动旧引擎，也未修改数据；请单独运行 nai-v561-probe 进行依赖探测。'
+if (!$RuntimeDir) {
+  $RuntimeDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'target-windows/build/debug'
+}
+$runtime = [IO.Path]::GetFullPath($RuntimeDir)
+$programs = @('nai-v561-voice-workbench.exe', 'v561_live_control.exe', 'nai-v561-stream-audio-output.exe')
+foreach ($program in $programs) {
+  if (!(Test-Path -LiteralPath (Join-Path $runtime $program) -PathType Leaf)) {
+    throw "NAI_V561_PROGRAM_MISSING: $program。请将完整音画程序放入同一运行目录。"
+  }
+}
 
+$start = [Diagnostics.ProcessStartInfo]::new((Join-Path $runtime $programs[0]))
+$start.ArgumentList.Add('--runtime-dir')
+$start.ArgumentList.Add($runtime)
+if ($DataRoot) {
+  $start.ArgumentList.Add('--data-root')
+  $start.ArgumentList.Add([IO.Path]::GetFullPath($DataRoot))
+}
+if ($Profile) {
+  $start.ArgumentList.Add('--profile')
+  $start.ArgumentList.Add((Resolve-Path -LiteralPath $Profile).Path)
+}
+[Diagnostics.Process]::Start($start)

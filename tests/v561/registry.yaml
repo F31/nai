@@ -1,5 +1,5 @@
 baseline: V5.6.1
-updated: 2026-11-04
+updated: 2026-12-03
 policy:
   statuses:
     - pending
@@ -10,7 +10,7 @@ policy:
     - implementation
     - simulated
     - windows-target
-    - real-qwen
+    - real-local-tts
     - real-obs
     - real-user
   evidence_kinds:
@@ -25,7 +25,8 @@ acceptance:
     group: SETUP
     stage: M0
     title: 全新安装并进入待机
-    status: pending
+    status: blocked
+    blocked_reason: Windows 当前用户交互安装及首次窗口已验证，目标机仅剩 6.24 GiB 可用提交内存，低于当前 FlashHead 加载组合约 16 GiB 的实测前提，首次预热及待机待复验。
     environment: windows-target
     command: 双击安装包并按首次使用引导启动
     expected: 5 分钟内完成依赖检查并进入待机，不要求选择工作区或预算
@@ -34,20 +35,22 @@ acceptance:
     group: SETUP
     stage: M0
     title: 依赖缺失可执行修复
-    status: pending
+    status: passed
     environment: windows-target
-    command: 分别停止 Qwen、移走 FlashHead 权重、关闭 OBS 后启动
+    command: 分别用未监听的 CosyVoice 回环端口、不含 FlashHead 权重的目录、关闭隔离 OBS 的组合启动
     expected: 各自显示具体缺项与修复入口，不以单一技术错误码代替
     evidence: [screenshot, log]
+    notes: 2026-12-03 同一 Windows MSI 安装版逐项验证，每轮仅出现目标缺项及对应修复说明，见 docs/reports/2026-12-03-v561-windows-setup.md。
   - id: ACC-V561-SETUP-03
     group: SETUP
     stage: M0
     title: 单数据根与路径逃逸拒绝
-    status: pending
+    status: passed
     environment: windows-target
     command: 使用默认数据根启动；再构造含 .. 的导入路径
     expected: 默认创建 config/nai.db/assets/logs/recordings；逃逸路径被拒绝并记录
     evidence: [log, report]
+    notes: 2026-12-03 Windows 原生工作台默认数据根、实际导入拒绝日志和同文件合法导入的哈希及 SQLite 记录，见 docs/reports/2026-12-03-v561-windows-setup.md。
   - id: ACC-V561-SETUP-04
     group: SETUP
     stage: M3
@@ -60,10 +63,10 @@ acceptance:
   - id: ACC-V561-TTS-01
     group: TTS
     stage: M0
-    title: Qwen3-TTS 短句合成
+    title: CosyVoice3 短句合成
     status: pending
-    environment: real-qwen
-    command: 使用已部署的 Qwen3-TTS 1.7B CustomVoice 合成中文短句并试听
+    environment: real-local-tts
+    command: 使用已部署的 Fun-CosyVoice3-0.5B 合成中文短句并试听
     expected: 可播放；采样率/声道/模型版本被记录；不伪造音频
     evidence: [metrics, recording, log]
   - id: ACC-V561-TTS-02
@@ -71,7 +74,7 @@ acceptance:
     stage: M1
     title: 长句、数字与型号
     status: pending
-    environment: real-qwen
+    environment: real-local-tts
     command: 合成含长句、数字、型号和英文缩写的文本
     expected: 不吞字、不明显错读；实际文本/音频/耗时被记录
     evidence: [recording, metrics, report]
@@ -80,7 +83,7 @@ acceptance:
     stage: M1
     title: 取消、超时与旧音频阻断
     status: pending
-    environment: real-qwen
+    environment: real-local-tts
     command: 播放中点击停止/静音，并让一次请求超时
     expected: 旧音频不续播；超时明确报告；服务端不可取消时记录为客户端丢弃
     evidence: [metrics, log, recording]
@@ -89,7 +92,7 @@ acceptance:
     stage: M1
     title: 缓存与预取
     status: pending
-    environment: real-qwen
+    environment: real-local-tts
     command: 重复同一句并连续播放多句
     expected: 同键命中缓存；不同参数不复用；预取不串句、队列有界
     evidence: [metrics, log]
@@ -100,7 +103,7 @@ acceptance:
     title: FlashHead Lite 10 分钟基线
     status: pending
     environment: windows-target
-    command: 使用合法肖像与 Qwen 音频运行 FlashHead Lite 10 分钟
+    command: 使用合法肖像与 CosyVoice 音频运行 FlashHead Lite 10 分钟
     expected: 无 OOM；记录 VRAM/RAM/温度/功耗/FPS/首帧/首音
     evidence: [metrics, recording, report]
   - id: ACC-V561-HEAD-02
@@ -180,7 +183,7 @@ acceptance:
     stage: M1
     title: 30 分钟连续讲解
     status: pending
-    environment: real-qwen
+    environment: real-local-tts
     command: 输入主题/资料并开始连续讲解 30 分钟
     expected: 段落衔接、暂停/继续/跳过、停止均可用；资料不足明确说明
     evidence: [recording, log, report]
@@ -190,7 +193,7 @@ acceptance:
     stage: M1
     title: 问答与句边界归位
     status: pending
-    environment: real-qwen
+    environment: real-local-tts
     command: 讲解中提出 5 个问题
     expected: 回答后回到讲解检查点；不重复已播段落；停止/接管可取消
     evidence: [recording, log]
@@ -251,10 +254,10 @@ acceptance:
   - id: ACC-V561-REL-01
     group: REL
     stage: M1
-    title: Qwen 失联与超时
+    title: CosyVoice 失联与超时
     status: pending
     environment: simulated
-    command: 直播中停止 Qwen 或注入超时
+    command: 直播中停止 CosyVoice 或注入超时
     expected: 当前句失败并提示；可进入文字模式；不播放替代音频
     evidence: [log, screenshot, report]
   - id: ACC-V561-REL-02
@@ -281,7 +284,7 @@ acceptance:
     title: 30 分钟资源与散热
     status: pending
     environment: windows-target
-    command: FlashHead Lite + Qwen + OBS 运行 30 分钟
+    command: FlashHead Lite + CosyVoice + OBS 运行 30 分钟
     expected: 无 OOM；温度 <87°C；VRAM/RAM/功耗/FPS 曲线被记录
     evidence: [metrics, report]
   - id: ACC-V561-RES-02

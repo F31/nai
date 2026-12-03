@@ -14,7 +14,7 @@
       "required": ["statuses", "environments", "evidence_kinds"],
       "properties": {
         "statuses": {"type": "array", "items": {"enum": ["pending", "blocked", "passed", "failed"]}, "minItems": 4, "uniqueItems": true},
-        "environments": {"type": "array", "items": {"enum": ["implementation", "simulated", "windows-target", "real-qwen", "real-obs", "real-user"]}, "minItems": 6, "uniqueItems": true},
+        "environments": {"type": "array", "items": {"enum": ["implementation", "simulated", "windows-target", "real-local-tts", "real-obs", "real-user"]}, "minItems": 6, "uniqueItems": true},
         "evidence_kinds": {"type": "array", "items": {"enum": ["metrics", "recording", "screenshot", "log", "report", "review"]}, "minItems": 6, "uniqueItems": true}
       }
     },
@@ -31,7 +31,7 @@
           "stage": {"enum": ["M0", "M1", "M2", "M3"]},
           "title": {"type": "string", "minLength": 4},
           "status": {"enum": ["pending", "blocked", "passed", "failed"]},
-          "environment": {"enum": ["implementation", "simulated", "windows-target", "real-qwen", "real-obs", "real-user"]},
+          "environment": {"enum": ["implementation", "simulated", "windows-target", "real-local-tts", "real-obs", "real-user"]},
           "command": {"type": "string", "minLength": 2},
           "expected": {"type": "string", "minLength": 4},
           "evidence": {

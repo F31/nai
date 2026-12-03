@@ -43,12 +43,12 @@
 - 0.10 OpenSpec 配置：已更新为 V5.6.1。
 - 1.1 单数据根：已完成（`adapters/storage-sqlite/src/v561.rs`，7 项测试）。
 - 1.2 最小 SQLite schema：已完成（10 表，无 workspace/审批/预算/账本）。
-- 1.3a 启动器：未完成；`scripts/v561-start.ps1` 在新引擎及桌面装配完成前拒绝启动。
+- 1.3a 启动器：已接通现行 Windows 音画工作台并实测隔离启动；正式安装包及验收见 [Windows 首轮报告](reports/2026-12-03-v561-windows-setup.md)。
 - 1.3b 安装包/venv/模型下载：待许可与权重来源确认。
 - 1.4 依赖探测：部分实现；模型完整性及音频设备尚未验证。
 - 1.5 配置脱敏/凭据：已完成（redact/reset/禁止明文；keyring 模块）。
 - 1.6 旧资产导入：已完成（肖像/音频/知识，哈希，无旧许可导入）。
-- 1.7 卸载/重装：已完成（`scripts/v561-uninstall.ps1`、`scripts/v561-reinstall.ps1`）；数据根默认保留。
+- 1.7 重装脚本可将当前运行程序复制到新目录并启动，已有目录与数据根保留。正式安装与卸载工作流仍待验收。
 - 第二批旧 Rust 树清理：已完成（workspace 26 → 18 包；见 `docs/reports/2026-11-04-v561-legacy-prune.md`）。
 
 ## 归档策略

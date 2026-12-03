@@ -12,7 +12,8 @@ test('AV workbench renders explicit actions and browser preview never invokes mo
   compiled.require=id=>id==='react'?React:ownRequire(id);
   compiled._compile(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText,file);
   const html=require('react-dom/server').renderToStaticMarkup(React.createElement(compiled.exports.Voice));
-  for(const label of ['准备数字人','播放已备内容','生成并播放','停止','设置','网页预览不会调用模型'])assert.ok(html.includes(label),label);
+  for(const label of ['一键开始本机讲解','逐步彩排与播放','准备数字人','播放已备内容','生成并播放','停止','设置','网页预览不会调用模型'])assert.ok(html.includes(label),label);
+  assert.match(html, /<button class="primary" disabled="">一键开始本机讲解<\/button>/);
   assert.match(html, /<button class="primary" disabled="">播放已备内容<\/button>/);
   assert.ok(html.includes('准备讲解内容'));assert.match(compiled.exports.message('CONTENT_NOT_PREPARED'),/未自动生成/);
   assert.ok(!html.includes('优先插播'));assert.ok(!html.includes('已就绪，点击试听'));

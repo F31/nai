@@ -21,7 +21,24 @@ struct Inner {
     stop: AtomicBool,
     shutdown: AtomicBool,
     terminated: AtomicBool,
-    actions: mpsc::SyncSender<(Command, String, Option<ReplyText>)>,
+    actions: mpsc::SyncSender<Action>,
+}
+enum Action {
+    Control(Command, String, Option<ReplyText>),
+    BeginLocal(String),
+}
+
+fn next_local_stage(stage: Command, event: &Event) -> Option<Command> {
+    if event.busy || !event.visual_prepared || !event.tts_prepared {
+        return None;
+    }
+    match (stage, Kind::try_from(event.kind).ok()?) {
+        (Command::Prepare, Kind::Prepared) => Some(Command::PrepareContent),
+        (Command::PrepareContent, Kind::ContentPrepared) if event.content_prepared => {
+            Some(Command::PlayPrepared)
+        }
+        _ => None,
+    }
 }
 pub struct Controller(Arc<Inner>);
 impl Drop for Controller {
@@ -79,6 +96,12 @@ impl Controller {
     pub fn prepare(&self) -> Result<(), String> {
         self.send(Command::Prepare, String::new())
     }
+    pub fn begin_local(&self, text: String) -> Result<(), String> {
+        if text.trim().is_empty() || text.chars().count() > 1024 || text.len() > 4096 {
+            return Err("TEXT_INVALID".into());
+        }
+        self.submit(Action::BeginLocal(text))
+    }
     pub fn start(&self, text: String) -> Result<(), String> {
         let status = self.status();
         if !status.visual_prepared || !status.tts_prepared {
@@ -131,7 +154,12 @@ impl Controller {
         {
             return Err("BUSY".into());
         }
-        if self.0.actions.try_send((command, text, reply)).is_err() {
+        if self
+            .0
+            .actions
+            .try_send(Action::Control(command, text, reply))
+            .is_err()
+        {
             self.0.pending.store(false, Ordering::Release);
             return Err("IPC_FAILED".into());
         }
@@ -178,6 +206,9 @@ impl Controller {
         Ok(())
     }
     fn send(&self, command: Command, text: String) -> Result<(), String> {
+        self.submit(Action::Control(command, text, None))
+    }
+    fn submit(&self, action: Action) -> Result<(), String> {
         if self.status().busy
             || self
                 .0
@@ -187,7 +218,7 @@ impl Controller {
         {
             return Err("BUSY".into());
         }
-        if self.0.actions.try_send((command, text, None)).is_err() {
+        if self.0.actions.try_send(action).is_err() {
             self.0.pending.store(false, Ordering::Release);
             return Err("IPC_FAILED".into());
         }
@@ -218,7 +249,7 @@ impl Drop for Reap {
 }
 fn supervise(
     inner: Arc<Inner>,
-    actions: mpsc::Receiver<(Command, String, Option<ReplyText>)>,
+    actions: mpsc::Receiver<Action>,
     engine: PathBuf,
     audio: PathBuf,
     profile: PathBuf,
@@ -294,11 +325,15 @@ fn supervise(
         let mut expected = 0;
         let mut stopping = None;
         let mut shutdown = false;
+        let mut local = None::<(Command, String)>;
+        let mut advance = None;
         loop {
             let exiting = inner.shutdown.load(Ordering::Acquire);
             let stop = inner.stop.swap(false, Ordering::AcqRel);
             let action = if (exiting && !shutdown) || stop {
                 while actions.try_recv().is_ok() {}
+                local = None;
+                advance = None;
                 shutdown |= exiting;
                 stopping = Some(Instant::now());
                 Some((
@@ -311,11 +346,44 @@ fn supervise(
                     None,
                 ))
             } else if !shutdown {
-                actions.try_recv().ok()
+                if let Some(command) = advance.take() {
+                    let (stage, text) = local.as_mut().ok_or(())?;
+                    *stage = command;
+                    Some((command, text.clone(), None))
+                } else {
+                    match actions.try_recv().ok() {
+                        Some(Action::Control(command, text, reply)) => Some((command, text, reply)),
+                        Some(Action::BeginLocal(text)) => {
+                            let view = inner.view.lock().map_err(|_| ())?;
+                            let stage = if view.visual_prepared && view.tts_prepared {
+                                Command::PrepareContent
+                            } else {
+                                Command::Prepare
+                            };
+                            local = Some((stage, text.clone()));
+                            Some((
+                                stage,
+                                if stage == Command::Prepare {
+                                    String::new()
+                                } else {
+                                    text
+                                },
+                                None,
+                            ))
+                        }
+                        None => None,
+                    }
+                }
             } else {
                 None
             };
             if let Some((command, text, reply)) = action {
+                if !matches!(command, Command::Stop | Command::Shutdown)
+                    && (inner.stop.load(Ordering::Acquire)
+                        || inner.shutdown.load(Ordering::Acquire))
+                {
+                    continue;
+                }
                 seq = seq.checked_add(1).ok_or(())?;
                 expected = seq;
                 writes
@@ -332,11 +400,26 @@ fn supervise(
                 match events.try_recv() {
                     Ok(Ok(event)) => {
                         if event.request_sequence >= expected {
-                            inner.pending.store(false, Ordering::Release);
                             if !event.busy {
                                 stopping = None;
+                                if let Some((stage, _)) = local.as_ref() {
+                                    if event.request_sequence == expected {
+                                        advance = next_local_stage(*stage, &event);
+                                    }
+                                    if advance.is_none() {
+                                        local = None;
+                                    }
+                                }
+                            } else if local.as_ref().is_some_and(|(stage, _)| {
+                                *stage == Command::PlayPrepared
+                                    && event.request_sequence == expected
+                            }) {
+                                // Normal playing state permits the existing question entry.
+                                local = None;
                             }
-                            *inner.view.lock().map_err(|_| ())? = event;
+                            let mut view = inner.view.lock().map_err(|_| ())?;
+                            *view = event;
+                            inner.pending.store(local.is_some(), Ordering::Release);
                         }
                     }
                     Ok(Err(_)) => return if shutdown { Ok(()) } else { Err(()) },
@@ -391,13 +474,38 @@ mod tests {
             c.reply_text("另一个问题".into(), "回答".into()),
             Err("BUSY".into())
         );
-        let (kind, text, reply) = rx.try_recv().unwrap();
+        let Action::Control(kind, text, reply) = rx.try_recv().unwrap() else {
+            panic!("expected supplied reply");
+        };
         assert_eq!(kind, Command::ReplyText);
         assert!(text.is_empty());
         assert_eq!(reply.unwrap().question, "提问");
         c.stop();
         assert!(c.0.stop.load(Ordering::Acquire));
         assert!(c.0.pending.load(Ordering::Acquire));
+    }
+    #[test]
+    fn local_sequence_requires_explicit_preparation_receipts() {
+        let mut event = Event {
+            kind: Kind::Prepared as i32,
+            visual_prepared: true,
+            tts_prepared: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            next_local_stage(Command::Prepare, &event),
+            Some(Command::PrepareContent)
+        );
+        assert_eq!(next_local_stage(Command::PrepareContent, &event), None);
+        event.kind = Kind::ContentPrepared as i32;
+        assert_eq!(next_local_stage(Command::PrepareContent, &event), None);
+        event.content_prepared = true;
+        assert_eq!(
+            next_local_stage(Command::PrepareContent, &event),
+            Some(Command::PlayPrepared)
+        );
+        event.kind = Kind::Stopped as i32;
+        assert_eq!(next_local_stage(Command::PrepareContent, &event), None);
     }
     #[test]
     fn unexpected_binary_and_profile_rejected() {

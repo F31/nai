@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use std::{
     error::Error as StdError,
     fmt,
+    io::Write,
     path::{Component, Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -171,6 +172,14 @@ impl V561DataRoot {
         }
         std::fs::create_dir_all(root)?;
         let root = root.canonicalize()?;
+        let config = options.config.unwrap_or_else(|| default_config(&root));
+        if !config.is_object() {
+            return Err(V561StoreError::InvalidConfig(
+                "root must be an object".into(),
+            ));
+        }
+        validate_no_plaintext_secrets(&config)?;
+        let data = Self { root, config };
         for dir in [
             "assets",
             "assets/characters",
@@ -181,25 +190,19 @@ impl V561DataRoot {
             "recordings",
             "cache",
         ] {
-            std::fs::create_dir_all(root.join(dir))?;
+            std::fs::create_dir(data.resolve(dir)?).or_else(|error| {
+                if error.kind() == std::io::ErrorKind::AlreadyExists
+                    && data.resolve(dir).is_ok_and(|path| path.is_dir())
+                {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
+            })?;
         }
-        let config = options
-            .config
-            .clone()
-            .unwrap_or_else(|| default_config(&root));
-        if !config.is_object() {
-            return Err(V561StoreError::InvalidConfig(
-                "root must be an object".into(),
-            ));
-        }
-        validate_no_plaintext_secrets(&config)?;
-        let data = Self {
-            root,
-            config: config.clone(),
-        };
         let config_path = data.resolve("config.json")?;
         if !config_path.exists() {
-            data.write_json(&config_path, &config)?;
+            data.write_json(&config_path, &data.config)?;
         }
         let db_path = data.resolve("nai.db")?;
         let conn = Connection::open(db_path)?;
@@ -254,6 +257,22 @@ impl V561DataRoot {
         if !parent.starts_with(&self.root) {
             return Err(V561StoreError::UnsafePath(relative.display().to_string()));
         }
+        match std::fs::symlink_metadata(&out) {
+            Ok(metadata) => {
+                #[cfg(windows)]
+                let redirect = {
+                    use std::os::windows::fs::MetadataExt;
+                    (metadata.file_attributes() & 0x400) != 0
+                };
+                #[cfg(not(windows))]
+                let redirect = metadata.file_type().is_symlink();
+                if redirect {
+                    return Err(V561StoreError::UnsafePath(relative.display().to_string()));
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
         Ok(out)
     }
 
@@ -305,6 +324,19 @@ impl V561DataRoot {
         options: V561ImportOptions<'_>,
     ) -> Result<V561ImportedAsset> {
         let source = source.as_ref();
+        if source.components().any(|part| part == Component::ParentDir) {
+            let log = self.resolve("logs/asset-import.log")?;
+            let mut audit = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log)?;
+            writeln!(
+                audit,
+                "{} ASSET_IMPORT_REJECTED PARENT_COMPONENT",
+                now_ms()?
+            )?;
+            return Err(V561StoreError::UnsafePath(source.display().to_string()));
+        }
         let metadata = std::fs::symlink_metadata(source)?;
         if !metadata.file_type().is_file() || metadata.file_type().is_symlink() {
             return Err(V561StoreError::InvalidConfig(format!(
@@ -1050,6 +1082,32 @@ mod tests {
                 .is_err()
         );
         assert!(root.resolve("assets/characters/a.png").is_ok());
+    }
+
+    #[test]
+    fn rejects_parent_component_at_import_and_records_attempt() {
+        let tmp = temp_root();
+        let data_path = tmp.path().join("data");
+        let root = V561DataRoot::open(&data_path).unwrap();
+        let source = tmp.path().join("source.txt");
+        std::fs::write(&source, b"source").unwrap();
+        let escaped = data_path.join("..").join("source.txt");
+        let result = root.import_asset(
+            V561AssetKind::Knowledge,
+            escaped,
+            V561ImportOptions::default(),
+        );
+        assert!(matches!(result, Err(V561StoreError::UnsafePath(_))));
+        assert_eq!(
+            std::fs::read_dir(root.assets_dir().unwrap().join("knowledge"))
+                .unwrap()
+                .count(),
+            0,
+        );
+        let log =
+            std::fs::read_to_string(root.logs_dir().unwrap().join("asset-import.log")).unwrap();
+        assert!(log.contains("ASSET_IMPORT_REJECTED PARENT_COMPONENT"));
+        assert!(!log.contains("source.txt"));
     }
 
     #[test]

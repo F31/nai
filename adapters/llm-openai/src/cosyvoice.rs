@@ -26,29 +26,95 @@ pub struct Summary {
     pub complete_ms: u128,
     pub transport_eof_ms: u128,
 }
-/// Observe an existing cancelled request draining; never retries synthesis.
-pub fn wait_idle(config: &Config, operation: Operation) -> Result<(), Error> {
-    let mut url = crate::endpoint(&config.endpoint, true)?;
+
+fn health_url(endpoint: &str) -> Result<reqwest::Url, Error> {
+    let mut url = crate::endpoint(endpoint, true)?;
     if url.scheme() != "http" || !matches!(url.host_str(), Some("127.0.0.1" | "localhost")) {
         return Err(Error::InvalidArgument);
     }
     url.set_path("/health");
+    Ok(url)
+}
+
+fn health_client() -> Result<reqwest::Client, Error> {
+    reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_millis(1000))
+        .build()
+        .map_err(|_| Error::IoFailed)
+}
+
+async fn read_health(
+    client: &reqwest::Client,
+    url: &reqwest::Url,
+) -> Result<(bool, Option<u64>), Error> {
+    let response = client.get(url.clone()).send().await.map_err(|error| {
+        if error.is_connect() {
+            Error::CapabilityUnavailable
+        } else {
+            Error::ProtocolError
+        }
+    })?;
+    if !response.status().is_success() {
+        return Err(Error::ProtocolError);
+    }
+    let mut chunks = response.bytes_stream();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = chunks.next().await {
+        let chunk = chunk.map_err(|_| Error::OutcomeUnknown)?;
+        if chunk.len() > 4096 - bytes.len() {
+            return Err(Error::ResourceExhausted);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let status: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|_| Error::ProtocolError)?;
+    if status.get("status").and_then(|v| v.as_str()) != Some("ok") {
+        return Err(Error::ProtocolError);
+    }
+    let busy = status
+        .get("busy")
+        .and_then(|v| v.as_bool())
+        .ok_or(Error::ProtocolError)?;
+    Ok((busy, status.get("sample_rate").and_then(|v| v.as_u64())))
+}
+
+/// Check the configured service without synthesizing or waiting for a busy service.
+pub fn probe_health(endpoint: &str) -> Result<bool, Error> {
+    let url = crate::endpoint(endpoint, true)?;
+    if url.path() != "/inference_zero_shot" {
+        return Err(Error::InvalidArgument);
+    }
+    let url = health_url(endpoint)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|_| Error::IoFailed)?;
     runtime.block_on(async {
-        let client=reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_millis(1000)).build().map_err(|_|Error::IoFailed)?;
-        let poll=async {
+        let (busy, rate) = read_health(&health_client()?, &url).await?;
+        if rate != Some(24_000) {
+            return Err(Error::ProtocolError);
+        }
+        Ok(busy)
+    })
+}
+
+/// Observe an existing cancelled request draining; never retries synthesis.
+pub fn wait_idle(config: &Config, operation: Operation) -> Result<(), Error> {
+    let url = health_url(&config.endpoint)?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| Error::IoFailed)?;
+    runtime.block_on(async {
+        let client = health_client()?;
+        let poll = async {
             loop {
                 operation.check()?;
-                let response=client.get(url.clone()).send().await.map_err(|_|Error::CapabilityUnavailable)?;
-                if !response.status().is_success(){return Err(Error::CapabilityUnavailable);}
-                let mut chunks=response.bytes_stream();let mut bytes=Vec::new();
-                while let Some(chunk)=chunks.next().await {let chunk=chunk.map_err(|_|Error::OutcomeUnknown)?;if chunk.len()>4096-bytes.len(){return Err(Error::ResourceExhausted);}bytes.extend_from_slice(&chunk);}
-                let status:serde_json::Value=serde_json::from_slice(&bytes).map_err(|_|Error::ProtocolError)?;
-                if status.get("status").and_then(|v|v.as_str())!=Some("ok") {return Err(Error::CapabilityUnavailable);}
-                match status.get("busy").and_then(|v|v.as_bool()) {Some(false)=>return Ok(()),Some(true)=>{},None=>return Err(Error::ProtocolError)}
+                if !read_health(&client, &url).await?.0 {
+                    return Ok(());
+                }
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
         };

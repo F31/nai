@@ -529,7 +529,13 @@ fn first_line(stdout: &str, stderr: &str) -> String {
 }
 
 fn run_capture(program: &str, args: &[&str], timeout: Duration) -> Result<CommandResult, String> {
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let mut child = command
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -561,6 +567,28 @@ fn run_capture(program: &str, args: &[&str], timeout: Duration) -> Result<Comman
             Ok(None) => thread::sleep(Duration::from_millis(50)),
             Err(error) => return Err(error.to_string()),
         }
+    }
+}
+
+#[cfg(windows)]
+pub fn obs_running() -> Option<bool> {
+    let powershell = PathBuf::from(std::env::var_os("SystemRoot")?)
+        .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let result = run_capture(
+        powershell.to_str()?,
+        &[
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "if (Get-Process -Name obs64 -ErrorAction SilentlyContinue) { 'running' } else { 'stopped' }",
+        ],
+        Duration::from_secs(4),
+    )
+    .ok()?;
+    match (result.success, result.stdout.trim()) {
+        (true, "running") => Some(true),
+        (true, "stopped") => Some(false),
+        _ => None,
     }
 }
 

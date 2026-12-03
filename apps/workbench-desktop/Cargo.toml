@@ -13,6 +13,9 @@ nai-contracts={path="../../crates/nai-contracts"}
 prost="=0.14.4"
 tauri={version="=2.12.4",features=["custom-protocol"]}
 nai-workbench-host={path="../../crates/nai-workbench-host"}
+nai-foundation-sqlite={path="../../adapters/storage-sqlite"}
+nai-runtime-core={path="../../crates/nai-runtime-core"}
+nai-llm-openai={path="../../adapters/llm-openai"}
 nai-avatar-2d={path="../../plugins/avatar-2d"}
 nai-plugin-sdk={path="../../crates/nai-plugin-sdk"}
 serde={version="=1.0.229",features=["derive"]}

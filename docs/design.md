@@ -1,10 +1,14 @@
 # nai 设计入口
 
+## V6.0 设计提案
+
+[V6.0 Harness 智能体与数字人工作台完整方案](数字人直播工作台-V6.0完整设计方案.md) 定义一键场控、长短期记忆、规则决策、素材与知识、形象、平台及分阶段验收。方案采用与验收切换由后续 ADR 和 OpenSpec 登记。
+
 ## 当前目标（V5.6.1，2026-11-08）
 
 后续执行以 **V5.6.1 单引擎基线** 为准：[基线索引](v561-baseline.md)、[ADR 0193](adr/0193-v561-single-engine-baseline.md)、[OpenSpec 执行契约](../openspec/changes/v561-flashhead-single-engine/)。视觉为 FlashHead Lite 单引擎；当前语音部署按[ADR0195](adr/0195-cosyvoice3-current-tts-deployment.md)改为Fun-CosyVoice3-0.5B，Qwen已由用户移除；动作为预录片段，输出为本机窗口/OBS。不向前兼容 V4.8/V5.2/V5.5/V5.6 的 ACC/INV/数据库/配置。
 
-当前验收唯一来源为 [tests/v561/registry.yaml](../tests/v561/registry.yaml)，共 34 项仍为pending；旧 [tests/registry.yaml](../tests/registry.yaml) 为 V4.8 只读归档，不再授予本基线通过。目标机M0尚未通过；早期Qwen组合见[历史基线状态](reports/2026-11-04-v561-baseline-status.md)，当前CosyVoice与FlashHead/OBS联合验收尚未完成。
+当前验收唯一来源为 [tests/v561/registry.yaml](../tests/v561/registry.yaml)，共 34 项，当前 2 项通过、1 项阻塞、31 项待验。旧 [tests/registry.yaml](../tests/registry.yaml) 为 V4.8 只读归档。目标机 M0 尚未通过，当前 CosyVoice 与 FlashHead／OBS 联合验收尚未完成。
 
 V4.8/V5.2/V5.4/V5.5/V5.6 设计与旧 OpenSpec 变更保持历史参考，不拼接覆盖 V5.6.1。
 
