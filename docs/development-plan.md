@@ -1,3 +1,39 @@
+## 2026-12-10 CI 红项闭环：database-writer 语义订正 + clippy 修复
+
+此前两次提交（`f78d855`/`cf8b0fc`）的 CI 双平台都红在 workbench 门控 step 12，后续步骤（含
+OpenSpec validation）被短路。逐层定位并清掉两个被短路掩盖的红点：
+
+1. **database-writer 断言订正**：`tests/contracts/foundation.test.mjs` 的
+   `native UI is not a second database writer` 从「Cargo.toml 不得含 sqlite 依赖名」改为
+   「按实际写入口判断」——桌面壳全部 `.rs` 不得引用 foundation 写入口（`Store::open`/`root::open`/
+   `foundation.sqlite` 等），engine 必须持有唯一写入口，V561 必须留在独立 `nai.db`。
+   更正此前判断：该断言引入于 V5.6.1 基线采纳提交 `c486419`，非 V4.3 遗留；根因是手腕与语义
+   错配（foundation 写 `foundation.sqlite`、V561 写物理独立的 `nai.db`，本无第二写入者）。
+   双向验证：当前工作树 4/4 绿，注入含 `root::open` 的探针精确转红、删除后恢复绿 ⇒
+   订正（加强语义）而非放宽。契约测试 39/40 → 40/40。
+2. **clippy `-D warnings` 4 处修复**（均 `f78d855` 引入、被上式短路掩盖）：
+   `v561_stream_audio_output.rs` 的 `Result<(), ()>` → 具名 `StreamAudioError`（`Display`/`Error`/
+   `From<()>`，调用方只用 `is_err()`）；`v561_audition_control.rs` 3 处 `Timing`(Copy) `.clone()`
+   移除；`v561_reply_playback.rs` 布尔式改 `is_none_or(|e| e==0)`（u64 等价）。全程未加 `#[allow]`。
+
+提交 `549c96b`（断言订正）、`0d96e79`（clippy 修复）已推送，远端 sha 回读一致；CI run
+`48561591322` 已触发（观测中）。本机逐项验证：契约 40/40、registry 34 ACC 不变
+（2 passed/1 blocked/31 pending）、clippy rc=0、fmt 干净、逐包测试补 `NAI_V561_PYTHON` 后
+全绿、整套 node 契约 12 文件 40/40、xtask `workbench_tests` 1/1、`deps::tests` 10/10、前端脚本通过。
+**本机整条门控仍停在 `nai-foundation-sqlite v561` 的 symlink `os error 1314`**（本机无特权，
+CI 走 `#[cfg(unix)]` 可过），后继步骤均单独验证通过，故本机无法给出整条 40/40 读数，如实记录。
+见 [报告](reports/2026-12-10-database-writer-gate-correction.md)。
+
+**CI 完成态（`48561591322`，提交 `0d96e79`）**：Ubuntu 平台首次全绿；Windows 平台 step 12
+workbench 已转绿（证实上式修复生效），但暴露下一个被短路掩盖的红点 step 16
+`Windows independent desktop build and smoke`——根因是本轮 `f78d855` 给桌面壳加
+`autobins=false` 只保留 `nai-v561-voice-workbench` bin，冒烟脚本找的 `nai-workbench-desktop.exe`
+不再产出；旧壳的 `--smoke`/`WORKBENCH_PREPARATION_READY` 靠前端 `frontend_ready` 触发，新前端不调用，
+无法直接移植。修复：给新 bin 加 `--smoke [--data-root]` 轻量初始化模式（单数据根 + 默认配置写读，
+不碰 tauri/设备/模型/网络），workflow step 16 指向新 bin，脚本改用新参数与 V6 语义 ready 串。
+冒烟现在验证当前交付物。本机 fmt/build/clippy/完整冒烟链全通过；step 16 转绿后 step 17
+OpenSpec validation 将首次在 CI 运行。见 [报告](reports/2026-12-10-windows-desktop-smoke-gate-fix.md)。
+
 ## 2026-12-09 AGENTS.md 瘦身（规则留存、历史迁出）
 
 根 `AGENTS.md` 从 3415 行 / 377 KB 收敛为 107 行 / 7.7 KB：只保留项目与基线指针、工程铁律、

@@ -90,7 +90,7 @@ jobs:
         run: |
           cargo build --manifest-path apps/workbench-desktop/Cargo.toml --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./scripts/test-workbench-desktop.ps1 -Desktop (Join-Path $pwd 'target-windows/build/debug/nai-workbench-desktop.exe') -Engine (Join-Path $pwd 'target-windows/build/debug/nai-workbench-engine.exe') -Foundation (Join-Path $pwd 'target-windows/build/debug/nai-foundation-engine.exe')
+          ./scripts/test-workbench-desktop.ps1 -Desktop (Join-Path $pwd 'target-windows/build/debug/nai-v561-voice-workbench.exe') -Engine (Join-Path $pwd 'target-windows/build/debug/nai-workbench-engine.exe') -Foundation (Join-Path $pwd 'target-windows/build/debug/nai-foundation-engine.exe')
       - name: OpenSpec validation
         run: pnpm spec:validate
       - name: Scan repository and diagnostics

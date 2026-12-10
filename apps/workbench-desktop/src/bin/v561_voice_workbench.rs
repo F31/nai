@@ -3997,6 +3997,22 @@ fn open_data_root(path: Option<PathBuf>) -> Result<V561DataRoot, String> {
         _ => "DATA_ROOT_UNAVAILABLE".into(),
     })
 }
+/// Independent desktop smoke: exercise the V6 shell's single-data-root
+/// initialization without tauri, devices, models or network. Prints a stable
+/// readiness line consumed by scripts/test-workbench-desktop.ps1.
+fn run_smoke(data_root: Option<PathBuf>) -> Result<(), String> {
+    let data = open_data_root(data_root)?;
+    let tts = data.resolve("cache/smoke-tts.json").map_err(|_| "DATA_ROOT_UNAVAILABLE")?;
+    let session = data.resolve("cache/smoke-session.json").map_err(|_| "DATA_ROOT_UNAVAILABLE")?;
+    write_json(&tts, &serde_json::json!({"probe": "voice-only"}))?;
+    write_json(&session, &serde_json::json!({"tts_config": tts.to_string_lossy()}))?;
+    let read = read_setup_config(&session, 32768).ok_or("CONFIG_INVALID")?;
+    if read.get("tts_config").and_then(|v| v.as_str()).is_none() {
+        return Err("CONFIG_INVALID".into());
+    }
+    println!("WORKBENCH_VOICE_SMOKE_READY: data_root=ok config=ok");
+    Ok(())
+}
 fn setup() -> Live {
     let mut runtime = std::env::current_exe()
         .ok()
@@ -4088,6 +4104,26 @@ fn main() {
     }
     if args.first().is_some_and(|arg| arg == "--pipe") {
         if nai_public_output_keeper::v561_stream_audio_output::run().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
+    if args.first().is_some_and(|arg| arg == "--smoke") {
+        let mut data_root = None;
+        let mut rest = args.iter().skip(1);
+        let mut valid = true;
+        while let Some(key) = rest.next() {
+            if key != "--data-root" {
+                valid = false;
+                break;
+            }
+            let Some(value) = rest.next() else {
+                valid = false;
+                break;
+            };
+            data_root = Some(PathBuf::from(value));
+        }
+        if !valid || run_smoke(data_root).is_err() {
             std::process::exit(1);
         }
         return;
