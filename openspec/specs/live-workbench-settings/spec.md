@@ -1,7 +1,7 @@
 # live-workbench-settings Specification
 
 ## Purpose
-TBD - created by archiving change v60-settings-navigation. Update Purpose after archive.
+为工作台提供按直播平台、模型、知识库与视频库分区的设置入口，模型配置以可键盘访问的标签分别承载 TTS 与 LLM 并保留未保存改动；提供具名音色预设、引导式本机视频配置与随窗口伸缩的设置界面，视频库只引用本地目录而不复制源媒体。
 
 ## Requirements
 

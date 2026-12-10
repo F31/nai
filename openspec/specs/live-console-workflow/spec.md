@@ -1,7 +1,7 @@
 # live-console-workflow Specification
 
 ## Purpose
-TBD - created by archiving change v60-live-console-workflow. Update Purpose after archive.
+按场次与运行模式组织本机工作台的备播、直播、复盘与设置入口，分别呈现语音、视频、OBS 与平台房间的实际依赖状态；视频未就绪时保留语音彩排，只在操作员显式确认候选与开播后创建私有会话，并对每次请求区分实测、未知与不适用的阶段观测。
 
 ## Requirements
 

@@ -1,11 +1,11 @@
 # V5.6.1 单引擎基线索引
 
-日期：2026-11-07。状态：进行中。ADR0193为单视觉引擎基线；当前TTS部署按[ADR0195](adr/0195-cosyvoice3-current-tts-deployment.md)替代ADR0194的Qwen选择。执行契约：`openspec/changes/v561-flashhead-single-engine/`及当前CosyVoice增量。
+日期：2026-11-07。状态：进行中。ADR0193为单视觉引擎基线；当前TTS部署按[ADR0209](adr/0209-audiocpp-official-tts-backend.md)改为 audiocpp CosyVoice3（GGUF Q8），取代 [ADR0195](adr/0195-cosyvoice3-current-tts-deployment.md) 的 Python 容器部署与 ADR0194 的Qwen选择（ADR0195 其余约束不变）。执行契约：`openspec/changes/v561-flashhead-single-engine/`及当前CosyVoice增量。
 
 ## 基线
 
 - 视觉：SoulX-FlashHead Lite 单引擎（Pro 仅目标机实测后可选）。
-- 语音：当前部署Fun-CosyVoice3-0.5B，24k PCM流式；Rust独立设备边收边播及独立语音控制页已实测。Qwen已由用户移除，其适配/探测记录只作历史，不再作为当前联测前提。
+- 语音：当前部署 audiocpp CosyVoice3（GGUF Q8，24k PCM，一次性 WAV + 应用侧切块）；Rust独立设备边收边播及独立语音控制页已实测。Qwen已由用户移除，其适配/探测记录只作历史，不再作为当前联测前提。
 - 动作：授权预录片段 + 按钮/关键词；LLM 动作标签默认关闭。
 - 输出：本机窗口 + OBS 捕获/录制。
 - 数据：单数据根、单 `config.json`、单 SQLite 最小 schema。

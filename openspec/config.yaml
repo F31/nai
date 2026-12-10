@@ -1,7 +1,7 @@
 schema: spec-driven
 context: |
   项目名称 nai，仓库 https://github.com/F31/nai。
-  当前唯一执行基线 V5.6.1：SoulX-FlashHead Lite 单引擎 + Fun-CosyVoice3-0.5B + 预录动作片段 + 本机窗口/OBS；ADR 0193、0195，ADR0194为历史。执行契约 openspec/changes/v561-flashhead-single-engine/。单TTS常驻服务，短语义句及一句有界预取，插问优先；不部署vLLM并发主线。
+  当前唯一执行基线 V5.6.1：SoulX-FlashHead Lite 单引擎 + audiocpp CosyVoice3（GGUF Q8，ADR 0209 替换 ADR 0195 的 Python 容器部署，其余约束不变）+ 预录动作片段 + 本机窗口/OBS；ADR 0193、0195、0209，ADR0194为历史。执行契约 openspec/changes/v561-flashhead-single-engine/。单TTS常驻服务，短语义句及一句有界预取，插问优先；不部署vLLM并发主线。
   实际验收唯一来源 tests/v561/registry.yaml（34 项，初始 pending），Schema schemas/tests/v561-registry.schema.json，检查器 scripts/check-v561-registry.mjs。旧 tests/registry.yaml 是 V4.8 只读归档，不再授予本基线通过；旧 V4.8/V5.2/V5.5/V5.6 的 ACC/INV/任务编号不继承。
   Rust engine + Tauri 2 + React/TypeScript 桌面；视觉效果使用独立 Python/PyTorch avatar worker（FlashHead），后续再评估 ONNX/TensorRT。语音为本地CosyVoice独立服务；动作为授权预录片段；LLM 使用 API。
   不向前兼容旧数据库/配置/协议/ABI/形象包/动作包；旧数据不自动迁移，用户资产只通过手动导入。单数据根、单操作员、单直播间、单当前形象。

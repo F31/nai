@@ -9,7 +9,8 @@
 - 项目英文名 `nai`，仓库 https://github.com/F31/nai；命名映射见
   `docs/adr/0001-project-name-and-design-baseline.md`。
 - 唯一执行基线以 `docs/design.md` 与 `openspec/config.yaml` 为准：当前为 **V5.6.1 单引擎**
-  （FlashHead Lite + Fun-CosyVoice3 本机服务 + 预录动作 + 本机窗口/OBS；ADR 0193/0195）。
+  （FlashHead Lite + audiocpp CosyVoice3 本机服务 + 预录动作 + 本机窗口/OBS；ADR 0193/0195/0209，
+  其中 ADR 0209 只替换 TTS 部署实现，ADR 0195 其余约束不变）。
   历史版本只作参考，不拼接覆盖当前基线；基线/架构变更须记录 ADR。
 - 实际验收唯一来源是 `tests/v561/registry.yaml`（34 ACC，检查器
   `node scripts/check-v561-registry.mjs`）；旧 `tests/registry.yaml`（V4.8/164 ACC）是只读归档，
@@ -23,7 +24,7 @@
 
 - 保持统一稳定内核；能力预设（Lite/Standard/Pro）与部署配置（Local/Hybrid/Distributed）分离，
   不创建多套核心实现。
-- LLM 使用 API；TTS 为本机 Fun-CosyVoice3 常驻服务；数字人渲染为独立 Python/PyTorch worker
+- LLM 使用 API；TTS 为本机 audiocpp CosyVoice3 常驻服务（GGUF Q8，ADR 0209）；数字人渲染为独立 Python/PyTorch worker
   （FlashHead），这是有意的跨进程设计，未测量前不得强行改 ONNX/TensorRT。模型/服务不可用时
   如实 Unavailable/Blocked，不以假数据或本地替代掩盖。
 - 契约先行：先改 `schemas/` 并生成契约，再改消费者。跨语言消息用 Protobuf，配置/清单用
