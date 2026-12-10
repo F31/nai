@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {readFile,readdir} from 'node:fs/promises';
+import {join} from 'node:path';
 import {validators,readJson} from '../../scripts/contracts/validation.mjs';
 const check=await validators();
 test('root manifest is exact, isolated and never carries credentials',()=>{
@@ -20,6 +21,21 @@ test('only the implemented foundation command is frozen; future domain services 
  for(const id of ['content.objects@1','live.program@1','delivery.dispatch@1'])assert.equal(catalog.capabilities.find(c=>c.id===id).stage,'draft');
 });
 test('native UI is not a second database writer',async()=>{
- const manifest=await readFile('apps/workbench-desktop/Cargo.toml','utf8');assert.doesNotMatch(manifest,/rusqlite|foundation-sqlite|nai-storage/);
+ // foundation.sqlite has exactly one writer: the foundation engine, through
+ // Store::open -> root::open. The desktop shell persists V6 state in its own
+ // data root (nai.db) via V561DataRoot, a physically separate database that
+ // even rejects a legacy foundation.sqlite. A Cargo.toml dependency name cannot
+ // tell which database the code actually writes, so assert on the write entry
+ // points themselves: the shell must never reference them, the engine must,
+ // and V561 must stay on its own file. Only a real second writer turns this red.
+ const src='apps/workbench-desktop/src';
+ const files=(await readdir(src,{recursive:true})).filter(f=>f.endsWith('.rs'));
+ for(const f of files){
+  const code=await readFile(join(src,f),'utf8');
+  assert.doesNotMatch(code,/\bfoundation\.sqlite\b|\bStore::open\b|\broot::open\b|\bfoundation_v2\.sql\b|\bcreate_root\b|\binitialize_root\b/,`native UI ${f} references a foundation write entry point`);
+ }
+ const engine=await readFile('apps/workbench-engine/src/bin/foundation.rs','utf8');assert.match(engine,/\bStore::open\b/);
+ const root=await readFile('adapters/storage-sqlite/src/root.rs','utf8');assert.match(root,/"foundation\.sqlite"/);
+ const v561=await readFile('adapters/storage-sqlite/src/v561.rs','utf8');assert.match(v561,/"nai\.db"/);assert.match(v561,/IncompatibleDatabase/);
  const schema=await readFile('schemas/storage/foundation-v2.sql','utf8');assert.match(schema,/UNIQUE|PRIMARY KEY/);assert.match(schema,/attempts BETWEEN 0 AND 1/);assert.match(schema,/command_results/);assert.match(schema,/actual_minor INTEGER/);
 });
