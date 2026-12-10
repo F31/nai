@@ -138,11 +138,20 @@ pub fn run(request: Request, cancel: Operation, allow_loopback: bool) -> Outcome
         if !request.trace_id.is_empty() {
             nai_runtime_core::foundation::uuid(&request.trace_id)?;
         }
+        // audiocpp serves one server-side default voice preset, so an empty
+        // voice is a valid request for that profile; any supplied voice is
+        // still held to the same shape rules.
+        let invalid =
+            |s: &str| s.trim().is_empty() || s.len() > 128 || s.chars().any(char::is_control);
+        let voice_valid = if request.protocol == "audiocpp_local" {
+            request.voice.is_empty() || !invalid(&request.voice)
+        } else {
+            !invalid(&request.voice)
+        };
         if request.deadline_ms == 0
             || request.deadline_ms > nai_runtime_core::tts::MODEL_TEST_DEADLINE_MS
-            || [&request.model, &request.voice]
-                .iter()
-                .any(|s| s.trim().is_empty() || s.len() > 128 || s.chars().any(char::is_control))
+            || invalid(&request.model)
+            || !voice_valid
             || (!local && request.api_key.is_empty())
             || (local && !request.api_key.is_empty())
             || request.api_key.len() > 4096

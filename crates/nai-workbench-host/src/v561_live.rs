@@ -10,7 +10,7 @@ use std::{
     process::{Child, Stdio},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc,
     },
     time::{Duration, Instant},
@@ -21,11 +21,66 @@ struct Inner {
     stop: AtomicBool,
     shutdown: AtomicBool,
     terminated: AtomicBool,
+    local_round: AtomicU64,
     actions: mpsc::SyncSender<Action>,
 }
 enum Action {
-    Control(Command, String, Option<ReplyText>),
+    Control(
+        Command,
+        String,
+        Option<ReplyText>,
+        Option<(AutomaticReplyTicket, u64)>,
+    ),
     BeginLocal(String),
+}
+
+#[derive(Clone)]
+pub struct AutomaticReplyTicket {
+    deadline: Instant,
+    revoked: Arc<AtomicBool>,
+    round: u64,
+}
+
+impl AutomaticReplyTicket {
+    pub fn new(deadline: Instant, round: u64) -> Self {
+        Self {
+            deadline,
+            revoked: Arc::new(AtomicBool::new(false)),
+            round,
+        }
+    }
+
+    pub fn revoke(&self) {
+        self.revoked.store(true, Ordering::Release);
+    }
+
+    fn remaining_ms(&self, now: Instant) -> Option<u32> {
+        let remaining = self
+            .deadline
+            .saturating_duration_since(now)
+            .as_millis()
+            .min(15000);
+        (!self.revoked.load(Ordering::Acquire) && remaining > 0).then_some(remaining as u32)
+    }
+}
+
+fn revoke_request(sequence: u64, target: u64) -> Request {
+    Request {
+        version: 1,
+        sequence,
+        command: Command::RevokeAutomaticReply as i32,
+        revoke_automatic_request_sequence: Some(target),
+        ..Default::default()
+    }
+}
+
+fn can_interject(view: &Event) -> bool {
+    view.busy
+        && view.content_prepared
+        && matches!(
+            view.code.as_str(),
+            "PLAYING_PREPARED" | "REPLY_ANSWER_PLAYED"
+        )
 }
 
 fn next_local_stage(stage: Command, event: &Event) -> Option<Command> {
@@ -53,13 +108,22 @@ impl Controller {
         profile: PathBuf,
         artifacts: PathBuf,
     ) -> Result<Self, String> {
+        let embedded = engine == audio && std::env::current_exe().is_ok_and(|path| path == engine);
         for (p, name) in [
             (&engine, "v561_live_control.exe"),
             (&audio, "nai-v561-stream-audio-output.exe"),
         ] {
             if !p.is_absolute()
                 || !p.is_file()
-                || p.file_name().and_then(|n| n.to_str()) != Some(name)
+                || !embedded
+                    && !p
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|actual| {
+                            actual == name
+                                || (actual == "nai-v561-voice-workbench.exe"
+                                    && name == "nai-v561-stream-audio-output.exe")
+                        })
             {
                 return Err("PROGRAMS_MISSING".into());
             }
@@ -82,6 +146,7 @@ impl Controller {
             stop: AtomicBool::new(false),
             shutdown: AtomicBool::new(false),
             terminated: AtomicBool::new(false),
+            local_round: AtomicU64::new(0),
             actions: tx,
         });
         let run = inner.clone();
@@ -92,6 +157,9 @@ impl Controller {
         let mut v = self.0.view.lock().map(|v| v.clone()).unwrap_or_default();
         v.busy |= self.0.pending.load(Ordering::Acquire);
         v
+    }
+    pub fn local_playback_round(&self) -> u64 {
+        self.0.local_round.load(Ordering::Acquire)
     }
     pub fn prepare(&self) -> Result<(), String> {
         self.send(Command::Prepare, String::new())
@@ -121,19 +189,62 @@ impl Controller {
             Command::ReplyText,
             String::new(),
             Some(ReplyText { question, answer }),
+            None,
+            None,
+        )
+    }
+    pub fn automatic_reply(
+        &self,
+        question: String,
+        answer: String,
+        ticket: AutomaticReplyTicket,
+    ) -> Result<(), String> {
+        self.guarded_reply(question, answer, ticket, None)
+    }
+
+    pub fn reviewed_reply(
+        &self,
+        question: String,
+        answer: String,
+        ticket: AutomaticReplyTicket,
+        expected_sequence: u64,
+    ) -> Result<(), String> {
+        self.guarded_reply(question, answer, ticket, Some(expected_sequence))
+    }
+
+    fn guarded_reply(
+        &self,
+        question: String,
+        answer: String,
+        ticket: AutomaticReplyTicket,
+        expected_sequence: Option<u64>,
+    ) -> Result<(), String> {
+        if ticket.round == 0 || ticket.round != self.local_playback_round() {
+            return Err("REPLY_NOT_AVAILABLE".into());
+        }
+        self.interject(
+            Command::ReplyText,
+            String::new(),
+            Some(ReplyText { question, answer }),
+            Some(ticket),
+            expected_sequence,
         )
     }
     pub fn ask(&self, question: String) -> Result<(), String> {
-        self.interject(Command::Ask, question, None)
+        self.interject(Command::Ask, question, None, None, None)
     }
     fn interject(
         &self,
         command: Command,
         text: String,
         reply: Option<ReplyText>,
+        automatic: Option<AutomaticReplyTicket>,
+        expected_sequence: Option<u64>,
     ) -> Result<(), String> {
         let view = self.status();
-        if !view.busy || view.code != "PLAYING_PREPARED" || !view.content_prepared {
+        if !can_interject(&view)
+            || expected_sequence.is_some_and(|seq| seq != view.request_sequence)
+        {
             return Err("REPLY_NOT_AVAILABLE".into());
         }
         let request = Request {
@@ -142,6 +253,7 @@ impl Controller {
             command: command as i32,
             text: text.clone(),
             reply: reply.clone(),
+            ..Default::default()
         };
         if !v561_live_validation::request(&request, 0) {
             return Err("TEXT_INVALID".into());
@@ -157,7 +269,12 @@ impl Controller {
         if self
             .0
             .actions
-            .try_send(Action::Control(command, text, reply))
+            .try_send(Action::Control(
+                command,
+                text,
+                reply,
+                automatic.map(|ticket| (ticket, view.request_sequence)),
+            ))
             .is_err()
         {
             self.0.pending.store(false, Ordering::Release);
@@ -206,7 +323,7 @@ impl Controller {
         Ok(())
     }
     fn send(&self, command: Command, text: String) -> Result<(), String> {
-        self.submit(Action::Control(command, text, None))
+        self.submit(Action::Control(command, text, None, None))
     }
     fn submit(&self, action: Action) -> Result<(), String> {
         if self.status().busy
@@ -256,6 +373,27 @@ fn supervise(
     artifacts: PathBuf,
 ) {
     let result = (|| -> Result<(), ()> {
+        let embedded = engine == audio && std::env::current_exe().is_ok_and(|path| path == engine);
+        let mut first = None;
+        if embedded {
+            while !inner.shutdown.load(Ordering::Acquire) {
+                if inner.stop.swap(false, Ordering::AcqRel) {
+                    while actions.try_recv().is_ok() {}
+                    inner.pending.store(false, Ordering::Release);
+                }
+                match actions.recv_timeout(Duration::from_millis(10)) {
+                    Ok(action) => {
+                        first = Some(action);
+                        break;
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+                }
+            }
+            if inner.shutdown.load(Ordering::Acquire) {
+                return Ok(());
+            }
+        }
         let mut command = std::process::Command::new(engine);
         command.env_clear();
         for key in [
@@ -271,6 +409,9 @@ fn supervise(
             if let Some(v) = std::env::var_os(key) {
                 command.env(key, v);
             }
+        }
+        if embedded {
+            command.arg("--private-video-control");
         }
         command
             .arg(profile)
@@ -294,7 +435,7 @@ fn supervise(
         let mut input = child.0.stdin.take().ok_or(())?;
         let mut out = child.0.stdout.take().ok_or(())?;
         let (events_tx, events) = mpsc::sync_channel(8);
-        let (writes, rx) = mpsc::sync_channel::<Request>(2);
+        let (writes, rx) = mpsc::sync_channel::<(Request, Option<AutomaticReplyTicket>)>(2);
         std::thread::spawn(move || {
             let mut last = 0;
             loop {
@@ -309,7 +450,15 @@ fn supervise(
             }
         });
         std::thread::spawn(move || {
-            for request in rx {
+            for (mut request, ticket) in rx {
+                if let Some(ticket) = ticket {
+                    let Some(budget) = ticket.remaining_ms(Instant::now()) else {
+                        // A sequence was already allocated. Close the pipe instead of
+                        // emitting a stale reply or skipping a sequence.
+                        break;
+                    };
+                    request.automatic_reply_budget_ms = Some(budget);
+                }
                 let bytes = request.encode_to_vec();
                 if input
                     .write_all(&(bytes.len() as u32).to_le_bytes())
@@ -327,10 +476,24 @@ fn supervise(
         let mut shutdown = false;
         let mut local = None::<(Command, String)>;
         let mut advance = None;
+        let mut active_automatic = None::<(u64, AutomaticReplyTicket)>;
         loop {
             let exiting = inner.shutdown.load(Ordering::Acquire);
             let stop = inner.stop.swap(false, Ordering::AcqRel);
+            if (exiting && !shutdown) || stop {
+                active_automatic = None;
+                inner.local_round.store(0, Ordering::Release);
+            } else if active_automatic
+                .as_ref()
+                .is_some_and(|(_, ticket)| ticket.remaining_ms(Instant::now()).is_none())
+            {
+                let (target, _) = active_automatic.take().ok_or(())?;
+                writes
+                    .try_send((revoke_request(seq.checked_add(1).ok_or(())?, target), None))
+                    .map_err(|_| ())?;
+            }
             let action = if (exiting && !shutdown) || stop {
+                first = None;
                 while actions.try_recv().is_ok() {}
                 local = None;
                 advance = None;
@@ -344,15 +507,18 @@ fn supervise(
                     },
                     String::new(),
                     None,
+                    None,
                 ))
             } else if !shutdown {
                 if let Some(command) = advance.take() {
                     let (stage, text) = local.as_mut().ok_or(())?;
                     *stage = command;
-                    Some((command, text.clone(), None))
+                    Some((command, text.clone(), None, None))
                 } else {
-                    match actions.try_recv().ok() {
-                        Some(Action::Control(command, text, reply)) => Some((command, text, reply)),
+                    match first.take().or_else(|| actions.try_recv().ok()) {
+                        Some(Action::Control(command, text, reply, automatic)) => {
+                            Some((command, text, reply, automatic))
+                        }
                         Some(Action::BeginLocal(text)) => {
                             let view = inner.view.lock().map_err(|_| ())?;
                             let stage = if view.visual_prepared && view.tts_prepared {
@@ -369,6 +535,7 @@ fn supervise(
                                     text
                                 },
                                 None,
+                                None,
                             ))
                         }
                         None => None,
@@ -377,23 +544,50 @@ fn supervise(
             } else {
                 None
             };
-            if let Some((command, text, reply)) = action {
+            if let Some((command, text, reply, automatic)) = action {
                 if !matches!(command, Command::Stop | Command::Shutdown)
                     && (inner.stop.load(Ordering::Acquire)
                         || inner.shutdown.load(Ordering::Acquire))
                 {
                     continue;
                 }
+                let budget = if let Some((ticket, playback_sequence)) = &automatic {
+                    let view = inner.view.lock().map_err(|_| ())?;
+                    let Some(budget) = ticket.remaining_ms(Instant::now()).filter(|_| {
+                        view.request_sequence == *playback_sequence
+                            && expected == *playback_sequence
+                            && can_interject(&view)
+                            && ticket.round == inner.local_round.load(Ordering::Acquire)
+                    }) else {
+                        inner.pending.store(false, Ordering::Release);
+                        continue;
+                    };
+                    Some(budget)
+                } else {
+                    None
+                };
                 seq = seq.checked_add(1).ok_or(())?;
                 expected = seq;
+                if command == Command::PlayPrepared {
+                    inner.local_round.store(seq, Ordering::Release);
+                }
+                let ticket = automatic.map(|(ticket, _)| ticket);
+                if let Some(ticket) = &ticket {
+                    active_automatic = Some((seq, ticket.clone()));
+                }
                 writes
-                    .try_send(Request {
-                        version: 1,
-                        sequence: seq,
-                        command: command as i32,
-                        text,
-                        reply,
-                    })
+                    .try_send((
+                        Request {
+                            version: 1,
+                            sequence: seq,
+                            command: command as i32,
+                            text,
+                            reply,
+                            automatic_reply_budget_ms: budget,
+                            ..Default::default()
+                        },
+                        ticket,
+                    ))
                     .map_err(|_| ())?;
             }
             for _ in 0..8 {
@@ -401,6 +595,20 @@ fn supervise(
                     Ok(Ok(event)) => {
                         if event.request_sequence >= expected {
                             if !event.busy {
+                                if matches!(
+                                    Kind::try_from(event.kind),
+                                    Ok(Kind::Completed
+                                        | Kind::Failed
+                                        | Kind::Stopped
+                                        | Kind::Unprepared)
+                                ) {
+                                    inner.local_round.store(0, Ordering::Release);
+                                }
+                                if active_automatic.as_ref().is_some_and(|(sequence, _)| {
+                                    *sequence == event.request_sequence
+                                }) {
+                                    active_automatic = None;
+                                }
                                 stopping = None;
                                 if let Some((stage, _)) = local.as_ref() {
                                     if event.request_sequence == expected {
@@ -452,6 +660,29 @@ fn supervise(
 mod tests {
     use super::*;
     #[test]
+    fn revoked_queued_ticket_has_no_budget_and_wire_revocation_keeps_reply_identity() {
+        let now = Instant::now();
+        let ticket = AutomaticReplyTicket::new(now + Duration::from_secs(2), 4);
+        let queued = ticket.clone();
+        assert_eq!(queued.remaining_ms(now), Some(2000));
+        assert_eq!(queued.remaining_ms(now + Duration::from_secs(2)), None);
+        ticket.revoke();
+        assert_eq!(queued.remaining_ms(now), None);
+
+        let revoke = revoke_request(8, 7);
+        assert!(v561_live_validation::request(&revoke, 7));
+        assert_eq!(revoke.revoke_automatic_request_sequence, Some(7));
+        assert!(v561_live_validation::request(
+            &Request {
+                version: 1,
+                sequence: 8,
+                command: Command::Stop as i32,
+                ..Default::default()
+            },
+            7
+        ));
+    }
+    #[test]
     fn supplied_reply_has_one_pending_slot_and_stop_never_waits_for_it() {
         let (tx, rx) = mpsc::sync_channel(2);
         let c = Controller(Arc::new(Inner {
@@ -461,12 +692,14 @@ mod tests {
                 busy: true,
                 code: "PLAYING_PREPARED".into(),
                 content_prepared: true,
+                request_sequence: 4,
                 ..Default::default()
             }),
             pending: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             shutdown: AtomicBool::new(false),
             terminated: AtomicBool::new(false),
+            local_round: AtomicU64::new(2),
             actions: tx,
         }));
         assert!(c.reply_text("提问".into(), "回答".into()).is_ok());
@@ -474,12 +707,27 @@ mod tests {
             c.reply_text("另一个问题".into(), "回答".into()),
             Err("BUSY".into())
         );
-        let Action::Control(kind, text, reply) = rx.try_recv().unwrap() else {
+        let Action::Control(kind, text, reply, None) = rx.try_recv().unwrap() else {
             panic!("expected supplied reply");
         };
         assert_eq!(kind, Command::ReplyText);
         assert!(text.is_empty());
         assert_eq!(reply.unwrap().question, "提问");
+        c.0.pending.store(false, Ordering::Release);
+        let ticket = AutomaticReplyTicket::new(Instant::now() + Duration::from_secs(2), 2);
+        assert_eq!(
+            c.reviewed_reply("提问".into(), "回答".into(), ticket.clone(), 3),
+            Err("REPLY_NOT_AVAILABLE".into())
+        );
+        assert!(rx.try_recv().is_err());
+        c.reviewed_reply("提问".into(), "回答".into(), ticket.clone(), 4)
+            .unwrap();
+        let Action::Control(Command::ReplyText, _, _, Some((queued, 4))) = rx.try_recv().unwrap()
+        else {
+            panic!("expected same-sequence guarded reply");
+        };
+        ticket.revoke();
+        assert!(queued.remaining_ms(Instant::now()).is_none());
         c.stop();
         assert!(c.0.stop.load(Ordering::Acquire));
         assert!(c.0.pending.load(Ordering::Acquire));
@@ -518,6 +766,17 @@ mod tests {
             )
             .is_err()
         );
+    }
+    #[test]
+    fn recognizes_current_embedded_program_without_a_fixed_basename() {
+        let exe = std::env::current_exe().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let profile = root.path().join("session.json");
+        std::fs::write(&profile, b"{}").unwrap();
+        let artifacts = root.path().join("artifacts");
+        let controller = Controller::new(exe.clone(), exe, profile, artifacts.clone()).unwrap();
+        controller.shutdown_wait().unwrap();
+        assert!(!artifacts.exists());
     }
     #[test]
     fn malformed_event_rejected() {

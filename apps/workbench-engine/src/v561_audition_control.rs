@@ -4,7 +4,7 @@ use crate::{
     v561_tasks::Tasks,
 };
 use nai_contracts::{
-    v561_audition::{Command, Event, Kind, Request},
+    v561_audition::{Command, Event, Kind, Request, Timing},
     workbench::WorkbenchError,
 };
 use nai_llm_openai::cosyvoice::Config;
@@ -20,7 +20,9 @@ enum Input {
     Start(Request),
     Stop(u64),
     Fault,
-    Done(Result<Report, WorkbenchError>),
+    Done(Result<Report, &'static str>),
+    PcmReady(u64, u64),
+    PlaybackStarted(u64, u64, u64),
     Interject(u64, bool),
 }
 fn frame(input: &mut impl Read) -> Result<Option<Request>, ()> {
@@ -43,7 +45,19 @@ fn emit(
     kind: Kind,
     code: &str,
     busy: bool,
-    report: Option<&Report>,
+    progress: Option<(u64, u64)>,
+) -> Result<(), ()> {
+    emit_timed(out, sequence, kind, code, busy, progress, None)
+}
+
+fn emit_timed(
+    out: &mpsc::SyncSender<Event>,
+    sequence: u64,
+    kind: Kind,
+    code: &str,
+    busy: bool,
+    progress: Option<(u64, u64)>,
+    timing: Option<Timing>,
 ) -> Result<(), ()> {
     out.try_send(Event {
         version: 1,
@@ -52,17 +66,90 @@ fn emit(
         kind: kind as i32,
         code: code.into(),
         busy,
-        samples: report.map(|r| r.samples),
-        played_samples: report.map(|r| r.played_samples),
+        samples: progress.map(|(samples, _)| samples),
+        played_samples: progress.map(|(_, played)| played),
         config_selected: false,
         config_label: String::new(),
+        timing,
     })
     .map_err(|_| ())
 }
 pub fn run(config: PathBuf, audio: PathBuf) -> Result<(), &'static str> {
-    run_inner(config, audio).map_err(|_| "NAI_AUDITION_CONTROL_FAILED")
+    run_with_mode(config, audio, false)
 }
-fn run_inner(config: PathBuf, audio: PathBuf) -> Result<(), ()> {
+pub fn run_with_mode(
+    config: PathBuf,
+    audio: PathBuf,
+    sealed_sentence: bool,
+) -> Result<(), &'static str> {
+    run_inner(config, audio, sealed_sentence).map_err(|_| "NAI_AUDITION_CONTROL_FAILED")
+}
+#[cfg(windows)]
+fn sealed_audition(
+    config: Config,
+    text: &str,
+    audio: &std::path::Path,
+    operation: nai_runtime_core::foundation::Operation,
+    done: &mpsc::SyncSender<Input>,
+    started: Instant,
+) -> Result<Report, &'static str> {
+    let mut pcm = Vec::new();
+    let mut issue = None;
+    let summary = crate::v561_tts::stream_observed(
+        &config,
+        text,
+        operation.clone(),
+        &mut |part| {
+            if part.len() > 288000 - pcm.len() {
+                return Err(WorkbenchError::ResourceExhausted);
+            }
+            pcm.extend_from_slice(part);
+            Ok(())
+        },
+        |code| issue = Some(code),
+    )
+    .map_err(|error| {
+        issue.unwrap_or(match error {
+            WorkbenchError::IoFailed => "TTS_IO_FAILED",
+            WorkbenchError::ResourceExhausted => "TTS_SEALED_BUFFER_LIMIT",
+            _ => error.as_str_name(),
+        })
+    })?;
+    if summary.samples * 2 != pcm.len() as u64 {
+        return Err(WorkbenchError::ProtocolError.as_str_name());
+    }
+    operation.check().map_err(|error| error.as_str_name())?;
+    let _ = done.send(Input::PcmReady(
+        summary.samples,
+        summary
+            .first_pcm_ms
+            .try_into()
+            .map_err(|_| "TIMING_INVALID")?,
+    ));
+    crate::v561_stream_audio::play_audition_pcm(pcm, audio, operation, 1, &|total, played| {
+        let _ = done.send(Input::PlaybackStarted(total, played, elapsed_ms(started)));
+    })
+    .map_err(|error| match error {
+        WorkbenchError::ResourceExhausted => "AUDIO_PLAYBACK_CAPACITY",
+        WorkbenchError::IoFailed => "AUDIO_PLAYBACK_IO_FAILED",
+        _ => error.as_str_name(),
+    })
+}
+#[cfg(not(windows))]
+fn sealed_audition(
+    _: Config,
+    _: &str,
+    _: &std::path::Path,
+    _: nai_runtime_core::foundation::Operation,
+    _: &mpsc::SyncSender<Input>,
+    _: Instant,
+) -> Result<Report, &'static str> {
+    Err(WorkbenchError::CapabilityUnavailable.as_str_name())
+}
+fn elapsed_ms(started: Instant) -> u64 {
+    started.elapsed().as_millis().try_into().unwrap_or(u64::MAX)
+}
+fn run_inner(config: PathBuf, audio: PathBuf, sealed_sentence: bool) -> Result<(), ()> {
     let mut raw = vec![];
     std::fs::File::open(config)
         .map_err(|_| ())?
@@ -147,6 +234,8 @@ fn run_inner(config: PathBuf, audio: PathBuf) -> Result<(), ()> {
     let mut sequence = 0;
     let mut stopping = None;
     let mut used = false;
+    let mut started = None;
+    let mut timing = Timing::default();
     let result = (|| {
         loop {
             if stopping.is_some_and(|deadline: Instant| Instant::now() >= deadline) {
@@ -198,16 +287,37 @@ fn run_inner(config: PathBuf, audio: PathBuf) -> Result<(), ()> {
                     };
                     *shared_plan.lock().map_err(|_| ())? = Some(plan.clone());
                     running = Some(task);
-                    emit(&out, sequence, Kind::Running, "STREAMING", true, None)?;
+                    let phase = if sealed_sentence {
+                        "PREPARING"
+                    } else {
+                        "STREAMING"
+                    };
+                    emit(&out, sequence, Kind::Running, phase, true, None)?;
+                    let task_started = Instant::now();
+                    if sealed_sentence {
+                        started = Some(task_started);
+                    }
                     let (config, audio, done) = (config.clone(), audio.clone(), tx.clone());
                     std::thread::spawn(move || {
-                        let result = audition_plan_in_task(
-                            config,
-                            plan,
-                            &audio,
-                            Options::default(),
-                            operation,
-                        );
+                        let result = if sealed_sentence {
+                            sealed_audition(
+                                config,
+                                &request.text,
+                                &audio,
+                                operation,
+                                &done,
+                                task_started,
+                            )
+                        } else {
+                            audition_plan_in_task(
+                                config,
+                                plan,
+                                &audio,
+                                Options::default(),
+                                operation,
+                            )
+                            .map_err(|error| error.as_str_name())
+                        };
                         let _ = done.send(Input::Done(result));
                     });
                 }
@@ -249,39 +359,56 @@ fn run_inner(config: PathBuf, audio: PathBuf) -> Result<(), ()> {
                     stop.stop();
                     return Err(());
                 }
+                Input::PcmReady(samples, first_pcm_ms) => {
+                    if stopping.is_none() && running.is_some() {
+                        timing.tts_first_pcm_ms = Some(first_pcm_ms);
+                        emit_timed(
+                            &out,
+                            sequence,
+                            Kind::Running,
+                            "TTS_PCM_READY",
+                            true,
+                            Some((samples, 0)),
+                            Some(timing.clone()),
+                        )?;
+                    }
+                }
+                Input::PlaybackStarted(total, played, observed_ms) => {
+                    if stopping.is_none() && running.is_some() && played > 0 {
+                        timing.device_first_observed_ms.get_or_insert(observed_ms);
+                        emit_timed(
+                            &out,
+                            sequence,
+                            Kind::Running,
+                            "PLAYING",
+                            true,
+                            Some((total, played)),
+                            Some(timing.clone()),
+                        )?;
+                    }
+                }
                 Input::Done(report) => {
                     let task = running.take().ok_or(())?;
                     let finish = tasks.finish(&task);
-                    if stopping.is_some() || matches!(finish, Err(WorkbenchError::Cancelled)) {
-                        emit(&out, sequence, Kind::Cancelled, "CANCELLED", false, None)?;
-                    } else {
-                        match report {
-                            Ok(report) if finish.is_ok() => emit(
-                                &out,
-                                sequence,
-                                Kind::Completed,
-                                "COMPLETED",
-                                false,
-                                Some(&report),
-                            )?,
-                            Err(error) => emit(
-                                &out,
-                                sequence,
-                                Kind::Failed,
-                                error.as_str_name(),
-                                false,
-                                None,
-                            )?,
-                            _ => emit(
-                                &out,
-                                sequence,
-                                Kind::Failed,
-                                "TASK_NOT_CURRENT",
-                                false,
-                                None,
-                            )?,
-                        }
-                    }
+                    let measured = started.map(|start| {
+                        timing.terminal_ms = Some(elapsed_ms(start));
+                        timing.clone()
+                    });
+                    let (kind, code, progress) =
+                        if stopping.is_some() || matches!(finish, Err(WorkbenchError::Cancelled)) {
+                            (Kind::Cancelled, "CANCELLED", None)
+                        } else {
+                            match report {
+                                Ok(report) if finish.is_ok() => (
+                                    Kind::Completed,
+                                    "COMPLETED",
+                                    Some((report.samples, report.played_samples)),
+                                ),
+                                Err(error) => (Kind::Failed, error, None),
+                                _ => (Kind::Failed, "TASK_NOT_CURRENT", None),
+                            }
+                        };
+                    emit_timed(&out, sequence, kind, code, false, progress, measured)?;
                     break;
                 }
             }

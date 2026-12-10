@@ -1,0 +1,25 @@
+{
+  "safetensors_backend": "mmap",
+  "python": "E:/projects/nai/target-windows/flashhead-venv/Scripts/python.exe",
+  "upstream_dir": "E:/projects/nai/target-windows/flashhead-upstream",
+  "dependency_dirs": [
+    "E:/projects/nai/scripts",
+    "E:/projects/nai/packages/contracts-python/src/generated"
+  ],
+  "model_dir": "E:/projects/nai/target-windows/models/SoulX-FlashHead-1_3B",
+  "wav2vec_dir": "E:/projects/nai/target-windows/models/wav2vec2-base-960h",
+  "portrait": "E:/NAI/assets/portrait.jpg",
+  "portrait_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "portrait_authorized": false,
+  "mapping_reader": "E:/projects/nai/scripts/avatar_mapping_reader.py",
+  "temp_dir": "E:/NAI/cache/avatar-temp",
+  "width": 512,
+  "height": 512,
+  "frame_num": 49,
+  "seed": 42,
+  "face_ratio": 2.0,
+  "timeout_ms": 45000,
+  "maintenance_timeout_ms": 240000,
+  "warmup_samples": 48000,
+  "sample_steps": 3
+}

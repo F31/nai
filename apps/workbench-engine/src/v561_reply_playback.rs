@@ -20,6 +20,8 @@ pub struct Context<'a> {
     pub answer: Option<&'a str>,
     pub llm: Option<&'a crate::v561_reply_llm::Config>,
     pub source: &'a str,
+    pub answer_played: &'a dyn Fn(&serde_json::Value) -> Result<(), ()>,
+    pub(crate) automatic: Option<&'a crate::v561_live_control::AutomaticPermit>,
 }
 
 #[cfg(windows)]
@@ -47,13 +49,14 @@ pub fn execute(
     let generation = ctx.generation.clone();
     let expected = ctx.expected;
     let live_plan = ctx.plan.clone();
+    let permitted = Arc::new(move || {
+        generation.load(Ordering::Acquire) == expected
+            && live_worker.load(Ordering::Acquire)
+            && live_plan.valid()
+    });
     let op = Operation::model_task(45000)
         .map_err(|e| e.as_str_name())?
-        .bind_permission(Arc::new(move || {
-            generation.load(Ordering::Acquire) == expected
-                && live_worker.load(Ordering::Acquire)
-                && live_plan.valid()
-        }))
+        .bind_permission(permitted.clone())
         .map_err(|e| e.as_str_name())?;
     let authority = || Authority {
         generation: ctx.generation.load(Ordering::Acquire),
@@ -147,6 +150,14 @@ pub fn execute(
                 Instant::now(),
             )
             .map_err(|_| "REPLY_CANCELLED")?;
+        let answer_op = if let Some(automatic) = ctx.automatic.cloned() {
+            Operation::model_task(op.remaining_ms().map_err(|e| e.as_str_name())?)
+                .and_then(|op| automatic.bind(op, move || permitted()))
+                .map_err(|_| "AUTOMATIC_REPLY_REVOKED")?
+        } else {
+            op.model_child(op.remaining_ms().map_err(|e| e.as_str_name())?)
+                .map_err(|e| e.as_str_name())?
+        };
         let answer = crate::v561_stream_script::play_with_output(
             session,
             tts,
@@ -154,12 +165,25 @@ pub fn execute(
             audio,
             &dir.join("answer"),
             prefill,
-            op.model_child(op.remaining_ms().map_err(|e| e.as_str_name())?)
-                .map_err(|e| e.as_str_name())?,
+            answer_op,
             Some(output),
             Some(view),
-        )?;
+        )
+        .map_err(|error| {
+            if ctx
+                .automatic
+                .is_some_and(|permit| !permit.permits(Instant::now()))
+            {
+                "AUTOMATIC_REPLY_REVOKED".into()
+            } else {
+                error
+            }
+        })?;
         if answer["status"] != "completed" {
+            return Err("REPLY_PLAY_FAILED".into());
+        }
+        let answer_samples = answer["samples"].as_u64().ok_or("MISSING_SAMPLES")?;
+        if answer_samples == 0 || answer["played_samples"].as_u64() != Some(answer_samples) {
             return Err("REPLY_PLAY_FAILED".into());
         }
         op.check().map_err(|e| e.as_str_name())?;
@@ -168,6 +192,12 @@ pub fn execute(
             .answer_completed(ctx.task_id, ctx.expected, &authority(), Instant::now())
             .map_err(|_| "RESUME_REVOKED")?
             .ok_or("RESUME_REVOKED")?;
+        if ctx.answer.is_some() {
+            if !answer["epoch"].as_u64().is_some_and(|epoch| epoch > 0) {
+                return Err("REPLY_PLAY_FAILED".into());
+            }
+            (ctx.answer_played)(&answer).map_err(|_| "REPLY_RECEIPT_FAILED")?;
+        }
         let resumed = crate::v561_prepared_plan::play(
             ctx.plan.clone(),
             ctx.keys,
@@ -186,9 +216,7 @@ pub fn execute(
         ctx.slot
             .resumed(ctx.task_id, ctx.expected, &authority(), Instant::now())
             .map_err(|_| "RESUME_REVOKED")?;
-        let samples = answer["samples"]
-            .as_u64()
-            .ok_or("MISSING_SAMPLES")?
+        let samples = answer_samples
             .checked_add(resumed["samples"].as_u64().ok_or("MISSING_SAMPLES")?)
             .ok_or("SAMPLE_OVERFLOW")?;
         let played = answer["played_samples"]

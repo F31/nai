@@ -14,8 +14,39 @@ use std::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
+
+#[derive(Clone)]
+pub(crate) struct AutomaticPermit {
+    until: Instant,
+    revoked: Arc<AtomicBool>,
+}
+
+impl AutomaticPermit {
+    fn new(now: Instant, budget_ms: u32) -> Self {
+        Self {
+            until: now + Duration::from_millis(u64::from(budget_ms)),
+            revoked: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    fn revoke(&self) {
+        self.revoked.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn permits(&self, now: Instant) -> bool {
+        now < self.until && !self.revoked.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn bind(
+        self,
+        op: Operation,
+        allowed: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> nai_runtime_core::foundation::Result<Operation> {
+        op.bind_permission(Arc::new(move || allowed() && self.permits(Instant::now())))
+    }
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
@@ -220,13 +251,29 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
     std::thread::spawn(move || {
         let mut input = std::io::stdin().lock();
         let mut last = 0;
+        let mut automatic = None::<(u64, AutomaticPermit)>;
         loop {
             let request = match packet(&mut input) {
                 Ok(r) if v561_live_validation::request(&r, last) => r,
                 _ => break,
             };
-            last = request.sequence;
             let command = Command::try_from(request.command).unwrap_or(Command::Unspecified);
+            if command == Command::RevokeAutomaticReply {
+                if let Some((sequence, permit)) = &automatic
+                    && Some(*sequence) == request.revoke_automatic_request_sequence
+                {
+                    permit.revoke();
+                }
+                continue;
+            }
+            last = request.sequence;
+            let permit = request.automatic_reply_budget_ms.map(|budget| {
+                let permit = AutomaticPermit::new(Instant::now(), budget);
+                if let Some((_, previous)) = automatic.replace((last, permit.clone())) {
+                    previous.revoke();
+                }
+                permit
+            });
             if matches!(
                 command,
                 Command::Stop | Command::Shutdown | Command::ReplyText | Command::Ask
@@ -256,7 +303,7 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                 }
             }
             let epoch = input_generation.load(Ordering::Acquire);
-            if input_tx.try_send((request, epoch)).is_err() {
+            if input_tx.try_send((request, epoch, permit)).is_err() {
                 break;
             }
             if command == Command::Shutdown {
@@ -394,7 +441,8 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                     None,
                 )?;
             }
-            let (request, expected) = match input.recv_timeout(Duration::from_millis(25)) {
+            let (request, expected, automatic) = match input.recv_timeout(Duration::from_millis(25))
+            {
                 Ok(v) => v,
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(_) => break,
@@ -951,6 +999,20 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                     )?;
                     continue;
                 }
+                if automatic
+                    .as_ref()
+                    .is_some_and(|permit| !permit.permits(Instant::now()))
+                {
+                    send(
+                        Kind::Failed,
+                        "AUTOMATIC_REPLY_REVOKED",
+                        request.sequence,
+                        false,
+                        &session,
+                        None,
+                    )?;
+                    continue;
+                }
                 send(
                     Kind::Starting,
                     if kind == Command::Ask {
@@ -975,6 +1037,30 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                         .content_keys(&tts, &content_text, &op)
                         .map_err(|_| ())
                 });
+                let worker_pid = session.as_ref().map_or(0, |s| u64::from(s.worker_pid));
+                let answer_announced = std::cell::Cell::new(false);
+                let answer_played = |report: &serde_json::Value| {
+                    output
+                        .try_send(Event {
+                            obs_port,
+                            version: 1,
+                            request_sequence: request.sequence,
+                            kind: Kind::Starting as i32,
+                            code: "REPLY_ANSWER_PLAYED".into(),
+                            busy: true,
+                            visual_prepared: true,
+                            tts_prepared: true,
+                            content_prepared: true,
+                            worker_pid,
+                            samples: report["samples"].as_u64(),
+                            played_samples: report["played_samples"].as_u64(),
+                            epoch: report["epoch"].as_u64().unwrap_or(0),
+                            ..Default::default()
+                        })
+                        .map_err(|_| ())?;
+                    answer_announced.set(true);
+                    Ok(())
+                };
                 let outcome = match keys {
                     Ok(keys) => crate::v561_reply_playback::execute(
                         crate::v561_reply_playback::Context {
@@ -994,6 +1080,8 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                             answer: request.reply.as_ref().map(|r| r.answer.as_str()),
                             llm: p.llm.as_ref(),
                             source: &content_text,
+                            answer_played: &answer_played,
+                            automatic: automatic.as_ref(),
                         },
                         session.as_mut().ok_or(())?,
                         tts.clone(),
@@ -1021,7 +1109,10 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                     )?,
                     _ => {
                         questions.cancel();
-                        narration_cursor = None;
+                        let stopped = generation.load(Ordering::Acquire) != expected;
+                        if !stopped || !answer_announced.get() {
+                            narration_cursor = None;
+                        }
                         if let Some(view) = standby.take() {
                             view.revoke();
                         }
@@ -1034,7 +1125,6 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                                 &mut idle_witness,
                             )?;
                         }
-                        let stopped = generation.load(Ordering::Acquire) != expected;
                         send(
                             if stopped { Kind::Stopped } else { Kind::Failed },
                             if stopped { "STOPPED" } else { failure },
@@ -1162,6 +1252,27 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn automatic_revocation_reaches_waiting_media_children_without_revoking_narration() {
+        let now = Instant::now();
+        let permit = AutomaticPermit::new(now, 1000);
+        assert!(!permit.permits(now + Duration::from_millis(1000)));
+        let narration = Operation::model_task(1000).unwrap();
+        let answer = permit
+            .clone()
+            .bind(Operation::model_task(1000).unwrap(), || true)
+            .unwrap();
+        let media = answer.model_child(1000).unwrap();
+        permit.revoke();
+        assert!(media.check().is_err());
+        assert!(answer.check().is_err());
+        assert!(narration.check().is_ok());
+        assert!(
+            permit
+                .bind(Operation::model_task(1000).unwrap(), || true)
+                .is_err()
+        );
+    }
     #[test]
     fn worker_loss_revokes_media_operation_without_waiting_for_model() {
         let g = Arc::new(AtomicU64::new(1));

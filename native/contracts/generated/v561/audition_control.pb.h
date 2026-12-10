@@ -55,6 +55,9 @@ extern EventDefaultTypeInternal _Event_default_instance_;
 class Request;
 struct RequestDefaultTypeInternal;
 extern RequestDefaultTypeInternal _Request_default_instance_;
+class Timing;
+struct TimingDefaultTypeInternal;
+extern TimingDefaultTypeInternal _Timing_default_instance_;
 }  // namespace v1
 }  // namespace audition
 }  // namespace v561
@@ -62,6 +65,7 @@ extern RequestDefaultTypeInternal _Request_default_instance_;
 PROTOBUF_NAMESPACE_OPEN
 template<> ::nai::v561::audition::v1::Event* Arena::CreateMaybeMessage<::nai::v561::audition::v1::Event>(Arena*);
 template<> ::nai::v561::audition::v1::Request* Arena::CreateMaybeMessage<::nai::v561::audition::v1::Request>(Arena*);
+template<> ::nai::v561::audition::v1::Timing* Arena::CreateMaybeMessage<::nai::v561::audition::v1::Timing>(Arena*);
 PROTOBUF_NAMESPACE_CLOSE
 namespace nai {
 namespace v561 {
@@ -314,6 +318,189 @@ class Request final :
 };
 // -------------------------------------------------------------------
 
+class Timing final :
+    public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:nai.v561.audition.v1.Timing) */ {
+ public:
+  inline Timing() : Timing(nullptr) {}
+  ~Timing() override;
+  explicit PROTOBUF_CONSTEXPR Timing(::PROTOBUF_NAMESPACE_ID::internal::ConstantInitialized);
+
+  Timing(const Timing& from);
+  Timing(Timing&& from) noexcept
+    : Timing() {
+    *this = ::std::move(from);
+  }
+
+  inline Timing& operator=(const Timing& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline Timing& operator=(Timing&& from) noexcept {
+    if (this == &from) return *this;
+    if (GetOwningArena() == from.GetOwningArena()
+  #ifdef PROTOBUF_FORCE_COPY_IN_MOVE
+        && GetOwningArena() != nullptr
+  #endif  // !PROTOBUF_FORCE_COPY_IN_MOVE
+    ) {
+      InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* descriptor() {
+    return GetDescriptor();
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Descriptor* GetDescriptor() {
+    return default_instance().GetMetadata().descriptor;
+  }
+  static const ::PROTOBUF_NAMESPACE_ID::Reflection* GetReflection() {
+    return default_instance().GetMetadata().reflection;
+  }
+  static const Timing& default_instance() {
+    return *internal_default_instance();
+  }
+  static inline const Timing* internal_default_instance() {
+    return reinterpret_cast<const Timing*>(
+               &_Timing_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages =
+    1;
+
+  friend void swap(Timing& a, Timing& b) {
+    a.Swap(&b);
+  }
+  inline void Swap(Timing* other) {
+    if (other == this) return;
+  #ifdef PROTOBUF_FORCE_COPY_IN_SWAP
+    if (GetOwningArena() != nullptr &&
+        GetOwningArena() == other->GetOwningArena()) {
+   #else  // PROTOBUF_FORCE_COPY_IN_SWAP
+    if (GetOwningArena() == other->GetOwningArena()) {
+  #endif  // !PROTOBUF_FORCE_COPY_IN_SWAP
+      InternalSwap(other);
+    } else {
+      ::PROTOBUF_NAMESPACE_ID::internal::GenericSwap(this, other);
+    }
+  }
+  void UnsafeArenaSwap(Timing* other) {
+    if (other == this) return;
+    GOOGLE_DCHECK(GetOwningArena() == other->GetOwningArena());
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  Timing* New(::PROTOBUF_NAMESPACE_ID::Arena* arena = nullptr) const final {
+    return CreateMaybeMessage<Timing>(arena);
+  }
+  using ::PROTOBUF_NAMESPACE_ID::Message::CopyFrom;
+  void CopyFrom(const Timing& from);
+  using ::PROTOBUF_NAMESPACE_ID::Message::MergeFrom;
+  void MergeFrom( const Timing& from) {
+    Timing::MergeImpl(*this, from);
+  }
+  private:
+  static void MergeImpl(::PROTOBUF_NAMESPACE_ID::Message& to_msg, const ::PROTOBUF_NAMESPACE_ID::Message& from_msg);
+  public:
+  PROTOBUF_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::internal::ParseContext* ctx) final;
+  uint8_t* _InternalSerialize(
+      uint8_t* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const final { return _impl_._cached_size_.Get(); }
+
+  private:
+  void SharedCtor(::PROTOBUF_NAMESPACE_ID::Arena* arena, bool is_message_owned);
+  void SharedDtor();
+  void SetCachedSize(int size) const final;
+  void InternalSwap(Timing* other);
+
+  private:
+  friend class ::PROTOBUF_NAMESPACE_ID::internal::AnyMetadata;
+  static ::PROTOBUF_NAMESPACE_ID::StringPiece FullMessageName() {
+    return "nai.v561.audition.v1.Timing";
+  }
+  protected:
+  explicit Timing(::PROTOBUF_NAMESPACE_ID::Arena* arena,
+                       bool is_message_owned = false);
+  public:
+
+  static const ClassData _class_data_;
+  const ::PROTOBUF_NAMESPACE_ID::Message::ClassData*GetClassData() const final;
+
+  ::PROTOBUF_NAMESPACE_ID::Metadata GetMetadata() const final;
+
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+
+  enum : int {
+    kTtsFirstPcmMsFieldNumber = 1,
+    kDeviceFirstObservedMsFieldNumber = 2,
+    kTerminalMsFieldNumber = 3,
+  };
+  // optional uint64 tts_first_pcm_ms = 1;
+  bool has_tts_first_pcm_ms() const;
+  private:
+  bool _internal_has_tts_first_pcm_ms() const;
+  public:
+  void clear_tts_first_pcm_ms();
+  uint64_t tts_first_pcm_ms() const;
+  void set_tts_first_pcm_ms(uint64_t value);
+  private:
+  uint64_t _internal_tts_first_pcm_ms() const;
+  void _internal_set_tts_first_pcm_ms(uint64_t value);
+  public:
+
+  // optional uint64 device_first_observed_ms = 2;
+  bool has_device_first_observed_ms() const;
+  private:
+  bool _internal_has_device_first_observed_ms() const;
+  public:
+  void clear_device_first_observed_ms();
+  uint64_t device_first_observed_ms() const;
+  void set_device_first_observed_ms(uint64_t value);
+  private:
+  uint64_t _internal_device_first_observed_ms() const;
+  void _internal_set_device_first_observed_ms(uint64_t value);
+  public:
+
+  // optional uint64 terminal_ms = 3;
+  bool has_terminal_ms() const;
+  private:
+  bool _internal_has_terminal_ms() const;
+  public:
+  void clear_terminal_ms();
+  uint64_t terminal_ms() const;
+  void set_terminal_ms(uint64_t value);
+  private:
+  uint64_t _internal_terminal_ms() const;
+  void _internal_set_terminal_ms(uint64_t value);
+  public:
+
+  // @@protoc_insertion_point(class_scope:nai.v561.audition.v1.Timing)
+ private:
+  class _Internal;
+
+  template <typename T> friend class ::PROTOBUF_NAMESPACE_ID::Arena::InternalHelper;
+  typedef void InternalArenaConstructable_;
+  typedef void DestructorSkippable_;
+  struct Impl_ {
+    ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+    mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+    uint64_t tts_first_pcm_ms_;
+    uint64_t device_first_observed_ms_;
+    uint64_t terminal_ms_;
+  };
+  union { Impl_ _impl_; };
+  friend struct ::TableStruct_v561_2faudition_5fcontrol_2eproto;
+};
+// -------------------------------------------------------------------
+
 class Event final :
     public ::PROTOBUF_NAMESPACE_ID::Message /* @@protoc_insertion_point(class_definition:nai.v561.audition.v1.Event) */ {
  public:
@@ -362,7 +549,7 @@ class Event final :
                &_Event_default_instance_);
   }
   static constexpr int kIndexInFileMessages =
-    1;
+    2;
 
   friend void swap(Event& a, Event& b) {
     a.Swap(&b);
@@ -437,6 +624,7 @@ class Event final :
   enum : int {
     kCodeFieldNumber = 5,
     kConfigLabelFieldNumber = 10,
+    kTimingFieldNumber = 11,
     kRequestSequenceFieldNumber = 2,
     kVersionFieldNumber = 1,
     kKindFieldNumber = 4,
@@ -473,6 +661,24 @@ class Event final :
   inline PROTOBUF_ALWAYS_INLINE void _internal_set_config_label(const std::string& value);
   std::string* _internal_mutable_config_label();
   public:
+
+  // .nai.v561.audition.v1.Timing timing = 11;
+  bool has_timing() const;
+  private:
+  bool _internal_has_timing() const;
+  public:
+  void clear_timing();
+  const ::nai::v561::audition::v1::Timing& timing() const;
+  PROTOBUF_NODISCARD ::nai::v561::audition::v1::Timing* release_timing();
+  ::nai::v561::audition::v1::Timing* mutable_timing();
+  void set_allocated_timing(::nai::v561::audition::v1::Timing* timing);
+  private:
+  const ::nai::v561::audition::v1::Timing& _internal_timing() const;
+  ::nai::v561::audition::v1::Timing* _internal_mutable_timing();
+  public:
+  void unsafe_arena_set_allocated_timing(
+      ::nai::v561::audition::v1::Timing* timing);
+  ::nai::v561::audition::v1::Timing* unsafe_arena_release_timing();
 
   // uint64 request_sequence = 2;
   void clear_request_sequence();
@@ -566,6 +772,7 @@ class Event final :
     mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
     ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr code_;
     ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr config_label_;
+    ::nai::v561::audition::v1::Timing* timing_;
     uint64_t request_sequence_;
     uint32_t version_;
     int kind_;
@@ -697,6 +904,94 @@ inline void Request::set_allocated_text(std::string* text) {
   }
 #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
   // @@protoc_insertion_point(field_set_allocated:nai.v561.audition.v1.Request.text)
+}
+
+// -------------------------------------------------------------------
+
+// Timing
+
+// optional uint64 tts_first_pcm_ms = 1;
+inline bool Timing::_internal_has_tts_first_pcm_ms() const {
+  bool value = (_impl_._has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool Timing::has_tts_first_pcm_ms() const {
+  return _internal_has_tts_first_pcm_ms();
+}
+inline void Timing::clear_tts_first_pcm_ms() {
+  _impl_.tts_first_pcm_ms_ = uint64_t{0u};
+  _impl_._has_bits_[0] &= ~0x00000001u;
+}
+inline uint64_t Timing::_internal_tts_first_pcm_ms() const {
+  return _impl_.tts_first_pcm_ms_;
+}
+inline uint64_t Timing::tts_first_pcm_ms() const {
+  // @@protoc_insertion_point(field_get:nai.v561.audition.v1.Timing.tts_first_pcm_ms)
+  return _internal_tts_first_pcm_ms();
+}
+inline void Timing::_internal_set_tts_first_pcm_ms(uint64_t value) {
+  _impl_._has_bits_[0] |= 0x00000001u;
+  _impl_.tts_first_pcm_ms_ = value;
+}
+inline void Timing::set_tts_first_pcm_ms(uint64_t value) {
+  _internal_set_tts_first_pcm_ms(value);
+  // @@protoc_insertion_point(field_set:nai.v561.audition.v1.Timing.tts_first_pcm_ms)
+}
+
+// optional uint64 device_first_observed_ms = 2;
+inline bool Timing::_internal_has_device_first_observed_ms() const {
+  bool value = (_impl_._has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool Timing::has_device_first_observed_ms() const {
+  return _internal_has_device_first_observed_ms();
+}
+inline void Timing::clear_device_first_observed_ms() {
+  _impl_.device_first_observed_ms_ = uint64_t{0u};
+  _impl_._has_bits_[0] &= ~0x00000002u;
+}
+inline uint64_t Timing::_internal_device_first_observed_ms() const {
+  return _impl_.device_first_observed_ms_;
+}
+inline uint64_t Timing::device_first_observed_ms() const {
+  // @@protoc_insertion_point(field_get:nai.v561.audition.v1.Timing.device_first_observed_ms)
+  return _internal_device_first_observed_ms();
+}
+inline void Timing::_internal_set_device_first_observed_ms(uint64_t value) {
+  _impl_._has_bits_[0] |= 0x00000002u;
+  _impl_.device_first_observed_ms_ = value;
+}
+inline void Timing::set_device_first_observed_ms(uint64_t value) {
+  _internal_set_device_first_observed_ms(value);
+  // @@protoc_insertion_point(field_set:nai.v561.audition.v1.Timing.device_first_observed_ms)
+}
+
+// optional uint64 terminal_ms = 3;
+inline bool Timing::_internal_has_terminal_ms() const {
+  bool value = (_impl_._has_bits_[0] & 0x00000004u) != 0;
+  return value;
+}
+inline bool Timing::has_terminal_ms() const {
+  return _internal_has_terminal_ms();
+}
+inline void Timing::clear_terminal_ms() {
+  _impl_.terminal_ms_ = uint64_t{0u};
+  _impl_._has_bits_[0] &= ~0x00000004u;
+}
+inline uint64_t Timing::_internal_terminal_ms() const {
+  return _impl_.terminal_ms_;
+}
+inline uint64_t Timing::terminal_ms() const {
+  // @@protoc_insertion_point(field_get:nai.v561.audition.v1.Timing.terminal_ms)
+  return _internal_terminal_ms();
+}
+inline void Timing::_internal_set_terminal_ms(uint64_t value) {
+  _impl_._has_bits_[0] |= 0x00000004u;
+  _impl_.terminal_ms_ = value;
+}
+inline void Timing::set_terminal_ms(uint64_t value) {
+  _internal_set_terminal_ms(value);
+  // @@protoc_insertion_point(field_set:nai.v561.audition.v1.Timing.terminal_ms)
 }
 
 // -------------------------------------------------------------------
@@ -979,9 +1274,101 @@ inline void Event::set_allocated_config_label(std::string* config_label) {
   // @@protoc_insertion_point(field_set_allocated:nai.v561.audition.v1.Event.config_label)
 }
 
+// .nai.v561.audition.v1.Timing timing = 11;
+inline bool Event::_internal_has_timing() const {
+  return this != internal_default_instance() && _impl_.timing_ != nullptr;
+}
+inline bool Event::has_timing() const {
+  return _internal_has_timing();
+}
+inline void Event::clear_timing() {
+  if (GetArenaForAllocation() == nullptr && _impl_.timing_ != nullptr) {
+    delete _impl_.timing_;
+  }
+  _impl_.timing_ = nullptr;
+}
+inline const ::nai::v561::audition::v1::Timing& Event::_internal_timing() const {
+  const ::nai::v561::audition::v1::Timing* p = _impl_.timing_;
+  return p != nullptr ? *p : reinterpret_cast<const ::nai::v561::audition::v1::Timing&>(
+      ::nai::v561::audition::v1::_Timing_default_instance_);
+}
+inline const ::nai::v561::audition::v1::Timing& Event::timing() const {
+  // @@protoc_insertion_point(field_get:nai.v561.audition.v1.Event.timing)
+  return _internal_timing();
+}
+inline void Event::unsafe_arena_set_allocated_timing(
+    ::nai::v561::audition::v1::Timing* timing) {
+  if (GetArenaForAllocation() == nullptr) {
+    delete reinterpret_cast<::PROTOBUF_NAMESPACE_ID::MessageLite*>(_impl_.timing_);
+  }
+  _impl_.timing_ = timing;
+  if (timing) {
+    
+  } else {
+    
+  }
+  // @@protoc_insertion_point(field_unsafe_arena_set_allocated:nai.v561.audition.v1.Event.timing)
+}
+inline ::nai::v561::audition::v1::Timing* Event::release_timing() {
+  
+  ::nai::v561::audition::v1::Timing* temp = _impl_.timing_;
+  _impl_.timing_ = nullptr;
+#ifdef PROTOBUF_FORCE_COPY_IN_RELEASE
+  auto* old =  reinterpret_cast<::PROTOBUF_NAMESPACE_ID::MessageLite*>(temp);
+  temp = ::PROTOBUF_NAMESPACE_ID::internal::DuplicateIfNonNull(temp);
+  if (GetArenaForAllocation() == nullptr) { delete old; }
+#else  // PROTOBUF_FORCE_COPY_IN_RELEASE
+  if (GetArenaForAllocation() != nullptr) {
+    temp = ::PROTOBUF_NAMESPACE_ID::internal::DuplicateIfNonNull(temp);
+  }
+#endif  // !PROTOBUF_FORCE_COPY_IN_RELEASE
+  return temp;
+}
+inline ::nai::v561::audition::v1::Timing* Event::unsafe_arena_release_timing() {
+  // @@protoc_insertion_point(field_release:nai.v561.audition.v1.Event.timing)
+  
+  ::nai::v561::audition::v1::Timing* temp = _impl_.timing_;
+  _impl_.timing_ = nullptr;
+  return temp;
+}
+inline ::nai::v561::audition::v1::Timing* Event::_internal_mutable_timing() {
+  
+  if (_impl_.timing_ == nullptr) {
+    auto* p = CreateMaybeMessage<::nai::v561::audition::v1::Timing>(GetArenaForAllocation());
+    _impl_.timing_ = p;
+  }
+  return _impl_.timing_;
+}
+inline ::nai::v561::audition::v1::Timing* Event::mutable_timing() {
+  ::nai::v561::audition::v1::Timing* _msg = _internal_mutable_timing();
+  // @@protoc_insertion_point(field_mutable:nai.v561.audition.v1.Event.timing)
+  return _msg;
+}
+inline void Event::set_allocated_timing(::nai::v561::audition::v1::Timing* timing) {
+  ::PROTOBUF_NAMESPACE_ID::Arena* message_arena = GetArenaForAllocation();
+  if (message_arena == nullptr) {
+    delete _impl_.timing_;
+  }
+  if (timing) {
+    ::PROTOBUF_NAMESPACE_ID::Arena* submessage_arena =
+        ::PROTOBUF_NAMESPACE_ID::Arena::InternalGetOwningArena(timing);
+    if (message_arena != submessage_arena) {
+      timing = ::PROTOBUF_NAMESPACE_ID::internal::GetOwnedMessage(
+          message_arena, timing, submessage_arena);
+    }
+    
+  } else {
+    
+  }
+  _impl_.timing_ = timing;
+  // @@protoc_insertion_point(field_set_allocated:nai.v561.audition.v1.Event.timing)
+}
+
 #ifdef __GNUC__
   #pragma GCC diagnostic pop
 #endif  // __GNUC__
+// -------------------------------------------------------------------
+
 // -------------------------------------------------------------------
 
 

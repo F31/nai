@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mode", "persona"],
+  "properties": {
+    "mode": {"enum": ["business", "chat", "mixed"]},
+    "persona": {"type": "string", "maxLength": 240},
+    "remember_gifters": {"type": "boolean", "default": false}
+  }
+}

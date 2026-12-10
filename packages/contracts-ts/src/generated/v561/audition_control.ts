@@ -37,6 +37,19 @@ export interface Request {
   text: string;
 }
 
+export interface Timing {
+  /** accepted attempt, provider request elapsed */
+  ttsFirstPcmMs?:
+    | string
+    | undefined;
+  /** child synthesis start to first nonzero playback observation */
+  deviceFirstObservedMs?:
+    | string
+    | undefined;
+  /** child synthesis start to terminal event */
+  terminalMs?: string | undefined;
+}
+
 export interface Event {
   version: number;
   requestSequence: string;
@@ -53,6 +66,8 @@ export interface Event {
   configSelected: boolean;
   /** basename only, never credentials or full path */
   configLabel: string;
+  /** absent when unmeasured; never counts browser review time */
+  timing: Timing | undefined;
 }
 
 function createBaseRequest(): Request {
@@ -146,6 +161,85 @@ export const Request: MessageFns<Request> = {
   },
 };
 
+function createBaseTiming(): Timing {
+  return { ttsFirstPcmMs: undefined, deviceFirstObservedMs: undefined, terminalMs: undefined };
+}
+
+export const Timing: MessageFns<Timing> = {
+  encode(message: Timing, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.ttsFirstPcmMs !== undefined) {
+      writer.uint32(8).uint64(message.ttsFirstPcmMs);
+    }
+    if (message.deviceFirstObservedMs !== undefined) {
+      writer.uint32(16).uint64(message.deviceFirstObservedMs);
+    }
+    if (message.terminalMs !== undefined) {
+      writer.uint32(24).uint64(message.terminalMs);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): Timing {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseTiming();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 8) {
+              break;
+            }
+
+            message.ttsFirstPcmMs = reader.uint64().toString();
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.deviceFirstObservedMs = reader.uint64().toString();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.terminalMs = reader.uint64().toString();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  create(base?: DeepPartial<Timing>): Timing {
+    return Timing.fromPartial(base ?? {});
+  },
+  fromPartial(object: DeepPartial<Timing>): Timing {
+    const message = createBaseTiming();
+    message.ttsFirstPcmMs = object.ttsFirstPcmMs ?? undefined;
+    message.deviceFirstObservedMs = object.deviceFirstObservedMs ?? undefined;
+    message.terminalMs = object.terminalMs ?? undefined;
+    return message;
+  },
+};
+
 function createBaseEvent(): Event {
   return {
     version: 0,
@@ -158,6 +252,7 @@ function createBaseEvent(): Event {
     playedSamples: undefined,
     configSelected: false,
     configLabel: "",
+    timing: undefined,
   };
 }
 
@@ -192,6 +287,9 @@ export const Event: MessageFns<Event> = {
     }
     if (message.configLabel !== "") {
       writer.uint32(82).string(message.configLabel);
+    }
+    if (message.timing !== undefined) {
+      Timing.encode(message.timing, writer.uint32(90).fork()).join();
     }
     return writer;
   },
@@ -289,6 +387,14 @@ export const Event: MessageFns<Event> = {
             message.configLabel = reader.string();
             continue;
           }
+          case 11: {
+            if (tag !== 90) {
+              break;
+            }
+
+            message.timing = Timing.decode(reader, reader.uint32());
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -316,6 +422,9 @@ export const Event: MessageFns<Event> = {
     message.playedSamples = object.playedSamples ?? undefined;
     message.configSelected = object.configSelected ?? false;
     message.configLabel = object.configLabel ?? "";
+    message.timing = (object.timing !== undefined && object.timing !== null)
+      ? Timing.fromPartial(object.timing)
+      : undefined;
     return message;
   },
 };

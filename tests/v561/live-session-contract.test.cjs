@@ -24,3 +24,18 @@ test('session assembly rejects extra fields and invalid buffer limits',()=>{
 });
 
 
+
+test('published example matches the live-session schema and uses the documented companion filenames',()=>{
+ const validate=new Ajv({strict:true}).compile(JSON.parse(fs.readFileSync('schemas/config/live-session.schema.json','utf8')));
+ const folder='docs/examples/v561-live-session';
+ const read=name=>JSON.parse(fs.readFileSync(folder+'/'+name,'utf8'));
+ const session=read('live-session.example.json');
+ const avatar=read('avatar.example.json');
+ const cosy=read('tts-cosyvoice.example.json');
+ const qwen=read('tts-qwen.example.json');
+ assert.equal(validate(session),true,JSON.stringify(validate.errors));
+ assert.ok(session.prefill_samples>=avatar.frame_num*960);
+ assert.ok(session.prefill_samples<=cosy.max_samples&&session.prefill_samples<=qwen.max_samples);
+ assert.equal(avatar.portrait_authorized,false);
+ assert.ok(session.avatar_config.endsWith('/avatar.json')&&session.tts_config.endsWith('/tts.json'));
+});

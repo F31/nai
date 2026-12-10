@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "oneOf": [
+    {
+      "required": ["decision", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "decision": {"const": "reply"},
+        "text": {"type": "string", "minLength": 1, "maxLength": 96, "pattern": "\\S"}
+      }
+    },
+    {
+      "required": ["decision"],
+      "additionalProperties": false,
+      "properties": {"decision": {"enum": ["skip", "clarify", "human"]}}
+    },
+    {
+      "required": ["decision", "id"],
+      "additionalProperties": false,
+      "properties": {
+        "decision": {"const": "business"},
+        "id": {"type": ["integer", "null"], "minimum": 0, "maximum": 15}
+      }
+    }
+  ]
+}

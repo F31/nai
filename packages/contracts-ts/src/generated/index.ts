@@ -54,3 +54,4 @@ export { Prepare } from './v561/audio_execution.js';
 export { QuestionResult, QuestionTask, ReplyText, ResumeIntent } from './v561/live_session.js';
 export { Render, RenderStats, Shutdown, WarmupStats } from './v561/avatar_worker.js';
 export { Seal } from './v561/stream_audio.js';
+export { Timing } from './v561/audition_control.js';

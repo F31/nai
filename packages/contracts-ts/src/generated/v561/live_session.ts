@@ -21,6 +21,7 @@ export enum Command {
   COMMAND_REPLY_TEXT = 7,
   COMMAND_ASK = 8,
   COMMAND_PLAY_PREPARED_OBS = 9,
+  COMMAND_REVOKE_AUTOMATIC_REPLY = 10,
   UNRECOGNIZED = -1,
 }
 
@@ -51,6 +52,8 @@ export interface Request {
   command: Command;
   text: string;
   reply: ReplyText | undefined;
+  automaticReplyBudgetMs?: number | undefined;
+  revokeAutomaticRequestSequence?: string | undefined;
 }
 
 export interface Event {
@@ -169,7 +172,15 @@ export const ReplyText: MessageFns<ReplyText> = {
 };
 
 function createBaseRequest(): Request {
-  return { version: 0, sequence: "0", command: 0, text: "", reply: undefined };
+  return {
+    version: 0,
+    sequence: "0",
+    command: 0,
+    text: "",
+    reply: undefined,
+    automaticReplyBudgetMs: undefined,
+    revokeAutomaticRequestSequence: undefined,
+  };
 }
 
 export const Request: MessageFns<Request> = {
@@ -188,6 +199,12 @@ export const Request: MessageFns<Request> = {
     }
     if (message.reply !== undefined) {
       ReplyText.encode(message.reply, writer.uint32(42).fork()).join();
+    }
+    if (message.automaticReplyBudgetMs !== undefined) {
+      writer.uint32(48).uint32(message.automaticReplyBudgetMs);
+    }
+    if (message.revokeAutomaticRequestSequence !== undefined) {
+      writer.uint32(56).uint64(message.revokeAutomaticRequestSequence);
     }
     return writer;
   },
@@ -245,6 +262,22 @@ export const Request: MessageFns<Request> = {
             message.reply = ReplyText.decode(reader, reader.uint32());
             continue;
           }
+          case 6: {
+            if (tag !== 48) {
+              break;
+            }
+
+            message.automaticReplyBudgetMs = reader.uint32();
+            continue;
+          }
+          case 7: {
+            if (tag !== 56) {
+              break;
+            }
+
+            message.revokeAutomaticRequestSequence = reader.uint64().toString();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -269,6 +302,8 @@ export const Request: MessageFns<Request> = {
     message.reply = (object.reply !== undefined && object.reply !== null)
       ? ReplyText.fromPartial(object.reply)
       : undefined;
+    message.automaticReplyBudgetMs = object.automaticReplyBudgetMs ?? undefined;
+    message.revokeAutomaticRequestSequence = object.revokeAutomaticRequestSequence ?? undefined;
     return message;
   },
 };

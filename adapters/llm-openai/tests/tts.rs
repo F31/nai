@@ -369,3 +369,45 @@ fn short_parent_deadline_prevents_a_late_speech_child_from_returning_audio() {
     release.send(()).unwrap();
     service.join().unwrap();
 }
+
+#[test]
+fn v561_qwen_profile_delivers_canonical_pcm_after_wav() {
+    use nai_llm_openai::cosyvoice::{Config, ProviderSpec, QwenVoice, stream};
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/v1", server.server_addr());
+    let worker = std::thread::spawn(move || {
+        let request = server
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .unwrap()
+            .unwrap();
+        assert_eq!(request.url(), "/v1/audio/speech");
+        request
+            .respond(tiny_http::Response::from_data(wav(&[1, -2, 3])))
+            .unwrap();
+    });
+    let config = Config {
+        endpoint,
+        deadline_ms: 2000,
+        max_samples: 10,
+        lookahead: Default::default(),
+        provider: ProviderSpec::Qwen(QwenVoice {
+            model: "qwen".into(),
+            voice: "vivian".into(),
+            language: "chinese".into(),
+        }),
+    };
+    let mut bytes = Vec::new();
+    let summary = stream(
+        &config,
+        "你好",
+        Operation::model_task(2500).unwrap(),
+        |part| {
+            bytes.extend_from_slice(part);
+            Ok(())
+        },
+    )
+    .unwrap();
+    worker.join().unwrap();
+    assert_eq!(summary.samples, 3);
+    assert_eq!(bytes, [1, 0, 254, 255, 3, 0]);
+}

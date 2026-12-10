@@ -112,8 +112,11 @@ impl Session {
     ) -> Result<Self, Error> {
         let parent_began = Instant::now();
         if !binary.is_absolute()
-            || binary.file_name().and_then(|n| n.to_str())
-                != Some("nai-v561-stream-audio-output.exe")
+            || !std::env::current_exe().is_ok_and(|path| path == binary)
+                && !matches!(
+                    binary.file_name().and_then(|n| n.to_str()),
+                    Some("nai-v561-stream-audio-output.exe" | "nai-v561-voice-workbench.exe")
+                )
             || !binary.is_file()
             || !(1..=nai_media_core::continuous_audio::MAX_SCRIPT_SEGMENTS).contains(&sentences)
             || !(1..=nai_media_core::continuous_audio::MAX_SCRIPT_SAMPLES).contains(&maximum)

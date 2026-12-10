@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-v561-video-catalog"
+description = "Enables the v561_video_catalog command without any pre-configured scope."
+commands.allow = ["v561_video_catalog"]
+
+[[permission]]
+identifier = "deny-v561-video-catalog"
+description = "Denies the v561_video_catalog command without any pre-configured scope."
+commands.deny = ["v561_video_catalog"]

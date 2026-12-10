@@ -1,0 +1,14 @@
+{
+  "avatar_config": "E:/NAI/config/avatar.json",
+  "tts_config": "E:/NAI/config/tts.json",
+  "worker": "E:/projects/nai/scripts/flashhead_stream_worker.py",
+  "prefill_samples": 48000,
+  "tts_warmup_text": "你好，这是数字人直播。",
+  "prepared_cache": {
+    "max_bytes": 268435456,
+    "ttl_ms": 600000,
+    "max_entries": 4,
+    "max_total_bytes": 1073741824,
+    "prefetch_max_bytes": 67108864
+  }
+}

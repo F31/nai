@@ -214,9 +214,20 @@ pub fn synthesize_cached(
 }
 
 pub fn synthesize(config: &Config, text: &str, cancel: Operation) -> crate::tts::Outcome {
+    synthesize_protocol(config, text, cancel, "qwen_local")
+}
+
+/// Same one-shot local speech transport with an explicit profile identity.
+/// audiocpp_local shares the wire format but has its own voice rules.
+pub fn synthesize_protocol(
+    config: &Config,
+    text: &str,
+    cancel: Operation,
+    protocol: &str,
+) -> crate::tts::Outcome {
     crate::tts::run(
         crate::tts::Request {
-            protocol: "qwen_local".into(),
+            protocol: protocol.to_owned(),
             language: config.language.clone(),
             base_url: config.endpoint.clone(),
             model: config.model.clone(),

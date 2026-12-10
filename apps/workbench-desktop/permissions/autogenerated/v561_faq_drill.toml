@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-v561-faq-drill"
+description = "Enables the v561_faq_drill command without any pre-configured scope."
+commands.allow = ["v561_faq_drill"]
+
+[[permission]]
+identifier = "deny-v561-faq-drill"
+description = "Denies the v561_faq_drill command without any pre-configured scope."
+commands.deny = ["v561_faq_drill"]

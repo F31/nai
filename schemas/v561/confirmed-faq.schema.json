@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "本机已确认 FAQ",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "revision", "entries"],
+  "properties": {
+    "version": { "const": 1 },
+    "revision": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+    "entries": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["question", "answer", "confirmed"],
+        "properties": {
+          "question": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "answer": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "confirmed": { "const": true },
+          "subject": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "follow_up": { "type": "string", "minLength": 1, "maxLength": 128 }
+        },
+        "dependentRequired": { "follow_up": ["subject"] }
+      }
+    }
+  }
+}

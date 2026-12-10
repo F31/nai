@@ -20,11 +20,12 @@ pub fn protocol(value: &str) -> Result<&'static str, Error> {
     match value {
         "" | "openai_speech" => Ok("openai_speech"),
         "qwen_local" => Ok("qwen_local"),
+        "audiocpp_local" => Ok("audiocpp_local"),
         _ => Err(Error::InvalidArgument),
     }
 }
 pub fn validate_profile(kind: &str, url: &str, language: &str) -> Result<bool, Error> {
-    let local = protocol(kind)? == "qwen_local";
+    let local = matches!(protocol(kind)?, "qwen_local" | "audiocpp_local");
     if local {
         let url = url.strip_suffix('/').unwrap_or(url);
         let rest = url
@@ -156,6 +157,27 @@ mod tests {
         assert_eq!(
             validate_profile("", "https://example.invalid/v1", ""),
             Ok(false)
+        );
+    }
+    #[test]
+    fn audiocpp_profile_shares_the_loopback_language_boundary() {
+        assert_eq!(protocol("audiocpp_local"), Ok("audiocpp_local"));
+        for url in ["http://127.0.0.1:50000/v1", "http://[::1]:50000/v1/"] {
+            assert_eq!(validate_profile("audiocpp_local", url, "chinese"), Ok(true));
+        }
+        for url in [
+            "https://127.0.0.1:50000/v1",
+            "http://127.0.0.1:50000/inference_zero_shot",
+            "http://localhost:50000/v1",
+            "http://example.com:50000/v1",
+        ] {
+            assert!(
+                validate_profile("audiocpp_local", url, "chinese").is_err(),
+                "{url}"
+            );
+        }
+        assert!(
+            validate_profile("audiocpp_local", "http://127.0.0.1:50000/v1", "unknown").is_err()
         );
     }
     #[test]

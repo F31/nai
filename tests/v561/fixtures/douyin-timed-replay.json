@@ -1,0 +1,17 @@
+{
+  "steps": [
+    {"action":"connect","room":"fixture-room","generation":1},
+    {"action":"advance","at_ms":60000},
+    {"action":"comment","room":"fixture-room","generation":1,"event":{"source":"douyin_companion_fixture","eventId":"fixture-first","participant":"fixture-a","sentAtMs":59000,"text":"规格"}},
+    {"action":"comment","room":"fixture-room","generation":1,"event":{"source":"douyin_companion_fixture","eventId":"fixture-late","participant":"fixture-a","sentAtMs":58500,"text":"规格"}},
+    {"action":"comment","room":"fixture-room","generation":1,"event":{"source":"douyin_companion_fixture","eventId":"fixture-first","participant":"fixture-a","sentAtMs":59000,"text":"规格"}},
+    {"action":"comment","room":"fixture-room","generation":1,"event":{"source":"douyin_companion_fixture","eventId":"fixture-expired","participant":"fixture-a","sentAtMs":20000,"text":"规格"}},
+    {"action":"comment","room":"fixture-room","generation":1,"event":{"source":"douyin_companion_fixture","eventId":"fixture-future","participant":"fixture-a","sentAtMs":61000,"text":"规格"}},
+    {"action":"revoke","generation":1},
+    {"action":"comment","room":"fixture-room","generation":1,"event":{"source":"douyin_companion_fixture","eventId":"fixture-revoked","participant":"fixture-a","sentAtMs":60000,"text":"怎么清洗"}},
+    {"action":"connect","room":"fixture-other","generation":2},
+    {"action":"comment","room":"fixture-room","generation":1,"event":{"source":"douyin_companion_fixture","eventId":"fixture-old","participant":"fixture-a","sentAtMs":60000,"text":"怎么清洗"}},
+    {"action":"comment","room":"fixture-room","generation":2,"event":{"source":"douyin_companion_fixture","eventId":"fixture-wrong","participant":"fixture-a","sentAtMs":60000,"text":"怎么清洗"}},
+    {"action":"comment","room":"fixture-other","generation":2,"event":{"source":"douyin_companion_fixture","eventId":"fixture-follow-up","participant":"fixture-a","sentAtMs":60000,"text":"怎么清洗"}}
+  ]
+}

@@ -1,4 +1,5 @@
 //! Trusted static HTTPS adapter. No DB, legacy ABI or automatic retry/failover.
+pub mod audiocpp;
 pub mod cosyvoice;
 pub mod credential;
 mod failure;

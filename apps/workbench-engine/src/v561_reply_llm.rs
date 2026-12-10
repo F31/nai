@@ -41,7 +41,10 @@ pub(crate) fn while_pumping<T: Send>(
 pub struct Config {
     pub base_url: String,
     pub model: String,
+    #[serde(default)]
     pub api_key_ref: String,
+    #[serde(default)]
+    pub credential_cipher: Option<serde_json::Value>,
     pub deadline_ms: u32,
     pub max_answer_chars: usize,
     #[serde(default = "default_output_tokens")]
@@ -53,10 +56,13 @@ fn default_output_tokens() -> u32 {
 impl Config {
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.base_url.len() > 2048
-            || nai_llm_openai::endpoint(&self.base_url, false).is_err()
+            || nai_llm_openai::endpoint(&self.base_url, true).is_err()
             || self.model.trim().is_empty()
             || self.model.len() > 128
-            || nai_llm_openai::credential::parse(&self.api_key_ref).is_err()
+            || match &self.credential_cipher {
+                Some(cipher) => !self.api_key_ref.is_empty() || !cipher.is_object(),
+                None => nai_llm_openai::credential::parse(&self.api_key_ref).is_err(),
+            }
             || !(100..=15000).contains(&self.deadline_ms)
             || !(8..=128).contains(&self.max_answer_chars)
             || !(256..=1024).contains(&self.max_output_tokens)
@@ -97,6 +103,7 @@ pub fn failure_code(error: &str) -> &'static str {
         "LLM_HTTP_429" => "LLM_RATE_LIMITED",
         "LLM_WORKBENCH_ERROR_DEADLINE_EXCEEDED" => "LLM_TIMEOUT",
         e if e.starts_with("LLM_") => "LLM_REQUEST_FAILED",
+        "AUTOMATIC_REPLY_REVOKED" => "AUTOMATIC_REPLY_REVOKED",
         _ => "REPLY_FAILED",
     }
 }
@@ -114,8 +121,13 @@ pub fn generate(
     if input.len() > 4096 {
         return Err("LLM_INPUT_TOO_LARGE".into());
     }
-    let key = nai_llm_openai::credential::load(&config.api_key_ref)
-        .map_err(|_| "LLM_CREDENTIAL_UNAVAILABLE")?;
+    let key = match &config.credential_cipher {
+        Some(cipher) => {
+            nai_llm_openai::vault::open_model_key(&config.base_url, &config.model, cipher)
+        }
+        None => nai_llm_openai::credential::load(&config.api_key_ref),
+    }
+    .map_err(|_| "LLM_CREDENTIAL_UNAVAILABLE")?;
     op.check().map_err(|e| e.as_str_name())?;
     let request = LlmWorkerRequest {
         task_id: format!("live-question-{task_id}"),
@@ -135,7 +147,7 @@ pub fn generate(
     };
     let began = std::time::Instant::now();
     let result =
-        nai_llm_openai::run_with_connect_budget(request, op.clone(), false, config.deadline_ms);
+        nai_llm_openai::run_with_connect_budget(request, op.clone(), true, config.deadline_ms);
     // Persist only safe adapter metadata; never credential, prompt or raw response.
     std::fs::create_dir_all(dir)?;
     serde_json::to_writer_pretty(
@@ -204,12 +216,17 @@ mod tests {
             base_url: "https://example.invalid/v1".into(),
             model: "model".into(),
             api_key_ref: "keyring:nai/test".into(),
+            credential_cipher: None,
             deadline_ms: 15000,
             max_answer_chars: 32,
             max_output_tokens: 512,
         };
         assert!(c.validate().is_ok());
+        // A loopback http endpoint is the supported local-LLM deployment.
         c.base_url = "http://127.0.0.1:1234".into();
+        assert!(c.validate().is_ok());
+        // Plain http beyond loopback stays rejected.
+        c.base_url = "http://example.invalid/v1".into();
         assert!(c.validate().is_err());
         c.base_url = "https://example.invalid/v1".into();
         c.api_key_ref = "plaintext".into();

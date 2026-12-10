@@ -174,9 +174,62 @@ impl CredentialVault for NativeVault {
         Ok(bytes)
     }
 }
+// Dedicated scope for the single-user workbench model catalog.
+const MODEL_SCOPE: &str = "nai-v60-text-models";
+const MODEL_ROOT: &str = "00000000-0000-4000-8000-000000000601";
+const MODEL_CREDENTIAL: &str = "00000000-0000-4000-8000-000000000602";
+
+fn model_identity(endpoint: &str, model: &str) -> String {
+    json!([endpoint, model]).to_string()
+}
+
+pub fn seal_model_key(endpoint: &str, model: &str, key: &[u8]) -> Result<Value> {
+    NativeVault::new(MODEL_SCOPE.into()).seal(
+        MODEL_ROOT,
+        MODEL_CREDENTIAL,
+        &model_identity(endpoint, model),
+        key,
+    )
+}
+
+pub fn open_model_key(endpoint: &str, model: &str, sealed: &Value) -> Result<Zeroizing<Vec<u8>>> {
+    NativeVault::new(MODEL_SCOPE.into()).open(
+        MODEL_ROOT,
+        MODEL_CREDENTIAL,
+        &model_identity(endpoint, model),
+        sealed,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn workbench_cipher_is_authenticated_and_bound_to_the_model() {
+        struct Cleanup(String);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                if let Ok(entry) = NativeVault::new(MODEL_SCOPE.into()).entry(MODEL_ROOT, &self.0) {
+                    let _ = entry.delete_credential();
+                }
+            }
+        }
+        let endpoint = "https://example.invalid/v1";
+        let sealed = seal_model_key(endpoint, "fixture", b"synthetic-model-secret").unwrap();
+        let _cleanup = Cleanup(sealed["reference"].as_str().unwrap().to_owned());
+        assert!(!sealed.to_string().contains("synthetic-model-secret"));
+        assert_eq!(
+            &**open_model_key(endpoint, "fixture", &sealed).unwrap(),
+            b"synthetic-model-secret"
+        );
+        assert!(open_model_key(endpoint, "other-model", &sealed).is_err());
+        assert!(open_model_key("https://other.invalid/v1", "fixture", &sealed).is_err());
+        let mut tampered = sealed;
+        tampered["nonce"] = "000000000000000000000000".into();
+        assert!(open_model_key(endpoint, "fixture", &tampered).is_err());
+    }
+
     #[test]
     #[cfg(not(windows))]
     fn native_credentials_are_unavailable_not_plaintext_files() {

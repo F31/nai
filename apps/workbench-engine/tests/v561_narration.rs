@@ -1,11 +1,13 @@
 //! CPU HTTP fixtures: ordered PCM, verified prefetch, priority and cancellation.
 use nai_contracts::workbench::WorkbenchError as Error;
-use nai_llm_openai::cosyvoice::Config;
+use nai_llm_openai::audiocpp::AudiocppVoice;
+use nai_llm_openai::cosyvoice::{Config, ProviderSpec};
 use nai_runtime_core::{
     foundation::Operation,
     v561_narration::{Plan, Policy},
 };
 use nai_workbench_engine::v561_narration::produce;
+#[cfg(windows)]
 use sha2::{Digest, Sha256};
 use std::{
     sync::{
@@ -14,6 +16,27 @@ use std::{
     },
     time::{Duration, Instant},
 };
+
+/// RIFF PCM16 mono at the canonical rate: the one-shot body audiocpp serves.
+fn wav(sample_rate: u32, samples: &[i16]) -> Vec<u8> {
+    let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let mut out = Vec::new();
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36u32 + data.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&sample_rate.to_le_bytes());
+    out.extend_from_slice(&(sample_rate * 2).to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(&data);
+    out
+}
 
 struct Provider {
     config: Config,
@@ -31,19 +54,17 @@ impl Provider {
         Self::with_sequence(fail_second, vec![samples], silent)
     }
     /// Each request takes the next length in `sequence`; the last entry repeats,
-    /// so a single entry means every attempt answers the same.
+    /// so a single entry means every attempt answers the same. A receipt counts
+    /// one completed POST response: the clip was fully served (or failed).
     fn with_sequence(fail_second: bool, sequence: Vec<u64>, silent: bool) -> Self {
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-        let endpoint = format!("http://{}/inference_zero_shot", server.server_addr());
+        let endpoint = format!("http://{}/v1", server.server_addr());
         let directory = tempfile::tempdir().unwrap();
-        let reference = directory.path().join("fixture.wav");
-        std::fs::write(&reference, b"reference fixture").unwrap();
         let calls = Arc::new(Mutex::new(Vec::<String>::new()));
         let stop = Arc::new(AtomicBool::new(false));
         let receipts = Arc::new(AtomicU64::new(0));
         let (seen, done, got) = (calls.clone(), stop.clone(), receipts.clone());
         let worker = std::thread::spawn(move || {
-            let mut evidence = std::collections::HashMap::new();
             let mut index = 0u64;
             while !done.load(Ordering::Acquire) {
                 let Some(mut request) = server.recv_timeout(Duration::from_millis(10)).unwrap()
@@ -57,16 +78,12 @@ impl Provider {
                         .take(32769)
                         .read_to_string(&mut body)
                         .unwrap();
-                    let text = body
-                        .split("name=\"tts_text\"\r\n\r\n")
-                        .nth(1)
-                        .unwrap()
-                        .split("\r\n--")
-                        .next()
-                        .unwrap()
-                        .to_owned();
-                    let value = if text == "第一句。" {
-                        1u8
+                    let value: serde_json::Value = serde_json::from_str(&body).unwrap();
+                    assert_eq!(value["voice"], "");
+                    assert_eq!(value["response_format"], "wav");
+                    let text = value["input"].as_str().unwrap().to_owned();
+                    let sample = if text == "第一句。" {
+                        1i16
                     } else if text == "第二句。" {
                         2
                     } else if text == "第三句。" {
@@ -76,46 +93,38 @@ impl Provider {
                     };
                     seen.lock().unwrap().push(text.clone());
                     index += 1;
-                    let id = format!("{index:032x}");
                     let take = sequence[(index as usize - 1).min(sequence.len() - 1)];
-                    let pcm = vec![if silent { 0 } else { value }; (take * 2) as usize];
-                    let hash = Sha256::digest(&pcm)
-                        .iter()
-                        .map(|b| format!("{b:02x}"))
-                        .collect::<String>();
-                    evidence.insert(id.clone(),serde_json::json!({"protocol":"nai.cosyvoice.completion.v1","request_id":id,"instance_id":"a".repeat(32),"state":if fail_second && text=="第二句。" {"failed"}else{"completed"},"samples":take,"sha256":hash}));
-                    let mut response = tiny_http::Response::from_data(pcm);
-                    for (key, value) in [
-                        ("X-Sample-Rate", "24000"),
-                        ("X-Audio-Channels", "1"),
-                        ("X-Audio-Encoding", "pcm_s16le"),
-                        ("X-Model-Stream", "true"),
-                        ("X-Nai-Request", id.as_str()),
-                        ("X-Nai-Instance", &"a".repeat(32)),
-                    ] {
-                        response.add_header(tiny_http::Header::from_bytes(key, value).unwrap());
+                    if fail_second && text == "第二句。" {
+                        got.fetch_add(1, Ordering::Release);
+                        let _ = request.respond(
+                            tiny_http::Response::from_string("failed").with_status_code(500),
+                        );
+                        continue;
                     }
-                    let _ = request.respond(response);
-                } else if request.url() == "/health" {
-                    let _ = request.respond(tiny_http::Response::from_string(
-                        "{\"status\":\"ok\",\"busy\":false}",
-                    ));
-                } else {
-                    let id = request.url().strip_prefix("/nai/tts/status/").unwrap();
-                    let data = serde_json::to_vec(evidence.get(id).unwrap()).unwrap();
-                    let _ = request.respond(tiny_http::Response::from_data(data));
+                    let pcm = vec![if silent { 0 } else { sample }; take as usize];
+                    let _ = request.respond(tiny_http::Response::from_data(wav(24_000, &pcm)));
                     got.fetch_add(1, Ordering::Release);
+                } else if request.url() == "/health" {
+                    let _ =
+                        request.respond(tiny_http::Response::from_string("{\"status\":\"ok\"}"));
+                } else {
+                    let _ = request.respond(
+                        tiny_http::Response::from_string("not found").with_status_code(404),
+                    );
                 }
             }
         });
         Self {
             config: Config {
                 endpoint,
-                reference_file: reference,
-                prompt_text: "fixture<|endofprompt|>".into(),
                 deadline_ms: 4000,
                 max_samples: 480000,
                 lookahead: Policy::default(),
+                provider: ProviderSpec::Audiocpp(AudiocppVoice {
+                    model: "cosyvoice3".into(),
+                    voice: "".into(),
+                    language: "chinese".into(),
+                }),
             },
             calls,
             receipts,
@@ -199,112 +208,37 @@ fn one_collapsed_attempt_is_synthesised_again_from_silence() {
     assert_eq!(provider.calls.lock().unwrap().len(), 2);
 }
 
-/// A body that feeds the floor first and then only advances slowly while
-/// watching for the sink. A whole-clip buffer keeps the sink silent, so the
-/// watch never fires before the last byte.
-struct GatedBody {
-    pcm: Vec<u8>,
-    offset: usize,
-    floor_bytes: usize,
-    gate: std::sync::mpsc::Receiver<()>,
-    opened_early: Arc<AtomicBool>,
-}
-impl Read for GatedBody {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        if self.offset >= self.pcm.len() {
-            return Ok(0);
-        }
-        if self.offset >= self.floor_bytes {
-            if self.gate.try_recv().is_ok() {
-                self.opened_early.store(true, Ordering::Release);
-            }
-            // Stay behind the consumer: an unthrottled body would reach EOS
-            // before the sink ever runs, which is the state being ruled out.
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let n = (self.pcm.len() - self.offset).min(buf.len());
-        buf[..n].copy_from_slice(&self.pcm[self.offset..self.offset + n]);
-        self.offset += n;
-        Ok(n)
-    }
-}
-
 #[test]
-fn the_sentence_reaches_the_sink_before_the_provider_reaches_eos() {
-    use std::sync::mpsc;
+fn the_full_clip_reaches_the_sink_as_bounded_chunks() {
+    // One-shot semantics: the clip is downloaded and verified as a whole
+    // before any sample is released, then reaches the sink in bounded blocks.
     let text = "第一句。第二句。";
-    // One second of audio against a floor of 8 640 samples (0.36 s), so the
-    // clip is comfortable and the body still has plenty left to hand over after
-    // the sink has heard something.
     let total = 24_000u64;
-    let floor_bytes = (nai_runtime_core::tts::minimum_samples(text) * 2) as usize;
-    let pcm = vec![7u8; (total * 2) as usize];
-    let hash = Sha256::digest(&pcm)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<String>();
-    let id = "b".repeat(32);
-    let receipt = serde_json::to_vec(&serde_json::json!({
-        "protocol": "nai.cosyvoice.completion.v1",
-        "request_id": id,
-        "instance_id": "a".repeat(32),
-        "state": "completed",
-        "samples": total,
-        "sha256": hash,
-    }))
-    .unwrap();
+    let pcm = vec![7i16; total as usize];
+    let bytes = wav(24_000, &pcm);
     let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-    let endpoint = format!("http://{}/inference_zero_shot", server.server_addr());
-    let directory = tempfile::tempdir().unwrap();
-    let reference = directory.path().join("fixture.wav");
-    std::fs::write(&reference, b"reference fixture").unwrap();
-    let (fed, heard) = mpsc::channel::<()>();
-    let opened_early = Arc::new(AtomicBool::new(false));
-    let flag = opened_early.clone();
+    let endpoint = format!("http://{}/v1", server.server_addr());
     let worker = std::thread::spawn(move || {
-        let Some(mut request) = server.recv_timeout(Duration::from_secs(10)).unwrap() else {
-            return;
-        };
+        let mut request = server
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
         let mut body = String::new();
         let _ = request.as_reader().take(32769).read_to_string(&mut body);
-        let instance = "a".repeat(32);
-        let headers = [
-            ("X-Sample-Rate", "24000"),
-            ("X-Audio-Channels", "1"),
-            ("X-Audio-Encoding", "pcm_s16le"),
-            ("X-Model-Stream", "true"),
-            ("X-Nai-Request", id.as_str()),
-            ("X-Nai-Instance", instance.as_str()),
-        ];
-        let length = pcm.len();
-        let response = tiny_http::Response::new(
-            tiny_http::StatusCode(200),
-            headers
-                .iter()
-                .map(|(key, value)| tiny_http::Header::from_bytes(*key, *value).unwrap())
-                .collect(),
-            GatedBody {
-                pcm,
-                offset: 0,
-                floor_bytes,
-                gate: heard,
-                opened_early: flag,
-            },
-            Some(length),
-            None,
-        );
-        let _ = request.respond(response);
-        if let Some(status) = server.recv_timeout(Duration::from_secs(10)).unwrap() {
-            let _ = status.respond(tiny_http::Response::from_data(receipt));
-        }
+        let value: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(value["input"], text);
+        let _ = request.respond(tiny_http::Response::from_data(bytes));
     });
     let config = Config {
         endpoint,
-        reference_file: reference,
-        prompt_text: "fixture<|endofprompt|>".into(),
         deadline_ms: 4000,
         max_samples: 480000,
         lookahead: Policy::default(),
+        provider: ProviderSpec::Audiocpp(AudiocppVoice {
+            model: "cosyvoice3".into(),
+            voice: "".into(),
+            language: "chinese".into(),
+        }),
     };
     let delivered = Arc::new(AtomicU64::new(0));
     let sizes = Arc::new(Mutex::new(Vec::<usize>::new()));
@@ -312,7 +246,6 @@ fn the_sentence_reaches_the_sink_before_the_provider_reaches_eos() {
     let mut sink = move |bytes: &[u8]| {
         count.fetch_add(bytes.len() as u64 / 2, Ordering::AcqRel);
         blocks.lock().unwrap().push(bytes.len());
-        let _ = fed.send(());
         Ok(())
     };
     let summary = nai_workbench_engine::v561_tts::stream(
@@ -322,19 +255,18 @@ fn the_sentence_reaches_the_sink_before_the_provider_reaches_eos() {
         &mut sink,
     )
     .unwrap();
+    worker.join().unwrap();
     assert_eq!(summary.samples, total);
     assert_eq!(delivered.load(Ordering::Acquire), total);
-    // The sink heard the sentence while the provider was still holding the
-    // second part; a whole-clip buffer would have left this false.
+    let sizes = sizes.lock().unwrap();
     assert!(
-        opened_early.load(Ordering::Acquire),
-        "the sentence must start before EOS"
+        sizes.len() > 1,
+        "the clip must arrive as more than one block"
     );
     assert!(
-        sizes.lock().unwrap().iter().all(|n| *n <= 9600),
-        "chunks keep the adapter's block shape"
+        sizes.iter().all(|n| *n <= 9600 && *n > 0),
+        "chunks keep the adapter's bounded block shape: {sizes:?}"
     );
-    worker.join().unwrap();
 }
 
 #[test]
@@ -570,7 +502,7 @@ fn native_priority_ipc_discards_prefetch_and_resumes_in_one_device_task() {
     use nai_workbench_host::v561_audition::Controller;
     let provider = Provider::with_samples(false, 48000, true);
     let path = provider._directory.path().join("voice.json");
-    std::fs::write(&path,serde_json::to_vec(&serde_json::json!({"endpoint":provider.config.endpoint,"reference_file":provider.config.reference_file,"prompt_text":provider.config.prompt_text,"deadline_ms":15000,"max_samples":480000})).unwrap()).unwrap();
+    std::fs::write(&path,serde_json::to_vec(&serde_json::json!({"endpoint":provider.config.endpoint,"provider":{"audiocpp":{"model":"cosyvoice3","voice":"","language":"chinese"}},"deadline_ms":15000,"max_samples":480000})).unwrap()).unwrap();
     let host = Controller::new(
         std::env::var_os("NAI_AUDITION_CONTROL").unwrap().into(),
         std::env::var_os("NAI_STREAM_AUDIO_OUTPUT").unwrap().into(),
@@ -633,7 +565,7 @@ fn bad_prefetch_eos_and_parent_stop_never_deliver_next_sentence() {
         }
         assert!(matches!(
             task.join().unwrap(),
-            Err(Error::Cancelled | Error::ProtocolError)
+            Err(Error::Cancelled | Error::OutcomeUnknown)
         ));
         assert_eq!(*output.lock().unwrap(), [1]);
     }

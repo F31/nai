@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "本机场次草稿",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "title", "script", "output", "faq_revision", "auto_reply"],
+  "properties": {
+    "version": { "const": 1 },
+    "title": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "script": { "type": "string", "minLength": 1, "maxLength": 1024 },
+    "output": { "const": "local" },
+    "faq_revision": { "type": ["integer", "null"], "minimum": 1, "maximum": 4294967295 },
+    "auto_reply": { "const": false }
+  }
+}

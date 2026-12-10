@@ -2,7 +2,9 @@
 //! Current single-room AV entry. No legacy DB or audio-only fallback.
 use nai_contracts::v561_live::{Event, Kind};
 use nai_contracts::workbench::WorkbenchError;
-use nai_foundation_sqlite::v561::{V561AssetKind, V561DataRoot, V561ImportOptions, V561StoreError};
+use nai_foundation_sqlite::v561::{
+    V561AssetKind, V561DataRoot, V561ImportOptions, V561StoreError, V561WorkbenchSetting,
+};
 use nai_workbench_host::v561_live::Controller;
 use prost::Message;
 use std::{
@@ -11,24 +13,722 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
+#[path = "v561_faq/mod.rs"]
+mod confirmed_faq;
+mod v561_chat;
+mod v561_faq_catalog;
+mod v561_danmaku_bridge;
+mod v561_gift_thanks;
+mod v561_viewer_memory;
+#[cfg(test)]
+mod v561_same_room_acceptance;
+mod v561_scene;
+mod v561_trial;
+mod v561_tts_settings;
+mod v561_video_library;
+mod v561_voice_library;
+mod v561_visual_settings;
 
 fn data_path(data: &V561DataRoot, path: &str) -> Result<PathBuf, String> {
     data.resolve(path)
         .map_err(|_| "DATA_ROOT_UNAVAILABLE".into())
 }
+struct SelectedSession {
+    controller: Option<Arc<Controller>>,
+    profile: PathBuf,
+    _profile_files: Vec<tempfile::NamedTempFile>,
+    faq: Result<confirmed_faq::ConfirmedFaq, &'static str>,
+    memory: confirmed_faq::Memory,
+}
 struct Live {
-    controller: Mutex<Option<(Arc<Controller>, PathBuf)>>,
+    controller: Mutex<Option<SelectedSession>>,
     runtime: PathBuf,
     data: Result<V561DataRoot, String>,
     importing: Arc<Mutex<()>>,
+    trial: Mutex<v561_trial::Trial>,
+    recording: Mutex<Option<nai_audio_cpal::recorder::Recorder>>,
+    live_inbox: Mutex<LiveInbox>,
     error: Mutex<String>,
+    drill: Mutex<confirmed_faq::drill::Drill>,
+}
+fn live_action(
+    live: &Live,
+    action: impl FnOnce(&Controller) -> Result<(), String>,
+) -> Result<(), String> {
+    let trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+    if trial.opened
+        || trial
+            .audio
+            .as_ref()
+            .is_some_and(|audio| audio.status().busy)
+    {
+        return Err("TRIAL_ACTIVE".into());
+    }
+    let inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+    if inbox.voice_mode || inbox.voice_busy() || inbox.narration.is_some() {
+        return Err("LIVE_VOICE_ACTIVE".into());
+    }
+    action(&*controller(live)?)
+}
+
+#[tauri::command]
+fn v561_trial_enter(live: tauri::State<Live>) -> Result<u32, String> {
+    let mut trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+    if controller(&live).is_ok_and(|controller| controller.status().busy) {
+        return Err("BUSY".into());
+    }
+    let inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+    if inbox.voice_busy() || inbox.narration.is_some() {
+        return Err("LIVE_VOICE_ACTIVE".into());
+    }
+    drop(inbox);
+    let epoch = trial.enter()?;
+    close_live_inbox(&live);
+    Ok(epoch)
+}
+
+#[tauri::command]
+fn v561_trial_status(live: tauri::State<Live>, epoch: u32) -> Result<Vec<u8>, String> {
+    use nai_contracts::v561_audition::{Event, Kind};
+    let mut trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+    trial.check(epoch)?;
+    let mut event = trial
+        .audio
+        .as_ref()
+        .map(|audio| audio.status())
+        .unwrap_or(Event {
+            version: 1,
+            kind: Kind::Idle as i32,
+            ..Default::default()
+        });
+    event.config_label.clear();
+    trial.observe_audio(&event, std::time::Instant::now());
+    Ok(event.encode_to_vec())
+}
+
+fn setting_state(
+    data: &V561DataRoot,
+    key: V561WorkbenchSetting,
+    legacy: impl FnOnce() -> Result<Option<serde_json::Value>, String>,
+) -> Result<Option<serde_json::Value>, String> {
+    let stored = data.workbench_setting(key).map_err(|_| "MODEL_DB_IO")?;
+    if stored.is_some() {
+        return Ok(stored);
+    }
+    let Some(import) = legacy()? else {
+        return Ok(None);
+    };
+    data.compare_workbench_setting(key, None, &import)
+        .map_err(|_| "MODEL_DB_IO")?;
+    data.workbench_setting(key)
+        .map_err(|_| "MODEL_DB_IO".into())
+}
+
+fn persist_setting_state(
+    data: &V561DataRoot,
+    key: V561WorkbenchSetting,
+    expected: Option<&serde_json::Value>,
+    value: &impl serde::Serialize,
+) -> Result<serde_json::Value, String> {
+    let value = serde_json::to_value(value).map_err(|_| "MODEL_DB_IO")?;
+    if !data
+        .compare_workbench_setting(key, expected, &value)
+        .map_err(|_| "MODEL_DB_IO")?
+    {
+        return Err("MODEL_SETTINGS_CHANGED".into());
+    }
+    data.workbench_setting(key)
+        .map_err(|_| "MODEL_DB_IO")?
+        .ok_or("MODEL_DB_IO".into())
+}
+
+fn text_model_state(data: &V561DataRoot) -> Result<Option<serde_json::Value>, String> {
+    use confirmed_faq::semantic::{Catalog, Config};
+    setting_state(data, V561WorkbenchSetting::TextModels, || {
+        let Some(config) = Config::load(&data_path(data, "semantic-model.json")?)? else {
+            return Ok(None);
+        };
+        let mut catalog = Catalog::default();
+        catalog.save("已保存模型".into(), None, config)?;
+        serde_json::to_value(catalog)
+            .map(Some)
+            .map_err(|_| "LLM_CONFIG_INVALID".into())
+    })
+}
+
+fn speech_model_state(data: &V561DataRoot) -> Result<Option<serde_json::Value>, String> {
+    setting_state(data, V561WorkbenchSetting::SpeechModels, || {
+        let path = data_path(data, "tts-settings.json")?;
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let catalog = v561_tts_settings::Catalog::from_value(
+            read_setup_config(&path, 180_000).ok_or("TTS_CONFIG_INVALID")?,
+        )?;
+        serde_json::to_value(catalog)
+            .map(Some)
+            .map_err(|_| "TTS_CONFIG_INVALID".into())
+    })
+}
+
+fn active_text_model(
+    data: &V561DataRoot,
+) -> Result<Option<confirmed_faq::semantic::Config>, String> {
+    text_model_state(data)?
+        .map(confirmed_faq::semantic::Catalog::from_value)
+        .transpose()
+        .map(|catalog| catalog.and_then(|catalog| catalog.active().cloned()))
+        .map_err(str::to_owned)
+}
+
+#[tauri::command]
+async fn v561_tts_settings(
+    live: tauri::State<'_, Live>,
+    request: v561_tts_settings::Action,
+) -> Result<v561_tts_settings::Catalog, String> {
+    use v561_tts_settings::{Action, Catalog};
+    let data = live.data.as_ref().map_err(Clone::clone)?;
+    if let Action::Check { draft } = request {
+        tauri::async_runtime::spawn_blocking(move || draft.health())
+            .await
+            .map_err(|_| "TTS_CONFIG_IO")??;
+        return Ok(Catalog::default());
+    }
+
+    let _guard = live.importing.try_lock().map_err(|_| "BUSY")?;
+    let stored = speech_model_state(data)?;
+    let mut catalog = if let Some(value) = stored.clone() {
+        Catalog::from_value(value)?
+    } else {
+        let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+        selected
+            .as_ref()
+            .and_then(|session| read_setup_config(&session.profile, 32768))
+            .and_then(|profile| {
+                let speech = profile.get("tts_config")?.as_str()?;
+                let values = read_setup_config(Path::new(speech), 32768)?;
+                Some(serde_json::json!({
+                    "endpoint": values["endpoint"], "provider": values["provider"]
+                }))
+            })
+            .map(Catalog::from_value)
+            .transpose()?
+            .unwrap_or_default()
+    };
+    match request {
+        Action::Read => return Ok(catalog),
+        Action::Save { name, draft } => catalog.save_checked(name, draft)?,
+        Action::Activate { name } => catalog.activate(name)?,
+        Action::Check { .. } => unreachable!(),
+    }
+    let saved = persist_setting_state(
+        data,
+        V561WorkbenchSetting::SpeechModels,
+        stored.as_ref(),
+        &catalog,
+    )?;
+    Catalog::from_value(saved).map_err(str::to_owned)
+}
+
+#[tauri::command]
+async fn v561_tts_voices(request: v561_tts_settings::Draft) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || request.list_voices())
+        .await
+        .map_err(|_| "TTS_CONFIG_IO")?
+        .map_err(str::to_owned)
+}
+
+#[tauri::command]
+async fn v561_voice_library(
+    live: tauri::State<'_, Live>,
+    request: v561_voice_library::Request,
+) -> Result<v561_voice_library::LibraryView, String> {
+    use v561_voice_library::Request;
+    let source = if matches!(request, Request::Upload { .. }) {
+        rfd::AsyncFileDialog::new()
+            .set_title("选择已获授权的参考音频（WAV，2–60 秒）")
+            .add_filter("WAV 音频", &["wav"])
+            .pick_file()
+            .await
+            .map(|file| file.path().to_owned())
+    } else {
+        None
+    };
+    let importing = Arc::clone(&live.importing);
+    let data = live.data.as_ref().map_err(Clone::clone)?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = importing.try_lock().map_err(|_| "BUSY")?;
+        v561_voice_library::handle(&data, request, source).map_err(str::to_owned)
+    })
+    .await
+    .map_err(|_| "VOICE_LIBRARY_IO")?
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+enum VoiceRecordAction {
+    Start,
+    Stop,
+}
+
+/// Bounded microphone recording for voice cloning (≤ 60 s, 16 kHz mono WAV
+/// staged under the data root). Recording never auto-starts and never runs
+/// alongside a live or trial session.
+#[tauri::command]
+fn v561_voice_record(
+    live: tauri::State<'_, Live>,
+    action: VoiceRecordAction,
+) -> Result<serde_json::Value, String> {
+    use base64::Engine as _;
+    match action {
+        VoiceRecordAction::Start => {
+            if live.trial.try_lock().map_err(|_| "BUSY")?.opened {
+                return Err("TRIAL_ACTIVE".into());
+            }
+            if controller(&live).is_ok_and(|controller| controller.status().busy) {
+                return Err("BUSY".into());
+            }
+            if live
+                .live_inbox
+                .lock()
+                .map_err(|_| "STATE_FAILED")?
+                .voice_busy()
+            {
+                return Err("LIVE_VOICE_ACTIVE".into());
+            }
+            let mut slot = live.recording.lock().map_err(|_| "STATE_FAILED")?;
+            if slot.is_some() {
+                return Err("BUSY".into());
+            }
+            let device = nai_audio_cpal::microphone::devices(true)
+                .map_err(|_| "VOICE_RECORD_UNAVAILABLE")?
+                .into_iter()
+                .find(|(_, info)| info.is_default)
+                .map(|(device, _)| device)
+                .ok_or("VOICE_RECORD_UNAVAILABLE")?;
+            let recorder = nai_audio_cpal::recorder::start(&device)
+                .map_err(|_| "VOICE_RECORD_UNAVAILABLE")?;
+            *slot = Some(recorder);
+            Ok(serde_json::json!({"recording": true}))
+        }
+        VoiceRecordAction::Stop => {
+            let recorder = live
+                .recording
+                .lock()
+                .map_err(|_| "STATE_FAILED")?
+                .take()
+                .ok_or("VOICE_RECORD_NOT_STARTED")?;
+            let overflowed = recorder.overflowed();
+            let clip = recorder.stop().map_err(|_| "VOICE_RECORD_TOO_SHORT")?;
+            let data = live.data.as_ref().map_err(Clone::clone)?;
+            let path = data_path(data, "cache/voice-recording.wav")?;
+            std::fs::write(&path, clip.wav_bytes()).map_err(|_| "VOICE_LIBRARY_IO")?;
+            Ok(serde_json::json!({
+                "duration_ms": clip.duration_ms,
+                "overflowed": overflowed,
+                "audio": base64::engine::general_purpose::STANDARD.encode(clip.wav_bytes()),
+            }))
+        }
+    }
+}
+
+#[tauri::command]
+async fn v561_semantic_settings(
+    live: tauri::State<'_, Live>,
+    request: confirmed_faq::semantic::Settings,
+) -> Result<Option<serde_json::Value>, String> {
+    use confirmed_faq::semantic::{Catalog, Settings};
+    let data = live.data.as_ref().map_err(Clone::clone)?;
+    if let Settings::Check { ref name } | Settings::TestModel { ref name } = request {
+        let catalog = text_model_state(data)?
+            .map(Catalog::from_value)
+            .transpose()?
+            .unwrap_or_default();
+        let config = catalog.get(name).cloned().ok_or("LLM_MODEL_NAME_INVALID")?;
+        if matches!(request, Settings::Check { .. }) {
+            config.check_credential()?;
+        } else {
+            tauri::async_runtime::spawn_blocking(move || config.test_model())
+                .await
+                .map_err(|_| "LLM_REQUEST_FAILED")??;
+        }
+        return Ok(None);
+    }
+    let _guard = live.importing.try_lock().map_err(|_| "BUSY")?;
+    let stored = text_model_state(data)?;
+    let mut catalog = stored
+        .clone()
+        .map(Catalog::from_value)
+        .transpose()?
+        .unwrap_or_default();
+    match request {
+        Settings::Read => return Ok(Some(catalog.view())),
+        Settings::Save {
+            name,
+            original,
+            mut config,
+            secret,
+        } => {
+            catalog.check_name(&name, original.as_deref())?;
+            config.prepare_credential(
+                original.as_deref().and_then(|name| catalog.get(name)),
+                secret,
+            )?;
+            catalog.save(name, original.as_deref(), config)?;
+        }
+        Settings::Activate { name } => catalog.activate(name)?,
+        _ => unreachable!(),
+    }
+    let saved = persist_setting_state(
+        data,
+        V561WorkbenchSetting::TextModels,
+        stored.as_ref(),
+        &catalog,
+    )?;
+    Ok(Some(Catalog::from_value(saved)?.view()))
+}
+
+fn trial_semantic_config(
+    live: &Live,
+    selected: &SelectedSession,
+) -> Result<confirmed_faq::semantic::Config, String> {
+    use confirmed_faq::semantic;
+    let data = live.data.as_ref().map_err(Clone::clone)?;
+    Ok(match active_text_model(data)? {
+        Some(config) => config,
+        None => {
+            let cfg = read_setup_config(&selected.profile, 32768).ok_or("CONFIG_INVALID")?;
+            let llm = cfg
+                .get("llm")
+                .filter(|value| !value.is_null())
+                .ok_or("LLM_NOT_CONFIGURED")?;
+            serde_json::from_value::<semantic::Config>(llm.clone())
+                .map_err(|_| "LLM_CONFIG_INVALID")?
+        }
+    })
+}
+
+#[tauri::command]
+async fn v561_trial_semantic(
+    live: tauri::State<'_, Live>,
+    epoch: u32,
+    question: String,
+) -> Result<Option<confirmed_faq::semantic::Match>, String> {
+    use confirmed_faq::semantic;
+    faq_input(&question, None)?;
+    let (config, candidates, op) = {
+        let mut trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+        trial.check(epoch)?;
+        if trial.semantic.is_some() {
+            return Err("BUSY".into());
+        }
+        let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+        let selected = selected.as_ref().ok_or("CONFIG_REQUIRED")?;
+        let config = trial_semantic_config(&live, selected)?;
+        let candidates = selected.faq.as_ref().map_err(|error| *error)?.candidates();
+        let op = nai_runtime_core::foundation::Operation::model_task(15000)
+            .map_err(|_| "STATE_FAILED")?;
+        trial.semantic = Some(op.clone());
+        (config, candidates, op)
+    };
+    let worker = op.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        semantic::search(config, question, candidates, worker)
+    })
+    .await;
+    let mut trial = live.trial.lock().map_err(|_| "STATE_FAILED")?;
+    trial.check(epoch)?;
+    trial.semantic = None;
+    op.check().map_err(|_| "LLM_TIMEOUT")?;
+    result
+        .map_err(|_| "LLM_REQUEST_FAILED".to_owned())?
+        .map_err(str::to_owned)
+}
+
+fn stage_bridge_reply(
+    trial: &mut v561_trial::Trial,
+    revision: u32,
+    answer: confirmed_faq::Answer,
+    expires: std::time::Instant,
+    decision: &str,
+) -> Result<String, String> {
+    let now = std::time::Instant::now();
+    if expires <= now {
+        return Err("BRIDGE_COMMENT_STALE".into());
+    }
+    if trial.recently_played_bridge_reply(revision, &answer.text, now) {
+        return Err("BRIDGE_REPLY_RECENT".into());
+    }
+    trial.stage_candidate(revision, String::new(), answer, now)?;
+    let candidate = trial.candidate.as_mut().ok_or("TRIAL_STALE")?;
+    candidate.expires = candidate.expires.min(expires);
+    candidate.from_bridge = true;
+    Ok(serde_json::json!({
+        "source": "danmaku", "decision": decision, "id": candidate.id,
+        "revision": candidate.revision, "answer": candidate.answer.text
+    })
+    .to_string())
+}
+
+async fn preview_bridge_reply(live: &Live, epoch: u32, request: u32) -> Result<String, String> {
+    use confirmed_faq::semantic;
+    use std::time::Instant;
+
+    let (comment, revision, config, candidates, op) = {
+        let mut trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+        trial.check(epoch)?;
+        if trial.semantic.is_some() {
+            return Err("BUSY".into());
+        }
+        if let Some(event) = trial.audio.as_ref().map(|audio| audio.status()) {
+            if event.busy {
+                return Err("BUSY".into());
+            }
+            trial.observe_audio(&event, Instant::now());
+        }
+        let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+        let selected = selected.as_ref().ok_or("CONFIG_REQUIRED")?;
+        let faq = selected.faq.as_ref().map_err(|error| *error)?;
+        let revision = faq.revision.ok_or("FAQ_NO_MATCH")?;
+        let now = Instant::now();
+        let comment = trial
+            .bridge
+            .as_ref()
+            .filter(|b| b.running())
+            .ok_or("BRIDGE_DISABLED")?
+            .take(request, now)?;
+        trial.candidate = None;
+        match faq.answer(&comment.content, "", &trial.voice_memory) {
+            Ok(answer) => {
+                return stage_bridge_reply(
+                    &mut trial,
+                    revision,
+                    answer,
+                    comment.expires,
+                    "exact_faq",
+                );
+            }
+            Err("FAQ_NO_MATCH") => {}
+            Err(reason) => return Err(reason.into()),
+        }
+        let candidates = faq.candidates();
+        if candidates.is_empty() {
+            return Err("FAQ_NO_MATCH".into());
+        }
+        let config = trial_semantic_config(live, selected)?;
+        let budget = comment
+            .expires
+            .saturating_duration_since(Instant::now())
+            .as_millis()
+            .min(15000) as u32;
+        if budget == 0 {
+            return Err("BRIDGE_COMMENT_STALE".into());
+        }
+        let op = nai_runtime_core::foundation::Operation::model_task(budget)
+            .map_err(|_| "STATE_FAILED")?;
+        trial.semantic = Some(op.clone());
+        (comment, revision, config, candidates, op)
+    };
+    let question = comment.content;
+    let worker = op.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        semantic::search(config, question, candidates, worker)
+    })
+    .await;
+
+    let mut trial = live.trial.lock().map_err(|_| "STATE_FAILED")?;
+    trial.check(epoch)?;
+    trial.semantic = None;
+    op.check().map_err(|_| "TRIAL_STALE")?;
+    if !trial.bridge.as_ref().is_some_and(|bridge| bridge.running()) {
+        return Err("BRIDGE_DISABLED".into());
+    }
+    let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+    let faq = selected
+        .as_ref()
+        .ok_or("CONFIG_REQUIRED")?
+        .faq
+        .as_ref()
+        .map_err(|error| *error)?;
+    if faq.revision != Some(revision) {
+        return Err("TRIAL_STALE".into());
+    }
+    let matched = result
+        .map_err(|_| "LLM_REQUEST_FAILED")??
+        .ok_or("FAQ_NO_MATCH")?;
+    let answer = faq.answer(&matched.question, "", &trial.voice_memory)?;
+    stage_bridge_reply(
+        &mut trial,
+        revision,
+        answer,
+        comment.expires,
+        "semantic_faq",
+    )
+}
+
+#[tauri::command]
+async fn v561_trial_control(
+    live: tauri::State<'_, Live>,
+    epoch: u32,
+    action: String,
+    text: Option<String>,
+    request: Option<u32>,
+    participant: Option<String>,
+) -> Result<String, String> {
+    if action == "bridge_preview" {
+        return preview_bridge_reply(&live, epoch, request.ok_or("BRIDGE_COMMENT_STALE")?).await;
+    }
+    let mut trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+    trial.check(epoch)?;
+    match action.as_str() {
+        "leave" => trial.leave(),
+        "stop" | "mute" => {
+            trial.bridge = None;
+            trial.reset_bridge_memory();
+            trial.candidate = None;
+            if let Some(op) = &trial.semantic {
+                op.cancel();
+            }
+            trial.voice_memory.discard_pending();
+            if let Some(audio) = &trial.audio {
+                audio.stop();
+            }
+        }
+        "bridge_start" => {
+            if !trial
+                .bridge
+                .as_ref()
+                .is_some_and(v561_danmaku_bridge::Bridge::running)
+            {
+                let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+                let address = inbox.bridge_address(&live)?;
+                trial.bridge = Some(v561_danmaku_bridge::Bridge::start_with(
+                    address,
+                    false,
+                    bridge_log(&live),
+                )?);
+            }
+        }
+        "bridge_stop" => {
+            if let Some(op) = &trial.semantic {
+                op.cancel();
+            }
+            trial.bridge = None;
+            trial.reset_bridge_memory();
+            trial.candidate = None;
+        }
+        "bridge_status" => {
+            let bridge = trial.bridge.as_ref().filter(|bridge| bridge.running());
+            let comments = bridge
+                .map(|bridge| bridge.list(std::time::Instant::now()))
+                .transpose()?
+                .unwrap_or_default();
+            let address = live
+                .live_inbox
+                .lock()
+                .map_err(|_| "STATE_FAILED")?
+                .bridge_address(&live)?
+                .url();
+            return Ok(serde_json::json!({"running": bridge.is_some(), "comments": comments, "address":address}).to_string());
+        }
+        "speak" | "speak_faq" | "preview_faq" | "confirm_faq" => {
+            let now = std::time::Instant::now();
+            if let Some(event) = trial.audio.as_ref().map(|audio| audio.status()) {
+                if event.busy {
+                    return Err("BUSY".into());
+                }
+                trial.observe_audio(&event, now);
+            }
+            let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+            let selected = selected.as_ref().ok_or("CONFIG_REQUIRED")?;
+            if trial.semantic.is_some() {
+                return Err("BUSY".into());
+            }
+            if action == "preview_faq" {
+                trial.candidate = None;
+                let question = text.ok_or("TEXT_INVALID")?;
+                let person = faq_input(&question, participant.as_deref())?;
+                let faq = selected.faq.as_ref().map_err(|error| *error)?;
+                let answer = faq.answer(&question, person, &trial.voice_memory)?;
+                let candidate = trial.stage_candidate(
+                    faq.revision.ok_or("FAQ_NO_MATCH")?,
+                    person.to_owned(),
+                    answer,
+                    now,
+                )?;
+                return Ok(serde_json::json!({
+                    "source": "manual", "id": candidate.id,
+                    "revision": candidate.revision, "answer": candidate.answer.text
+                })
+                .to_string());
+            }
+            let mut bridge_reply = None;
+            let (text, person, answer) = if action == "confirm_faq" {
+                let revision = selected.faq.as_ref().map_err(|error| *error)?.revision;
+                let candidate =
+                    trial.take_candidate(request.ok_or("TRIAL_STALE")?, revision, now)?;
+                if candidate.from_bridge
+                    && !trial
+                        .bridge
+                        .as_ref()
+                        .is_some_and(v561_danmaku_bridge::Bridge::running)
+                {
+                    return Err("BRIDGE_DISABLED".into());
+                }
+                if candidate.from_bridge {
+                    bridge_reply = Some((candidate.revision, candidate.answer.text.clone()));
+                }
+                (
+                    candidate.answer.text.clone(),
+                    candidate.participant,
+                    Some(candidate.answer),
+                )
+            } else {
+                // Explicit speech also supersedes the candidate displayed for the prior turn.
+                trial.candidate = None;
+                let text = text.ok_or("TEXT_INVALID")?;
+                if action == "speak_faq" {
+                    let person = faq_input(&text, participant.as_deref())?.to_owned();
+                    let answer = selected.faq.as_ref().map_err(|error| *error)?.answer(
+                        &text,
+                        &person,
+                        &trial.voice_memory,
+                    )?;
+                    (answer.text.clone(), person, Some(answer))
+                } else {
+                    (text, String::new(), None)
+                }
+            };
+            let audio = voice_output(selected)?;
+            audio.start(text)?;
+            trial.track_bridge_reply(bridge_reply);
+            trial.voice_memory.discard_pending();
+            if let Some(answer) = answer {
+                trial.voice_memory.queued(0, &person, answer, now);
+            }
+            trial.audio = Some(audio);
+        }
+        "ask" => {
+            return trial
+                .ask(
+                    epoch,
+                    request.ok_or("TEXT_INVALID")?,
+                    &text.ok_or("TEXT_INVALID")?,
+                )
+                .map(str::to_owned)
+                .map_err(str::to_owned);
+        }
+        "displayed" => trial.displayed(epoch, request.ok_or("TEXT_INVALID")?)?,
+        _ => return Err("ARGUMENTS_INVALID".into()),
+    }
+    Ok(String::new())
 }
 fn controller(live: &Live) -> Result<Arc<Controller>, String> {
     live.controller
         .lock()
         .map_err(|_| "STATE_FAILED")?
         .as_ref()
-        .map(|(controller, _)| Arc::clone(controller))
+        .and_then(|selected| selected.controller.clone())
         .ok_or_else(|| {
             live.error
                 .lock()
@@ -50,19 +750,91 @@ fn v561_live_status(live: tauri::State<Live>) -> Vec<u8> {
 }
 #[tauri::command]
 fn v561_live_prepare(live: tauri::State<Live>) -> Result<(), String> {
-    controller(&live)?.prepare()
+    live_action(&live, Controller::prepare)
 }
 #[tauri::command]
 fn v561_live_begin_local(text: String, live: tauri::State<Live>) -> Result<(), String> {
-    controller(&live)?.begin_local(text)
+    live_action(&live, |controller| controller.begin_local(text))
+}
+
+#[tauri::command]
+fn v561_local_scene(
+    request: v561_scene::Action,
+    live: tauri::State<Live>,
+) -> Result<v561_scene::Response, String> {
+    use v561_scene::{Action, Draft, MAX_SCENES, Response, Summary, file_name};
+    let data = live.data.as_ref().map_err(Clone::clone)?;
+    let path = |slot| data_path(data, &file_name(slot)?);
+    let load = |slot| Draft::load(&path(slot)?).map_err(str::to_owned);
+    let scene_response = |slot, draft| Response {
+        selected: Some(slot),
+        draft,
+        ..Default::default()
+    };
+    match request {
+        Action::List => {
+            let mut scenes = Vec::new();
+            for slot in 1..=MAX_SCENES {
+                if let Some(draft) = load(slot)? {
+                    scenes.push(Summary {
+                        slot,
+                        title: draft.title,
+                    });
+                }
+            }
+            return Ok(Response {
+                scenes,
+                ..Default::default()
+            });
+        }
+        Action::Read { slot } => return Ok(scene_response(slot, load(slot)?)),
+        Action::Copy { slot } => {
+            let (slot, draft) = load(slot)?
+                .ok_or("SCENE_NOT_SAVED")?
+                .copy_to_free_slot(path)?;
+            return Ok(scene_response(slot, Some(draft)));
+        }
+        _ => {}
+    }
+    let mut result = Response::default();
+    live_action(&live, |controller| {
+        let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+        let faq = selected
+            .as_ref()
+            .ok_or("CONFIG_REQUIRED")?
+            .faq
+            .as_ref()
+            .map_err(|error| *error)?;
+        let (slot, draft) = match request {
+            Action::Save {
+                slot,
+                title,
+                script,
+            } => {
+                let draft = Draft::new(title, script, faq.revision);
+                draft.save(&path(slot)?)?;
+                (slot, draft)
+            }
+            Action::Start { slot } => {
+                let draft = load(slot)?.ok_or("SCENE_NOT_SAVED")?;
+                draft.check_faq(faq.revision)?;
+                controller.begin_local(draft.script.clone())?;
+                (slot, draft)
+            }
+            _ => unreachable!("read and copy handled before accessing the session"),
+        };
+        result = scene_response(slot, Some(draft));
+        Ok(())
+    })?;
+    Ok(result)
 }
 #[tauri::command]
 fn v561_live_start(text: String, live: tauri::State<Live>) -> Result<(), String> {
-    controller(&live)?.start(text)
+    live_action(&live, |controller| controller.start(text))
 }
 #[tauri::command]
 fn v561_live_prepare_content(text: String, live: tauri::State<Live>) -> Result<(), String> {
-    controller(&live)?.prepare_content(text)
+    live_action(&live, |controller| controller.prepare_content(text))
 }
 #[tauri::command]
 fn v561_live_play_prepared(
@@ -70,45 +842,2578 @@ fn v561_live_play_prepared(
     obs: Option<bool>,
     live: tauri::State<Live>,
 ) -> Result<(), String> {
-    let controller = controller(&live)?;
-    if obs.unwrap_or(false) {
-        controller.play_prepared_obs(text)
-    } else {
-        controller.play_prepared(text)
-    }
+    live_action(&live, |controller| {
+        if obs.unwrap_or(false) {
+            controller.play_prepared_obs(text)
+        } else {
+            controller.play_prepared(text)
+        }
+    })
 }
 #[tauri::command]
-fn v561_live_ask(question: String, live: tauri::State<Live>) -> Result<(), String> {
-    controller(&live)?.ask(question)
+fn v561_faq_preview(
+    question: String,
+    participant: Option<String>,
+    live: tauri::State<Live>,
+) -> Result<confirmed_faq::Preview, String> {
+    preview_faq(&live, &question, participant.as_deref())
 }
+
+fn preview_faq(
+    live: &Live,
+    question: &str,
+    participant: Option<&str>,
+) -> Result<confirmed_faq::Preview, String> {
+    let person = faq_input(question, participant)?;
+    let guard = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+    let selected = guard.as_ref().ok_or("CONFIG_REQUIRED")?;
+    let faq = selected.faq.as_ref().map_err(|error| *error)?;
+    let mut memory = confirmed_faq::Memory::default();
+    if let Some(view) = selected
+        .controller
+        .as_ref()
+        .map(|controller| controller.status())
+        && faq_playing(&view)
+    {
+        memory = selected.memory.clone();
+        memory.observe(&view, std::time::Instant::now());
+    }
+    Ok(faq.preview(question, person, &memory))
+}
+
+#[tauri::command]
+fn v561_chat_config(
+    request: v561_chat::Action,
+    live: tauri::State<Live>,
+) -> Result<Option<v561_chat::Draft>, String> {
+    use v561_chat::Action;
+    match request {
+        Action::Check { draft } => {
+            draft.check()?;
+            Ok(Some(draft))
+        }
+        Action::Read { platform } => {
+            v561_chat::read(live.data.as_ref().map_err(Clone::clone)?, platform)
+        }
+        Action::Save { draft } => {
+            let data = live.data.as_ref().map_err(Clone::clone)?;
+            let saved = v561_chat::save(data, draft)?;
+            if saved.platform() == v561_chat::Platform::Douyin {
+                close_live_inbox(&live);
+            }
+            Ok(Some(saved))
+        }
+    }
+}
+
+#[tauri::command]
+fn v561_confirmed_faq_catalog(
+    request: v561_faq_catalog::Action,
+    live: tauri::State<Live>,
+) -> Result<v561_faq_catalog::View, String> {
+    let data = live.data.as_ref().map_err(Clone::clone)?;
+    if !matches!(request, v561_faq_catalog::Action::Publish { .. }) {
+        return v561_faq_catalog::apply(data, request).map(|(view, _)| view);
+    }
+    let trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+    let inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+    let mut selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+    if trial.opened || trial.audio.as_ref().is_some_and(|audio| audio.status().busy)
+        || inbox.voice_busy() || inbox.bridge.as_ref().is_some_and(|bridge| bridge.running())
+        || selected.as_ref().and_then(|profile| profile.controller.as_ref())
+            .is_some_and(|controller| controller.status().busy)
+    {
+        return Err("FAQ_PUBLISH_ACTIVE".into());
+    }
+    let (view, activated) = v561_faq_catalog::apply(data, request)?;
+    if let (Some(selected), Some(faq)) = (selected.as_mut(), activated) {
+        selected.faq = Ok(faq);
+        selected.memory = confirmed_faq::Memory::default();
+    }
+    Ok(view)
+}
+
+#[tauri::command]
+fn v561_faq_replay(
+    raw: String,
+    live: tauri::State<Live>,
+) -> Result<Vec<confirmed_faq::fixture::Outcome>, String> {
+    let guard = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+    let selected = guard.as_ref().ok_or("CONFIG_REQUIRED")?;
+    let faq = selected.faq.as_ref().map_err(|error| *error)?;
+    confirmed_faq::fixture::replay(&raw, faq).map_err(str::to_owned)
+}
+
+#[tauri::command]
+fn v561_faq_drill(
+    request: confirmed_faq::drill::Action,
+    live: tauri::State<Live>,
+) -> Result<confirmed_faq::drill::Status, String> {
+    use confirmed_faq::drill::Action;
+    let mut drill = live.drill.lock().map_err(|_| "STATE_FAILED")?;
+    let now = std::time::Instant::now();
+    drill.check_round(controller(&live).map_or(0, |controller| controller.local_playback_round()));
+    match request {
+        Action::Status => Ok(drill.status(now)),
+        Action::Enable | Action::EnablePlayback => {
+            let controller = controller(&live)?;
+            let playback = matches!(request, Action::EnablePlayback);
+            let round = controller.local_playback_round();
+            if playback && (round == 0 || !faq_playing(&controller.status())) {
+                return Err("REPLY_NOT_AVAILABLE".into());
+            }
+            drill
+                .enable(now, playback.then_some(round))
+                .map_err(str::to_owned)
+        }
+        Action::Disable => {
+            drill.disable();
+            Ok(drill.status(now))
+        }
+        Action::Event {
+            generation,
+            id,
+            question,
+            participant,
+        } => drill.submit(
+            generation,
+            id,
+            now,
+            || preview_faq(&live, &question, participant.as_deref()),
+            |answer, ticket| {
+                live_action(&live, |controller| {
+                    controller.automatic_reply(question.clone(), answer.to_owned(), ticket)
+                })
+            },
+        ),
+    }
+}
+
+fn faq_input<'a>(question: &str, participant: Option<&'a str>) -> Result<&'a str, String> {
+    if question.trim().is_empty() || question.len() > 4096 || question.chars().count() > 1024 {
+        return Err("TEXT_INVALID".into());
+    }
+    let person = participant.unwrap_or("").trim();
+    if person.chars().count() > 64 || person.chars().any(char::is_control) {
+        return Err("FAQ_PARTICIPANT_INVALID".into());
+    }
+    Ok(person)
+}
+
+fn faq_playing(view: &Event) -> bool {
+    view.busy
+        && matches!(
+            view.code.as_str(),
+            "PLAYING_PREPARED" | "REPLY_ANSWER_PLAYED"
+        )
+}
+
+#[tauri::command]
+fn v561_live_ask(
+    question: String,
+    confirmed_faq: Option<bool>,
+    participant: Option<String>,
+    live: tauri::State<Live>,
+) -> Result<(), String> {
+    live_action(&live, |controller| {
+        if confirmed_faq != Some(true) {
+            return controller.ask(question);
+        }
+        let participant = faq_input(&question, participant.as_deref())?;
+        let mut selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+        let selected = selected.as_mut().ok_or("CONFIG_REQUIRED")?;
+        let faq = selected.faq.as_ref().map_err(|error| *error)?;
+        let view = controller.status();
+        if !faq_playing(&view) {
+            return Err("REPLY_NOT_AVAILABLE".into());
+        }
+        let now = std::time::Instant::now();
+        selected.memory.observe(&view, now);
+        let answer = faq.answer(&question, participant, &selected.memory)?;
+        controller.reply_text(question, answer.text.clone())?;
+        selected
+            .memory
+            .queued(view.request_sequence, participant, answer, now);
+        Ok(())
+    })
+}
+fn voice_output(
+    selected: &SelectedSession,
+) -> Result<nai_workbench_host::v561_audition::Controller, String> {
+    let config = read_setup_config(&selected.profile, 32768)
+        .and_then(|profile| profile.get("tts_config")?.as_str().map(PathBuf::from))
+        .ok_or("CONFIG_INVALID")?;
+    // Acceptance harnesses run under libtest, so current_exe() cannot serve
+    // --private-audition-control; the real engine/audio programs come from an
+    // operator-provided directory instead (same sealed-sentence wire shape).
+    #[cfg(test)]
+    if let Some(programs) = std::env::var_os("NAI_SAME_ROOM_PROGRAMS").map(PathBuf::from) {
+        let suffix = std::env::consts::EXE_SUFFIX;
+        return nai_workbench_host::v561_audition::Controller::new_private_trial(
+            programs.join(format!("nai-v561-audition-control{suffix}")),
+            programs.join(format!("nai-v561-stream-audio-output{suffix}")),
+            config,
+        )
+        .map_err(|code| {
+            if code == "PROGRAMS_MISSING" {
+                "TRIAL_AUDIO_UNAVAILABLE".into()
+            } else {
+                code
+            }
+        });
+    }
+    let executable = std::env::current_exe().map_err(|_| "TRIAL_AUDIO_UNAVAILABLE")?;
+    nai_workbench_host::v561_audition::Controller::new_embedded_trial(executable, config)
+    .map_err(|code| {
+        if code == "PROGRAMS_MISSING" {
+            "TRIAL_AUDIO_UNAVAILABLE".into()
+        } else {
+            code
+        }
+    })
+}
+
+fn close_live_inbox(live: &Live) {
+    if let Ok(mut inbox) = live.live_inbox.lock() {
+        inbox.close();
+    }
+}
+
+fn bridge_log(live: &Live) -> Option<PathBuf> {
+    live.data
+        .as_ref()
+        .ok()
+        .and_then(|data| data.logs_dir().ok())
+        .map(|dir| dir.join("danmaku-bridge.log"))
+}
+
+#[derive(Default)]
+struct LiveInbox {
+    narration: Option<Narration>,
+    address: Option<v561_danmaku_bridge::Address>,
+    bridge: Option<v561_danmaku_bridge::Bridge>,
+    review: Option<LiveReview>,
+    queued_reviews: std::collections::VecDeque<LiveReview>,
+    conversation_preferences: Option<ConversationPreferences>,
+    gift_memory: Option<v561_viewer_memory::GiftMemory>,
+    gift_memory_watermark: u32,
+    stream_generation: u32,
+    active: Option<nai_workbench_host::v561_live::AutomaticReplyTicket>,
+    review_sequence: u32,
+    semantic: Option<(u32, nai_runtime_core::foundation::Operation)>,
+    voice_mode: bool,
+    voice: Option<nai_workbench_host::v561_audition::Controller>,
+    smart_review: bool,
+    auto_speak: bool,
+    smart_epoch: u64,
+    smart_inflight: Option<u32>,
+    next_smart_review: Option<std::time::Instant>,
+    spoken_event: Option<u32>,
+    automatic_voice: bool,
+    conversation: bool,
+    mixed: bool,
+    recent_chat: std::collections::VecDeque<String>,
+    spoken_chat: Option<String>,
+    gift_policy: Option<v561_gift_thanks::Policy>,
+    spoken_gift: bool,
+    spoken_welcome: bool,
+    spoken_follow: bool,
+    spoken_like: bool,
+    spoken_social_members: Vec<u32>,
+    auto_gifts: bool,
+    auto_welcome: bool,
+    auto_follow: bool,
+    auto_like: bool,
+    automatic_gift_in_flight: bool,
+    automatic_welcome_in_flight: bool,
+    automatic_follow_in_flight: bool,
+    automatic_like_in_flight: bool,
+    next_auto_gift: Option<std::time::Instant>,
+}
+
+const LIVE_REVIEW_QUEUE_LIMIT: usize = 4;
+
+/// 纯语音直播的讲稿播报：按句循环，回复优先，失败即终止并如实记录。
+struct Narration {
+    sentences: Vec<String>,
+    next: usize,
+    current: Option<usize>,
+    failure: Option<String>,
+}
+
+const NARRATION_SENTENCE_LIMIT: usize = 64;
+
+fn split_narration(text: &str) -> Vec<String> {
+    let mut sentences: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for ch in text.chars() {
+        current.push(ch);
+        if matches!(ch, '。' | '！' | '？' | '；' | '!' | '?' | ';' | '\n') {
+            let trimmed = current.trim();
+            if !trimmed.is_empty() {
+                sentences.push(trimmed.to_owned());
+            }
+            current.clear();
+        }
+    }
+    let trimmed = current.trim();
+    if !trimmed.is_empty() {
+        sentences.push(trimmed.to_owned());
+    }
+    if sentences.len() > NARRATION_SENTENCE_LIMIT {
+        let tail = sentences.split_off(NARRATION_SENTENCE_LIMIT - 1).concat();
+        sentences.push(tail);
+    }
+    sentences
+}
+
+fn narration_ready(inbox: &LiveInbox, trial_opened: bool) -> bool {
+    let Some(narration) = &inbox.narration else {
+        return false;
+    };
+    narration.failure.is_none()
+        && !trial_opened
+        && !inbox.voice_busy()
+        && inbox.review.is_none()
+        && inbox.semantic.is_none()
+        && inbox.smart_inflight.is_none()
+        && inbox.queued_reviews.is_empty()
+}
+
+/// Speaks the next narration sentence through the voice slot. Replies take
+/// priority: this only runs when no review, audit or playback is in flight.
+fn advance_narration(live: &Live) -> Result<(), String> {
+    let trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+    let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+    inbox.settle_voice();
+    if !narration_ready(&inbox, trial.opened) {
+        return Ok(());
+    }
+    let guard = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+    let selected = guard.as_ref().ok_or("CONFIG_REQUIRED")?;
+    if selected
+        .controller
+        .as_ref()
+        .is_some_and(|controller| controller.status().busy)
+    {
+        return Ok(());
+    }
+    let index = inbox.narration.as_ref().ok_or("STATE_FAILED")?.next;
+    let text = inbox
+        .narration
+        .as_ref()
+        .and_then(|narration| narration.sentences.get(index).cloned())
+        .ok_or("STATE_FAILED")?;
+    match voice_output(selected).and_then(|voice| voice.start(text).map(|_| voice)) {
+        Ok(voice) => {
+            if let Some(narration) = inbox.narration.as_mut() {
+                narration.current = Some(index);
+                narration.next = (index + 1) % narration.sentences.len();
+            }
+            inbox.spoken_event = None;
+            inbox.voice = Some(voice);
+        }
+        Err(code) => {
+            if let Some(narration) = inbox.narration.as_mut() {
+                narration.failure = Some(code);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Default, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ConversationMode {
+    Business,
+    Chat,
+    /// FAQ first, then guarded free chat: open questions are still answered
+    /// without a human in the loop, so this is the default.
+    #[default]
+    Mixed,
+}
+
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct ConversationPreferences {
+    #[serde(default)]
+    mode: ConversationMode,
+    #[serde(default)]
+    persona: String,
+    #[serde(default)]
+    remember_gifters: bool,
+    #[serde(default)]
+    rules: String,
+    #[serde(default)]
+    blocked_words: Vec<String>,
+    #[serde(default)]
+    max_reply_chars: Option<u32>,
+    #[serde(default)]
+    refusal: String,
+    #[serde(default = "default_true")]
+    speak_refusal: bool,
+}
+
+impl Default for ConversationPreferences {
+    fn default() -> Self {
+        Self {
+            mode: ConversationMode::Mixed,
+            persona: String::new(),
+            remember_gifters: false,
+            rules: String::new(),
+            blocked_words: Vec::new(),
+            max_reply_chars: None,
+            refusal: String::new(),
+            // Auto-handle instead of parking comments as "needs human": the
+            // model's human decision and LLM failures both speak this line.
+            speak_refusal: true,
+        }
+    }
+}
+
+fn default_true() -> bool { true }
+
+const DEFAULT_REFUSAL: &str = "这个话题不方便回应，我们聊点别的。";
+const REPLY_CHARS_HARD_LIMIT: u32 = 96;
+
+impl ConversationPreferences {
+    fn normalize(mut self) -> Result<Self, &'static str> {
+        self.persona = self.persona.trim().to_owned();
+        if self.persona.chars().count() > 240
+            || self.persona.chars().any(|c| c.is_control() && c != '\n')
+        {
+            return Err("CONVERSATION_PREFS_INVALID");
+        }
+        self.rules = self.rules.trim().to_owned();
+        if self.rules.chars().count() > 480
+            || self.rules.chars().any(|c| c.is_control() && c != '\n')
+        {
+            return Err("CONVERSATION_PREFS_INVALID");
+        }
+        let mut words: Vec<String> = Vec::new();
+        for word in self.blocked_words {
+            let word = word.trim().to_owned();
+            if word.is_empty() || words.contains(&word) {
+                continue;
+            }
+            if word.chars().count() > 32 || word.chars().any(char::is_control) {
+                return Err("CONVERSATION_PREFS_INVALID");
+            }
+            if words.len() >= 64 {
+                return Err("CONVERSATION_PREFS_INVALID");
+            }
+            words.push(word);
+        }
+        self.blocked_words = words;
+        if let Some(limit) = self.max_reply_chars
+            && !(16..=REPLY_CHARS_HARD_LIMIT).contains(&limit)
+        {
+            return Err("CONVERSATION_PREFS_INVALID");
+        }
+        self.refusal = self.refusal.trim().to_owned();
+        if self.refusal.chars().count() > 96 || self.refusal.chars().any(char::is_control) {
+            return Err("CONVERSATION_PREFS_INVALID");
+        }
+        Ok(self)
+    }
+
+    fn reply_char_limit(&self) -> usize {
+        self.max_reply_chars.unwrap_or(REPLY_CHARS_HARD_LIMIT) as usize
+    }
+
+    fn refusal_text(&self) -> String {
+        if self.refusal.is_empty() {
+            DEFAULT_REFUSAL.to_owned()
+        } else {
+            self.refusal.clone()
+        }
+    }
+
+    fn blocks(&self, text: &str) -> bool {
+        self.blocked_words.iter().any(|word| text.contains(word))
+    }
+
+    /// 出口守门：操作员字数上限 + 屏蔽词；协议层 96 字硬上限在 parse_chat 已执行。
+    fn reply_permitted(&self, text: &str) -> bool {
+        text.chars().count() <= self.reply_char_limit() && !self.blocks(text)
+    }
+}
+
+impl LiveInbox {
+    fn refresh_stream_generation(&mut self) {
+        let Some((_, generation, _, _)) = self.bridge.as_ref().and_then(v561_danmaku_bridge::Bridge::stream_status)
+        else { return };
+        if generation != self.stream_generation {
+            self.stream_generation = generation;
+            self.disable_smart_review();
+            self.review = None;
+            self.cancel_semantic();
+            self.recent_chat.clear();
+            self.spoken_chat = None;
+            if let Some(ticket) = self.active.take() {
+                ticket.revoke();
+            }
+            if let Some(voice) = self.voice.as_ref().filter(|voice| voice.status().busy) {
+                voice.stop();
+            }
+        }
+    }
+    fn load_conversation_preferences(&mut self, live: &Live) -> Result<(), String> {
+        if self.conversation_preferences.is_none() {
+            let data = live.data.as_ref().map_err(Clone::clone)?;
+            let old = data.workbench_setting(V561WorkbenchSetting::ConversationPreferences)
+                .map_err(|_| "CONVERSATION_PREFS_IO")?;
+            let prefs: ConversationPreferences = old.map(serde_json::from_value)
+                .transpose().map_err(|_| "CONVERSATION_PREFS_INVALID")?.unwrap_or_default();
+            self.conversation_preferences = Some(prefs.normalize()?);
+        }
+        Ok(())
+    }
+
+    fn save_conversation_preferences(&mut self, live: &Live, prefs: ConversationPreferences) -> Result<(), String> {
+        let prefs = prefs.normalize()?;
+        let data = live.data.as_ref().map_err(Clone::clone)?;
+        let key = V561WorkbenchSetting::ConversationPreferences;
+        let old = data.workbench_setting(key).map_err(|_| "CONVERSATION_PREFS_IO")?;
+        persist_setting_state(data, key, old.as_ref(), &prefs)?;
+        if self.conversation_preferences.as_ref().is_none_or(|old| old.remember_gifters != prefs.remember_gifters) {
+            self.gift_memory = None;
+            if let Some(bridge) = &self.bridge {
+                self.gift_memory_watermark = bridge.gift_memory_facts(self.gift_memory_watermark)?
+                    .iter().map(|(id, _, _)| *id).max().unwrap_or(self.gift_memory_watermark);
+            }
+        }
+        let changed_persona = self.conversation_preferences.as_ref()
+            .is_none_or(|old| old.persona != prefs.persona);
+        if self.conversation && changed_persona {
+            self.disable_smart_review();
+            self.recent_chat.clear();
+            self.spoken_chat = None;
+        }
+        self.conversation_preferences = Some(prefs);
+        Ok(())
+    }
+
+    fn refresh_gift_memory(&mut self, live: &Live) -> Result<(), String> {
+        if !self.conversation_preferences.as_ref().is_some_and(|prefs| prefs.remember_gifters) {
+            return Ok(());
+        }
+        let Some(bridge) = self.bridge.as_ref().filter(|bridge| bridge.running() && !bridge.direct()) else {
+            return Ok(());
+        };
+        let facts = bridge.gift_memory_facts(self.gift_memory_watermark)?;
+        if facts.is_empty() && self.gift_memory.is_some() {
+            return Ok(());
+        }
+        let now = v561_viewer_memory::wall_time_ms().ok_or("VIEWER_MEMORY_IO")?;
+        let data = live.data.as_ref().map_err(Clone::clone)?;
+        let key = V561WorkbenchSetting::ViewerGiftMemory;
+        let old = data.workbench_setting(key).map_err(|_| "VIEWER_MEMORY_IO")?;
+        let mut memory: v561_viewer_memory::GiftMemory = old.clone().map(serde_json::from_value)
+            .transpose().map_err(|_| "VIEWER_MEMORY_IO")?.unwrap_or_default();
+        let latest = facts.iter().map(|(id, _, _)| *id).max().unwrap_or(self.gift_memory_watermark);
+        memory.refresh(facts.into_iter().map(|(_, key, at)| (key, at)), now);
+        let updated = serde_json::to_value(&memory).map_err(|_| "VIEWER_MEMORY_IO")?;
+        if let Some(previous) = old.as_ref() {
+            if previous != &updated {
+                persist_setting_state(data, key, Some(previous), &updated)?;
+            }
+        } else if updated.as_object().is_some_and(|facts| !facts.is_empty()) {
+            persist_setting_state(data, key, None, &updated)?;
+        }
+        self.gift_memory_watermark = latest;
+        self.gift_memory = Some(memory);
+        Ok(())
+    }
+
+    fn enqueue_smart_review(&mut self, review: LiveReview, now: std::time::Instant) {
+        if let Some(bridge) = &self.bridge {
+            bridge.disposition(review.comment_id, "queued_review");
+        }
+        self.queued_reviews.push_back(review);
+        self.promote_review(now);
+    }
+
+    fn promote_review(&mut self, now: std::time::Instant) {
+        self.queued_reviews.retain(|review| review.event.expires > now);
+        if self.review.as_ref().is_some_and(|review| review.event.expires <= now) {
+            self.review = None;
+        }
+        if self.review.is_none() && let Some(review) = self.queued_reviews.pop_front() {
+            if let Some(bridge) = &self.bridge {
+                bridge.disposition(review.comment_id, "candidate");
+            }
+            self.review = Some(review);
+        }
+    }
+
+    fn read_gift_policy(&mut self, live: &Live) -> Result<(), String> {
+        if self.gift_policy.is_none() {
+            let data = live.data.as_ref().map_err(Clone::clone)?;
+            let saved = data.workbench_setting(V561WorkbenchSetting::GiftThanksPolicy)
+                .map_err(|_| "GIFT_POLICY_IO")?;
+            let policy: v561_gift_thanks::Policy = saved.map(serde_json::from_value)
+                .transpose().map_err(|_| "GIFT_POLICY_INVALID")?.unwrap_or_default();
+            policy.check()?;
+            self.gift_policy = Some(policy);
+        }
+        Ok(())
+    }
+
+    fn bridge_address(&mut self, live: &Live) -> Result<v561_danmaku_bridge::Address, String> {
+        if let Some(address) = self.address {
+            return Ok(address);
+        }
+        let data = live.data.as_ref().map_err(Clone::clone)?;
+        let value = data
+            .workbench_setting(V561WorkbenchSetting::DanmakuBridgeAddress)
+            .map_err(|_| "BRIDGE_ADDRESS_IO")?;
+        let address = value
+            .map(serde_json::from_value::<v561_danmaku_bridge::Address>)
+            .transpose()
+            .map_err(|_| "BRIDGE_ADDRESS_INVALID")?
+            .unwrap_or_default()
+            .validate()?;
+        self.address = Some(address);
+        Ok(address)
+    }
+
+    fn save_bridge_address(&mut self, live: &Live, raw: &str) -> Result<(), String> {
+        let address = v561_danmaku_bridge::Address::parse(raw)?;
+        let data = live.data.as_ref().map_err(Clone::clone)?;
+        let key = V561WorkbenchSetting::DanmakuBridgeAddress;
+        let original = data
+            .workbench_setting(key)
+            .map_err(|_| "BRIDGE_ADDRESS_IO")?;
+        let saved = persist_setting_state(data, key, original.as_ref(), &address)?;
+        self.address = Some(serde_json::from_value(saved).map_err(|_| "BRIDGE_ADDRESS_INVALID")?);
+        Ok(())
+    }
+
+    fn cancel_semantic(&mut self) {
+        if let Some((_, op)) = self.semantic.take() {
+            op.cancel();
+        }
+    }
+
+    fn finish_semantic(&mut self, sequence: u32) -> Result<(), &'static str> {
+        if self.semantic.as_ref().map(|(current, _)| *current) != Some(sequence) {
+            return Err("LIVE_REVIEW_STALE");
+        }
+        self.semantic = None;
+        Ok(())
+    }
+
+    fn voice_busy(&self) -> bool {
+        self.voice.as_ref().is_some_and(|voice| voice.status().busy)
+    }
+
+    fn close(&mut self) {
+        self.disable_auto_gifts();
+        self.disable_auto_welcome();
+        self.disable_auto_follow();
+        self.disable_auto_likes();
+        self.disable_smart_review();
+        self.narration = None;
+        self.bridge = None;
+        self.stream_generation = 0;
+        self.review = None;
+        self.cancel_semantic();
+        self.voice_mode = false;
+        if let Some(voice) = self.voice.as_ref().filter(|voice| voice.status().busy) {
+            voice.stop();
+        }
+        if let Some(ticket) = self.active.take() {
+            ticket.revoke();
+        }
+        self.spoken_event = None;
+        self.conversation = false;
+        self.mixed = false;
+        self.recent_chat.clear();
+        self.spoken_chat = None;
+        self.spoken_gift = false;
+        self.spoken_welcome = false;
+        self.spoken_follow = false;
+        self.spoken_like = false;
+        self.spoken_social_members.clear();
+    }
+
+    fn disable_auto_gifts(&mut self) {
+        self.auto_gifts = false;
+        self.next_auto_gift = None;
+        if self.automatic_gift_in_flight {
+            if let Some(voice) = self.voice.as_ref().filter(|voice| voice.status().busy) {
+                voice.stop();
+            }
+            self.automatic_gift_in_flight = false;
+        }
+    }
+
+    fn disable_auto_follow(&mut self) {
+        self.auto_follow = false;
+        if self.automatic_follow_in_flight {
+            if let Some(voice) = self.voice.as_ref().filter(|voice| voice.status().busy) {
+                voice.stop();
+            }
+            self.automatic_follow_in_flight = false;
+        }
+    }
+
+    fn disable_auto_likes(&mut self) {
+        self.auto_like = false;
+        if self.automatic_like_in_flight {
+            if let Some(voice) = self.voice.as_ref().filter(|voice| voice.status().busy) {
+                voice.stop();
+            }
+            self.automatic_like_in_flight = false;
+        }
+    }
+
+    fn disable_smart_review(&mut self) {
+        if self.smart_inflight.take().is_some() {
+            self.cancel_semantic();
+        }
+        self.smart_review = false;
+        self.auto_speak = false;
+        self.smart_epoch = self.smart_epoch.wrapping_add(1);
+        self.next_smart_review = None;
+        let front = if self.review.as_ref().is_some_and(|review| review.smart_managed) {
+            self.review.take()
+        } else {
+            None
+        };
+        for review in self.queued_reviews.drain(..).chain(front) {
+            if let Some(bridge) = &self.bridge {
+                bridge.clear_disposition(review.comment_id);
+            }
+        }
+        if self.automatic_voice {
+            if let Some(voice) = self.voice.as_ref().filter(|voice| voice.status().busy) {
+                voice.stop();
+            }
+            self.automatic_voice = false;
+        }
+    }
+
+    fn disable_auto_welcome(&mut self) {
+        self.auto_welcome = false;
+        if self.automatic_welcome_in_flight {
+            if let Some(voice) = self.voice.as_ref().filter(|voice| voice.status().busy) {
+                voice.stop();
+            }
+            self.automatic_welcome_in_flight = false;
+        }
+    }
+
+    fn settle_voice(&mut self) {
+        let (Some(id), Some(voice)) = (self.spoken_event, self.voice.as_ref()) else {
+            return;
+        };
+        let receipt = LiveVoiceView::from(voice.status());
+        if !receipt.busy {
+            if let Some(bridge) = &self.bridge {
+                let status = if !receipt.completed {
+                    "needs_human"
+                } else if self.spoken_gift || self.spoken_follow || self.spoken_like {
+                    "thanked"
+                } else if self.spoken_welcome {
+                    "welcomed"
+                } else {
+                    "answered"
+                };
+                for id in std::iter::once(id).chain(self.spoken_social_members.iter().copied()) {
+                    bridge.disposition(id, status);
+                }
+            }
+            self.spoken_event = None;
+            self.automatic_voice = false;
+            self.spoken_gift = false;
+            self.spoken_welcome = false;
+            self.spoken_follow = false;
+            self.spoken_like = false;
+            self.automatic_welcome_in_flight = false;
+            self.automatic_follow_in_flight = false;
+            self.automatic_like_in_flight = false;
+            self.spoken_social_members.clear();
+            self.automatic_gift_in_flight = false;
+            if let Some(answer) = self.spoken_chat.take().filter(|_| receipt.completed) {
+                if self.recent_chat.len() == 4 {
+                    self.recent_chat.pop_front();
+                }
+                self.recent_chat.push_back(answer);
+            }
+        }
+    }
+}
+
+#[derive(Clone, serde::Serialize)]
+struct LiveReview {
+    id: u32,
+    comment_id: u32,
+    revision: u32,
+    answer: String,
+    #[serde(skip)]
+    event: v561_danmaku_bridge::Comment,
+    #[serde(skip)]
+    round: u64,
+    #[serde(skip)]
+    epoch: u64,
+    #[serde(skip)]
+    request_sequence: u64,
+    #[serde(skip)]
+    voice_only: bool,
+    semantic_question: Option<String>,
+    conversation: bool,
+    gift: bool,
+    welcome: bool,
+    follow: bool,
+    like: bool,
+    #[serde(skip)]
+    smart_managed: bool,
+    #[serde(skip)]
+    social_members: Vec<u32>,
+}
+
+impl LiveReview {
+    fn matches(
+        &self,
+        id: u32,
+        epoch: u64,
+        sequence: u64,
+        round: u64,
+        now: std::time::Instant,
+    ) -> bool {
+        self.id == id
+            && self.event.expires > now
+            && self.epoch == epoch
+            && self.request_sequence == sequence
+            && self.round == round
+    }
+}
+
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum LiveInboxAction {
+    Start,
+    StartVoice,
+    StartChat,
+    StartMixed,
+    ConfigureAddress,
+    ConfigureGifts,
+    ConfigureConversation,
+    Stop,
+    Status,
+    Tick,
+    Preview,
+    PreviewGift,
+    PreviewWelcome,
+    PreviewFollow,
+    PreviewLike,
+    Confirm,
+    EnableSmart,
+    DisableSmart,
+    EnableAutoSpeak,
+    DisableAutoSpeak,
+    EnableAutoGifts,
+    DisableAutoGifts,
+    EnableAutoWelcome,
+    DisableAutoWelcome,
+    EnableAutoFollow,
+    DisableAutoFollow,
+    EnableAutoLikes,
+    DisableAutoLikes,
+}
+
+#[derive(serde::Serialize)]
+struct LiveInboxView {
+    narration: Option<NarrationView>,
+    address: String,
+    direct: bool,
+    stream_connected: bool,
+    stream_reconnecting: bool,
+    last_stream_event_ms: Option<u64>,
+    stream_port: Option<u16>,
+    listening: bool,
+    comments: Vec<v561_danmaku_bridge::InboxRow>,
+    review: Option<LiveReview>,
+    voice_mode: bool,
+    voice: Option<LiveVoiceView>,
+    smart_review: bool,
+    auto_speak: bool,
+    conversation: bool,
+    mixed: bool,
+    queued_reviews: usize,
+    review_queue_full: bool,
+    conversation_preferences: Option<ConversationPreferences>,
+    gift_policy: Option<v561_gift_thanks::Policy>,
+    auto_gifts: bool,
+    auto_welcome: bool,
+    auto_follow: bool,
+    auto_like: bool,
+    stream_caps: Option<v561_danmaku_bridge::StreamCaps>,
+    stream_stats: Option<v561_danmaku_bridge::StreamStats>,
+    room_live: Option<bool>,
+    room_name: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+struct NarrationView {
+    position: Option<usize>,
+    total: usize,
+    failure: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+struct LiveVoiceView {
+    busy: bool,
+    completed: bool,
+    code: String,
+}
+
+impl From<nai_contracts::v561_audition::Event> for LiveVoiceView {
+    fn from(event: nai_contracts::v561_audition::Event) -> Self {
+        let completed = !event.busy
+            && event.kind == nai_contracts::v561_audition::Kind::Completed as i32
+            && event.code == "COMPLETED"
+            && event
+                .samples
+                .is_some_and(|samples| samples > 0 && event.played_samples == Some(samples));
+        Self {
+            busy: event.busy,
+            completed,
+            code: event.code,
+        }
+    }
+}
+
+#[tauri::command]
+async fn v561_live_inbox(
+    live: tauri::State<'_, Live>,
+    action: LiveInboxAction,
+    id: Option<u32>,
+    address: Option<String>,
+    gift_policy: Option<v561_gift_thanks::Policy>,
+    conversation_preferences: Option<ConversationPreferences>,
+) -> Result<LiveInboxView, String> {
+    if matches!(action, LiveInboxAction::ConfigureConversation) {
+        let prefs = conversation_preferences.ok_or("CONVERSATION_PREFS_INVALID")?;
+        let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+        inbox.save_conversation_preferences(&live, prefs)?;
+        inbox.bridge_address(&live)?;
+        return live_inbox_view(&inbox, std::time::Instant::now());
+    }
+    if matches!(action, LiveInboxAction::ConfigureGifts) {
+        let policy = gift_policy.ok_or("GIFT_POLICY_INVALID")?;
+        policy.check()?;
+        let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+        let data = live.data.as_ref().map_err(Clone::clone)?;
+        let key = V561WorkbenchSetting::GiftThanksPolicy;
+        let old = data.workbench_setting(key).map_err(|_| "GIFT_POLICY_IO")?;
+        persist_setting_state(data, key, old.as_ref(), &policy)?;
+        inbox.gift_policy = Some(policy);
+        if inbox.review.as_ref().is_some_and(|review| {
+            review.gift || review.welcome || review.follow || review.like
+        }) {
+            let review = inbox.review.take();
+            if let (Some(bridge), Some(review)) = (&inbox.bridge, review) {
+                bridge.clear_disposition(review.comment_id);
+            }
+        }
+        inbox.bridge_address(&live)?;
+        return live_inbox_view(&inbox, std::time::Instant::now());
+    }
+    if matches!(action, LiveInboxAction::Tick) {
+        if let Ok(mut inbox) = live.live_inbox.lock() {
+            inbox.refresh_stream_generation();
+            let _ = inbox.load_conversation_preferences(&live);
+            if inbox.refresh_gift_memory(&live).is_err() {
+                inbox.gift_memory = None;
+            }
+        }
+        if !advance_auto_social(&live) {
+            advance_smart_review(&live).await;
+        }
+        let _ = advance_narration(&live);
+    }
+    let result = live_inbox_action(&live, action, id, address.as_deref());
+    if matches!(action, LiveInboxAction::Preview)
+        && matches!(&result, Err(reason) if reason == "FAQ_NO_MATCH")
+    {
+        return review_live_semantic(&live, id.ok_or("BRIDGE_COMMENT_STALE")?, None).await;
+    }
+    result
+}
+
+fn advance_auto_social(live: &Live) -> bool {
+    use std::time::{Duration, Instant};
+    let Ok(trial) = live.trial.try_lock() else { return false };
+    let Ok(mut inbox) = live.live_inbox.lock() else { return false };
+    let now = Instant::now();
+    inbox.settle_voice();
+    if (!inbox.auto_gifts && !inbox.auto_welcome && !inbox.auto_follow && !inbox.auto_like)
+        || !inbox.voice_mode || trial.opened || inbox.voice_busy()
+        || inbox.semantic.is_some() || inbox.smart_inflight.is_some()
+        || inbox.review.as_ref().is_some_and(|review| review.event.expires > now)
+        || inbox.next_auto_gift.is_some_and(|allowed| allowed > now)
+    {
+        return false;
+    }
+    let Some((bridge, policy)) = inbox.bridge.as_ref()
+        .filter(|bridge| bridge.running())
+        .zip(inbox.gift_policy.as_ref())
+    else { return false };
+    // Priority: settled gifts > follows > joins > likes; at most one spoken
+    // line per tick and only while the device is idle.
+    let (preview, ids) = 'select: {
+        if inbox.auto_gifts {
+            let ids = bridge.next_gifts(now, policy).unwrap_or_default();
+            if !ids.is_empty() {
+                break 'select (LiveInboxAction::PreviewGift, ids);
+            }
+        }
+        if inbox.auto_follow {
+            let ids = bridge.next_follows(now, policy.follow_secs).unwrap_or_default();
+            if !ids.is_empty() {
+                break 'select (LiveInboxAction::PreviewFollow, ids);
+            }
+        }
+        if inbox.auto_welcome {
+            let timestamp = v561_viewer_memory::wall_time_ms();
+            let ids = bridge.next_joins(now, policy.welcome_secs, |key| {
+                inbox.gift_memory.as_ref().zip(timestamp)
+                    .is_some_and(|(memory, timestamp)| memory.active(key, timestamp))
+            }).unwrap_or_default();
+            if !ids.is_empty() {
+                break 'select (LiveInboxAction::PreviewWelcome, ids);
+            }
+        }
+        if inbox.auto_like {
+            let ids = bridge.next_likes(now, policy.like_min, policy.like_secs).unwrap_or_default();
+            if !ids.is_empty() {
+                break 'select (LiveInboxAction::PreviewLike, ids);
+            }
+        }
+        return false;
+    };
+    let Some((&event_id, members)) = ids.split_first() else { return false };
+    inbox.next_auto_gift = Some(now + Duration::from_secs(5));
+    let result = review_live_comment(live, &mut inbox, preview, event_id, now, false)
+        .and_then(|_| {
+            if !members.is_empty() {
+                let answer = social_group_answer(&inbox, event_id, members, preview, now)?;
+                let review = inbox.review.as_mut().ok_or("LIVE_REVIEW_STALE")?;
+                review.social_members = members.to_vec();
+                review.answer = answer;
+            }
+            let id = inbox.review.as_ref().ok_or("LIVE_REVIEW_STALE")?.id;
+            review_live_comment(live, &mut inbox, LiveInboxAction::Confirm, id, Instant::now(), false)
+        });
+    match result {
+        Ok(()) => {
+            inbox.automatic_gift_in_flight = matches!(preview, LiveInboxAction::PreviewGift);
+            inbox.automatic_welcome_in_flight = matches!(preview, LiveInboxAction::PreviewWelcome);
+            inbox.automatic_follow_in_flight = matches!(preview, LiveInboxAction::PreviewFollow);
+            inbox.automatic_like_in_flight = matches!(preview, LiveInboxAction::PreviewLike);
+            true
+        }
+        Err(reason) if matches!(reason.as_str(), "BUSY" | "LIVE_REVIEW_STALE" | "BRIDGE_COMMENT_STALE") => {
+            if inbox.review.as_ref().is_some_and(|review| {
+                (review.gift || review.welcome || review.follow || review.like)
+                    && review.comment_id == event_id
+            }) {
+                inbox.review = None;
+                if let Some(bridge) = &inbox.bridge {
+                    bridge.clear_disposition(event_id);
+                }
+            }
+            false
+        }
+        Err(_) => {
+            inbox.review = None;
+            if let Some(bridge) = &inbox.bridge {
+                for id in ids {
+                    bridge.disposition(id, "needs_human");
+                }
+            }
+            false
+        }
+    }
+}
+
+fn social_group_answer(inbox: &LiveInbox, id: u32, members: &[u32], action: LiveInboxAction, now: std::time::Instant) -> Result<String, String> {
+    let pending = inbox.bridge.as_ref().ok_or("BRIDGE_DISABLED")?.list(now)?;
+    let events = std::iter::once(id).chain(members.iter().copied())
+        .map(|id| pending.iter().find(|event| event.id == id).ok_or("BRIDGE_COMMENT_STALE"))
+        .collect::<Result<Vec<_>, _>>()?;
+    let policy = inbox.gift_policy.as_ref().ok_or("GIFT_POLICY_INVALID")?;
+    let answer = match action {
+        LiveInboxAction::PreviewWelcome => policy.welcome_answer(&events),
+        LiveInboxAction::PreviewFollow => policy.follow_answer(&events),
+        LiveInboxAction::PreviewLike => {
+            let total = events.iter().filter_map(|event| event.like()).fold(0u32, u32::saturating_add);
+            if total == 0 {
+                return Err("LIVE_REVIEW_STALE".into());
+            }
+            policy.like_answer(total)
+        }
+        _ => policy.group_answer(&events),
+    };
+    answer.map_err(str::to_owned)
+}
+
+async fn review_live_semantic(live: &Live, event_id: u32, smart_epoch: Option<u64>) -> Result<LiveInboxView, String> {
+    use confirmed_faq::semantic;
+    use nai_runtime_core::foundation::Operation;
+    use std::time::Instant;
+
+    let (event, revision, config, candidates, operation, sequence) = {
+        let trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+        let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+        if smart_epoch.is_some_and(|epoch| !inbox.smart_review || inbox.smart_epoch != epoch) {
+            return Err("LIVE_REVIEW_STALE".into());
+        }
+        if !inbox.voice_mode {
+            return Err("FAQ_NO_MATCH".into());
+        }
+        if trial.opened || inbox.semantic.is_some()
+            || (smart_epoch.is_none() && (inbox.voice_busy() || inbox.review.is_some()))
+        {
+            return Err("BUSY".into());
+        }
+        let event = inbox
+            .bridge
+            .as_ref()
+            .filter(|bridge| bridge.running())
+            .ok_or("BRIDGE_DISABLED")?
+            .list(Instant::now())?
+            .into_iter()
+            .find(|event| event.id == event_id && !event.content.is_empty())
+            .ok_or("BRIDGE_COMMENT_STALE")?;
+        let guard = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+        let selected = guard.as_ref().ok_or("CONFIG_REQUIRED")?;
+        let faq = selected.faq.as_ref().map_err(|error| *error)?;
+        let revision = faq.revision.ok_or("FAQ_NO_MATCH")?;
+        let candidates = faq.candidates();
+        if candidates.is_empty() {
+            return Err("FAQ_NO_MATCH".into());
+        }
+        let config = trial_semantic_config(live, selected)?;
+        let budget = event
+            .expires
+            .saturating_duration_since(Instant::now())
+            .as_millis()
+            .min(15000) as u32;
+        let operation = Operation::model_task(budget).map_err(|_| "BRIDGE_COMMENT_STALE")?;
+        inbox.review_sequence = inbox.review_sequence.checked_add(1).ok_or("STATE_FAILED")?;
+        let sequence = inbox.review_sequence;
+        inbox.semantic = Some((sequence, operation.clone()));
+        (event, revision, config, candidates, operation, sequence)
+    };
+    let worker = operation.clone();
+    let content = event.content.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        semantic::search(config, content, candidates, worker)
+    })
+    .await;
+
+    let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+    inbox.finish_semantic(sequence)?;
+    operation.check().map_err(|_| "LLM_TIMEOUT")?;
+    if !inbox.voice_mode
+        || smart_epoch.is_some_and(|epoch| !inbox.smart_review || inbox.smart_epoch != epoch)
+        || (smart_epoch.is_none() && inbox.voice_busy())
+        || !inbox.bridge.as_ref().is_some_and(|bridge| bridge.running())
+        || event.expires <= Instant::now()
+    {
+        return Err("LIVE_REVIEW_STALE".into());
+    }
+    let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+    let faq = selected
+        .as_ref()
+        .ok_or("CONFIG_REQUIRED")?
+        .faq
+        .as_ref()
+        .map_err(|error| *error)?;
+    if faq.revision != Some(revision) {
+        return Err("LIVE_REVIEW_STALE".into());
+    }
+    let matched = result
+        .map_err(|_| "LLM_REQUEST_FAILED")??
+        .ok_or("FAQ_NO_MATCH")?;
+    let answer = faq.answer(&matched.question, "", &confirmed_faq::Memory::default())?;
+    let candidate = LiveReview {
+        id: sequence,
+        comment_id: event.id,
+        revision,
+        answer: answer.text,
+        event,
+        round: 0,
+        epoch: 0,
+        request_sequence: 0,
+        voice_only: true,
+        semantic_question: Some(matched.question),
+        conversation: false,
+        gift: false,
+        welcome: false,
+        follow: false,
+        like: false,
+        social_members: Vec::new(),
+        smart_managed: smart_epoch.is_some(),
+    };
+    if smart_epoch.is_some() {
+        inbox.enqueue_smart_review(candidate, Instant::now());
+    } else {
+        inbox.review = Some(candidate);
+    }
+    live_inbox_view(&inbox, Instant::now())
+}
+
+async fn review_live_chat(live: &Live, event_id: u32, epoch: u64) -> Result<(), String> {
+    use confirmed_faq::semantic::{self, ChatDecision};
+    use nai_runtime_core::foundation::Operation;
+    use std::time::Instant;
+    let (event, config, context, persona, rules, prefs, business, operation, sequence) = {
+        let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+        if !inbox.conversation || inbox.smart_epoch != epoch || inbox.smart_inflight != Some(event_id) {
+            return Err("LIVE_REVIEW_STALE".into());
+        }
+        inbox.load_conversation_preferences(live)?;
+        let prefs = inbox.conversation_preferences.clone().unwrap_or_default();
+        let persona = prefs.persona.clone();
+        let rules = prefs.rules.clone();
+        let now = Instant::now();
+        let event = inbox.bridge.as_ref().filter(|bridge| bridge.running()).ok_or("BRIDGE_DISABLED")?
+            .list(now)?.into_iter().find(|event| event.id == event_id).ok_or("BRIDGE_COMMENT_STALE")?;
+        let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+        let selected = selected.as_ref().ok_or("CONFIG_REQUIRED")?;
+        let config = trial_semantic_config(live, selected)?;
+        // A missing/unpublished FAQ must not block free chat in mixed mode.
+        let business = if inbox.mixed {
+            selected.faq.as_ref().ok().and_then(|faq| {
+                faq.revision.map(|revision| {
+                    (revision, faq.candidates().into_iter().map(|(question, _)| question).collect::<Vec<_>>())
+                })
+            })
+        } else {
+            None
+        };
+        let budget = event.expires.saturating_duration_since(now).as_millis().min(15000) as u32;
+        let operation = Operation::model_task(budget).map_err(|_| "BRIDGE_COMMENT_STALE")?;
+        inbox.review_sequence = inbox.review_sequence.checked_add(1).ok_or("STATE_FAILED")?;
+        let sequence = inbox.review_sequence;
+        inbox.semantic = Some((sequence, operation.clone()));
+        (event, config, inbox.recent_chat.iter().cloned().collect(), persona, rules, prefs, business, operation, sequence)
+    };
+    let worker = operation.clone();
+    let content = event.content.clone();
+    let questions = business.as_ref().map(|(_, questions)| questions.clone());
+    let output = tauri::async_runtime::spawn_blocking(move || semantic::chat(config, content, context, persona, rules, questions, worker)).await;
+    let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+    inbox.finish_semantic(sequence)?;
+    operation.check().map_err(|_| "LLM_TIMEOUT")?;
+    if inbox.smart_epoch != epoch || !inbox.conversation || event.expires <= Instant::now()
+        || !inbox.bridge.as_ref().is_some_and(|bridge| bridge.running())
+    {
+        return Err("LIVE_REVIEW_STALE".into());
+    }
+    let (answer, revision, semantic_question, conversation) = match output.map_err(|_| "LLM_REQUEST_FAILED")?? {
+        ChatDecision::Reply { text } => {
+            if !prefs.reply_permitted(&text) {
+                return Err("REPLY_RULE_BLOCKED".into());
+            }
+            (text, 0, None, true)
+        }
+        ChatDecision::Skip {} => return Err("CHAT_SKIP".into()),
+        ChatDecision::Clarify {} => return Err("FAQ_CLARIFY".into()),
+        ChatDecision::Human {} => {
+            if prefs.speak_refusal {
+                (prefs.refusal_text(), 0, None, true)
+            } else {
+                return Err("CHAT_NEEDS_HUMAN".into());
+            }
+        }
+        ChatDecision::Business { id } => {
+            let (revision, questions) = business.ok_or("LLM_ANSWER_INVALID")?;
+            let index = id.ok_or("CHAT_NO_MATERIAL")?;
+            let question = questions.get(index).ok_or("LLM_ANSWER_INVALID")?;
+            let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+            let faq = selected.as_ref().ok_or("CONFIG_REQUIRED")?.faq.as_ref().map_err(|reason| *reason)?;
+            if faq.revision != Some(revision) {
+                return Err("LIVE_REVIEW_STALE".into());
+            }
+            let answer = faq.answer(question, "", &confirmed_faq::Memory::default())?;
+            (answer.text, revision, Some(question.clone()), false)
+        }
+    };
+    let candidate = LiveReview {
+        id: sequence, comment_id: event.id, revision, answer, event, round: 0,
+        epoch: 0, request_sequence: 0, voice_only: true, semantic_question,
+        conversation,
+        gift: false,
+        welcome: false,
+        follow: false,
+        like: false,
+        social_members: Vec::new(),
+        smart_managed: true,
+    };
+    inbox.enqueue_smart_review(candidate, Instant::now());
+    Ok(())
+}
+
+async fn advance_smart_review(live: &Live) {
+    use std::time::{Duration, Instant};
+
+    let (event_id, epoch, mixed, exact) = {
+        let Ok(trial) = live.trial.try_lock() else { return };
+        let Ok(mut inbox) = live.live_inbox.lock() else { return };
+        let now = Instant::now();
+        inbox.settle_voice();
+        if trial.opened || !inbox.voice_mode || !inbox.smart_review {
+            return;
+        }
+        inbox.promote_review(now);
+        if inbox.auto_speak && !inbox.voice_busy()
+            && let Some((id, comment_id)) = inbox.review.as_ref()
+                .filter(|candidate| candidate.smart_managed)
+                .map(|candidate| (candidate.id, candidate.comment_id))
+        {
+            match review_live_comment(live, &mut inbox, LiveInboxAction::Confirm, id, now, false) {
+                Ok(()) => inbox.automatic_voice = true,
+                Err(reason) if reason == "BUSY" => {}
+                Err(_) => {
+                    inbox.review = None;
+                    if let Some(bridge) = &inbox.bridge {
+                        bridge.disposition(comment_id, "needs_human");
+                    }
+                }
+            }
+            inbox.promote_review(now);
+        }
+        if inbox.queued_reviews.len() >= LIVE_REVIEW_QUEUE_LIMIT
+            || inbox.semantic.is_some() || inbox.smart_inflight.is_some()
+            || inbox.next_smart_review.is_some_and(|allowed| allowed > now)
+        {
+            return;
+        }
+        let Some(event_id) = inbox.bridge.as_ref()
+            .filter(|bridge| bridge.running())
+            .and_then(|bridge| bridge.next_for_review(now).ok().flatten())
+        else { return };
+        if let Some(words) = inbox
+            .conversation_preferences
+            .as_ref()
+            .filter(|prefs| !prefs.blocked_words.is_empty())
+            .map(|prefs| prefs.blocked_words.clone())
+        {
+            let hit = inbox
+                .bridge
+                .as_ref()
+                .and_then(|bridge| bridge.list(now).ok())
+                .and_then(|events| events.into_iter().find(|event| event.id == event_id))
+                .is_some_and(|event| words.iter().any(|word| event.content.contains(word)));
+            if hit {
+                if let Some(bridge) = &inbox.bridge {
+                    bridge.disposition(event_id, "skipped");
+                }
+                return;
+            }
+        }
+        inbox.smart_inflight = Some(event_id);
+        inbox.next_smart_review = Some(now + Duration::from_secs(5));
+        let exact = (!inbox.conversation || inbox.mixed)
+            .then(|| review_live_comment(live, &mut inbox, LiveInboxAction::Preview, event_id, now, true));
+        (event_id, inbox.smart_epoch, inbox.mixed, exact)
+    };
+
+    let decision = match exact {
+        None => review_live_chat(live, event_id, epoch).await,
+        Some(Err(reason)) if mixed && reason == "FAQ_NO_MATCH" => review_live_chat(live, event_id, epoch).await,
+        Some(Err(reason)) if reason == "FAQ_NO_MATCH" => review_live_semantic(live, event_id, Some(epoch)).await.map(|_| ()),
+        Some(result) => result,
+    };
+    let Ok(mut inbox) = live.live_inbox.lock() else { return };
+    if inbox.smart_epoch != epoch || inbox.smart_inflight != Some(event_id) {
+        return;
+    }
+    inbox.smart_inflight = None;
+    // An unavailable or failing LLM must not park the comment as "needs human":
+    // speak the operator-configured refusal/fallback line instead.
+    if matches!(&decision, Err(reason) if matches!(reason.as_str(),
+        "LLM_NOT_CONFIGURED" | "LLM_REQUEST_FAILED" | "LLM_TIMEOUT" | "LLM_INPUT_TOO_LARGE"))
+        && stage_llm_fallback(&mut inbox, event_id, Instant::now())
+    {
+        return;
+    }
+    let outcome = match decision {
+        Err(reason) if matches!(reason.as_str(), "FAQ_NO_MATCH" | "FAQ_CLARIFY") => Some("needs_clarification"),
+        Err(reason) if reason == "CHAT_SKIP" => Some("skipped"),
+        Err(reason) if reason == "CHAT_NO_MATERIAL" => Some("no_material"),
+        Err(reason) if matches!(reason.as_str(), "BRIDGE_COMMENT_STALE" | "LIVE_REVIEW_STALE" | "BUSY") => None,
+        Err(_) => Some("needs_human"),
+        Ok(()) => None,
+    };
+    if let (Some(bridge), Some(outcome)) = (&inbox.bridge, outcome) {
+        bridge.disposition(event_id, outcome);
+    }
+}
+
+/// Stage the configured refusal line as an auto-speakable candidate when the
+/// LLM is unavailable or fails, so comments are never parked as "needs human".
+fn stage_llm_fallback(inbox: &mut LiveInbox, event_id: u32, now: std::time::Instant) -> bool {
+    let Some(prefs) = inbox.conversation_preferences.as_ref() else { return false };
+    if !prefs.speak_refusal {
+        return false;
+    }
+    let answer = prefs.refusal_text();
+    let Some(bridge) = inbox.bridge.as_ref().filter(|bridge| bridge.running()) else {
+        return false;
+    };
+    let Ok(events) = bridge.list(now) else { return false };
+    let Some(event) = events.into_iter().find(|event| event.id == event_id) else {
+        return false;
+    };
+    let Some(sequence) = inbox.review_sequence.checked_add(1) else { return false };
+    inbox.review_sequence = sequence;
+    let candidate = LiveReview {
+        id: sequence,
+        comment_id: event_id,
+        revision: 0,
+        answer,
+        event,
+        round: 0,
+        epoch: 0,
+        request_sequence: 0,
+        voice_only: true,
+        semantic_question: None,
+        conversation: true,
+        gift: false,
+        welcome: false,
+        follow: false,
+        like: false,
+        social_members: Vec::new(),
+        smart_managed: true,
+    };
+    inbox.enqueue_smart_review(candidate, now);
+    true
+}
+
+fn live_inbox_action(
+    live: &Live,
+    action: LiveInboxAction,
+    id: Option<u32>,
+    address: Option<&str>,
+) -> Result<LiveInboxView, String> {
+    // Serialize listening changes with the transition into private rehearsal.
+    let trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+    let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+    inbox.refresh_stream_generation();
+    let now = std::time::Instant::now();
+    match action {
+        LiveInboxAction::ConfigureGifts => return Err("GIFT_POLICY_INVALID".into()),
+        LiveInboxAction::ConfigureConversation => return Err("CONVERSATION_PREFS_INVALID".into()),
+        LiveInboxAction::Start | LiveInboxAction::StartVoice | LiveInboxAction::StartChat | LiveInboxAction::StartMixed => {
+            if trial.opened {
+                return Err("TRIAL_ACTIVE".into());
+            }
+            let voice_mode = !matches!(action, LiveInboxAction::Start);
+            let mixed = matches!(action, LiveInboxAction::StartMixed);
+            let conversation = matches!(action, LiveInboxAction::StartChat | LiveInboxAction::StartMixed);
+            if inbox.voice_busy() {
+                return Err("LIVE_VOICE_ACTIVE".into());
+            }
+            if voice_mode {
+                if trial
+                    .audio
+                    .as_ref()
+                    .is_some_and(|audio| audio.status().busy)
+                {
+                    return Err("TRIAL_ACTIVE".into());
+                }
+                let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+                let selected = selected.as_ref().ok_or("CONFIG_REQUIRED")?;
+                if selected
+                    .controller
+                    .as_ref()
+                    .is_some_and(|controller| controller.status().busy)
+                {
+                    return Err("BUSY".into());
+                }
+            }
+            if !inbox
+                .bridge
+                .as_ref()
+                .is_some_and(v561_danmaku_bridge::Bridge::running)
+            {
+                inbox.close();
+                let address = inbox.bridge_address(live)?;
+                inbox.bridge = Some(v561_danmaku_bridge::Bridge::start_with(
+                    address,
+                    true,
+                    bridge_log(live),
+                )?);
+            }
+            if inbox.voice_mode != voice_mode || inbox.conversation != conversation || inbox.mixed != mixed {
+                if (inbox.conversation != conversation || inbox.mixed != mixed)
+                    && let Some(bridge) = &inbox.bridge
+                {
+                    bridge.clear_for_mode_change()?;
+                }
+                inbox.disable_smart_review();
+                inbox.disable_auto_gifts();
+                inbox.disable_auto_welcome();
+                inbox.disable_auto_follow();
+                inbox.disable_auto_likes();
+                inbox.review = None;
+                inbox.cancel_semantic();
+                if let Some(ticket) = inbox.active.take() {
+                    ticket.revoke();
+                }
+                inbox.voice = None;
+                inbox.voice_mode = voice_mode;
+                inbox.conversation = conversation;
+                inbox.mixed = mixed;
+                inbox.recent_chat.clear();
+                inbox.spoken_chat = None;
+            }
+        }
+        LiveInboxAction::ConfigureAddress => {
+            if trial.opened || inbox.bridge.as_ref().is_some_and(|bridge| bridge.running()) {
+                return Err("BRIDGE_ADDRESS_ACTIVE".into());
+            }
+            inbox.save_bridge_address(live, address.ok_or("BRIDGE_ADDRESS_INVALID")?)?;
+        }
+        LiveInboxAction::Stop => inbox.close(),
+        LiveInboxAction::Status => {
+            inbox.settle_voice();
+            inbox.read_gift_policy(live)?;
+            inbox.load_conversation_preferences(live)?;
+        }
+        LiveInboxAction::Tick => {
+            inbox.settle_voice();
+            let _ = inbox.load_conversation_preferences(live);
+        }
+        LiveInboxAction::EnableSmart | LiveInboxAction::EnableAutoSpeak => {
+            if trial.opened || !inbox.voice_mode || !inbox.bridge.as_ref().is_some_and(|bridge| bridge.running()) {
+                return Err("BRIDGE_DISABLED".into());
+            }
+            if matches!(action, LiveInboxAction::EnableAutoSpeak) {
+                if !inbox.smart_review {
+                    return Err("BRIDGE_DISABLED".into());
+                }
+                inbox.auto_speak = true;
+            } else {
+                inbox.smart_review = true;
+            }
+        }
+        LiveInboxAction::DisableSmart => inbox.disable_smart_review(),
+        LiveInboxAction::DisableAutoSpeak => {
+            inbox.auto_speak = false;
+            if inbox.automatic_voice {
+                if let Some(voice) = inbox.voice.as_ref().filter(|voice| voice.status().busy) {
+                    voice.stop();
+                }
+                inbox.automatic_voice = false;
+            }
+        }
+        LiveInboxAction::EnableAutoGifts | LiveInboxAction::EnableAutoWelcome
+        | LiveInboxAction::EnableAutoFollow | LiveInboxAction::EnableAutoLikes => {
+            if trial.opened || !inbox.voice_mode
+                || !inbox.bridge.as_ref().is_some_and(|bridge| bridge.running())
+            {
+                return Err("GIFT_AUTO_UNAVAILABLE".into());
+            }
+            // Settled gifts arrive as `settled=true` events from the danmaku
+            // v1 stream (or the nai_v1 HTTP path); raw combo updates never do.
+            if matches!(action, LiveInboxAction::EnableAutoGifts)
+                && inbox.bridge.as_ref().and_then(|bridge| bridge.caps())
+                    .is_some_and(|caps| !caps.gift)
+            {
+                return Err("GIFT_AUTO_UNAVAILABLE".into());
+            }
+            inbox.read_gift_policy(live)?;
+            match action {
+                LiveInboxAction::EnableAutoGifts => inbox.auto_gifts = true,
+                LiveInboxAction::EnableAutoWelcome => inbox.auto_welcome = true,
+                LiveInboxAction::EnableAutoFollow => inbox.auto_follow = true,
+                _ => inbox.auto_like = true,
+            }
+        }
+        LiveInboxAction::DisableAutoGifts => inbox.disable_auto_gifts(),
+        LiveInboxAction::DisableAutoWelcome => inbox.disable_auto_welcome(),
+        LiveInboxAction::DisableAutoFollow => inbox.disable_auto_follow(),
+        LiveInboxAction::DisableAutoLikes => inbox.disable_auto_likes(),
+        LiveInboxAction::Preview | LiveInboxAction::PreviewGift | LiveInboxAction::PreviewWelcome
+        | LiveInboxAction::PreviewFollow | LiveInboxAction::PreviewLike | LiveInboxAction::Confirm => {
+            if trial.opened {
+                return Err("TRIAL_ACTIVE".into());
+            }
+            if !matches!(action, LiveInboxAction::Confirm)
+                && (inbox.semantic.is_some() || inbox.smart_inflight.is_some())
+            {
+                return Err("BUSY".into());
+            }
+            if matches!(action, LiveInboxAction::PreviewGift | LiveInboxAction::PreviewWelcome
+                | LiveInboxAction::PreviewFollow | LiveInboxAction::PreviewLike)
+            {
+                inbox.read_gift_policy(live)?;
+            }
+            let id = id.ok_or("BRIDGE_COMMENT_STALE")?;
+            review_live_comment(live, &mut inbox, action, id, now, false)?;
+        }
+    }
+    inbox.promote_review(now);
+    inbox.bridge_address(live)?;
+    live_inbox_view(&inbox, now)
+}
+
+fn live_inbox_view(inbox: &LiveInbox, now: std::time::Instant) -> Result<LiveInboxView, String> {
+    let active = inbox.bridge.as_ref().filter(|bridge| bridge.running());
+    let stream = active.and_then(v561_danmaku_bridge::Bridge::stream_status);
+    let room = active.map(v561_danmaku_bridge::Bridge::room).unwrap_or_default();
+    let comments = active
+        .map(|bridge| bridge.recent(now))
+        .transpose()?
+        .unwrap_or_default();
+    Ok(LiveInboxView {
+        narration: inbox.narration.as_ref().map(|narration| NarrationView {
+            position: narration.current.map(|index| index + 1),
+            total: narration.sentences.len(),
+            failure: narration.failure.clone(),
+        }),
+        address: inbox.address.ok_or("BRIDGE_ADDRESS_IO")?.url(),
+        listening: active.is_some(),
+        direct: active.is_some_and(v561_danmaku_bridge::Bridge::direct),
+        stream_connected: stream.is_some_and(|(connected, _, _, _)| connected),
+        stream_reconnecting: stream.is_some_and(|(connected, generation, _, _)| !connected && generation > 0),
+        last_stream_event_ms: stream.and_then(|(_, _, latest, _)| latest),
+        stream_port: stream.and_then(|(_, _, _, port)| port),
+        comments,
+        review: inbox
+            .review
+            .as_ref()
+            .filter(|candidate| active.is_some() && candidate.event.expires > now)
+            .cloned(),
+        voice_mode: inbox.voice_mode,
+        voice: inbox.voice.as_ref().map(|voice| voice.status().into()),
+        smart_review: inbox.smart_review,
+        auto_speak: inbox.auto_speak,
+        conversation: inbox.conversation,
+        mixed: inbox.mixed,
+        queued_reviews: inbox.queued_reviews.len(),
+        review_queue_full: inbox.queued_reviews.len() >= LIVE_REVIEW_QUEUE_LIMIT,
+        conversation_preferences: inbox.conversation_preferences.clone(),
+        gift_policy: inbox.gift_policy.clone(),
+        auto_gifts: inbox.auto_gifts,
+        auto_welcome: inbox.auto_welcome,
+        auto_follow: inbox.auto_follow,
+        auto_like: inbox.auto_like,
+        stream_caps: active.and_then(v561_danmaku_bridge::Bridge::caps),
+        stream_stats: active.map(v561_danmaku_bridge::Bridge::stats),
+        room_live: room.live,
+        room_name: room.name,
+    })
+}
+
+fn review_live_comment(
+    live: &Live,
+    inbox: &mut LiveInbox,
+    action: LiveInboxAction,
+    id: u32,
+    now: std::time::Instant,
+    queue_candidate: bool,
+) -> Result<(), String> {
+    let bridge = inbox
+        .bridge
+        .as_ref()
+        .filter(|bridge| bridge.running())
+        .ok_or("BRIDGE_DISABLED")?;
+    let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+    let selected = selected.as_ref().ok_or("CONFIG_REQUIRED")?;
+    let (epoch, request_sequence, round) = if inbox.voice_mode {
+        if (!queue_candidate && inbox.voice_busy())
+            || selected
+                .controller
+                .as_ref()
+                .is_some_and(|controller| controller.status().busy)
+        {
+            return Err("BUSY".into());
+        }
+        (0, 0, 0)
+    } else {
+        let controller = selected.controller.as_ref().ok_or("REPLY_NOT_AVAILABLE")?;
+        let view = controller.status();
+        let round = controller.local_playback_round();
+        if round == 0 || !faq_playing(&view) {
+            return Err("REPLY_NOT_AVAILABLE".into());
+        }
+        (view.epoch, view.request_sequence, round)
+    };
+    let memory = confirmed_faq::Memory::default();
+    if matches!(action, LiveInboxAction::PreviewGift | LiveInboxAction::PreviewWelcome
+        | LiveInboxAction::PreviewFollow | LiveInboxAction::PreviewLike) {
+        if !inbox.voice_mode || inbox.review.as_ref().is_some_and(|review| review.event.expires > now) {
+            return Err("BUSY".into());
+        }
+        let event = bridge.list(now)?.into_iter().find(|event| event.id == id)
+            .ok_or("BRIDGE_COMMENT_STALE")?;
+        let answer = social_group_answer(inbox, id, &[], action, now)?;
+        inbox.review_sequence = inbox.review_sequence.checked_add(1).ok_or("STATE_FAILED")?;
+        inbox.review = Some(LiveReview {
+            id: inbox.review_sequence, comment_id: id, revision: 0, answer, event,
+            round, epoch, request_sequence, voice_only: true, semantic_question: None,
+            conversation: inbox.conversation,
+            gift: matches!(action, LiveInboxAction::PreviewGift),
+            welcome: matches!(action, LiveInboxAction::PreviewWelcome),
+            follow: matches!(action, LiveInboxAction::PreviewFollow),
+            like: matches!(action, LiveInboxAction::PreviewLike),
+            social_members: Vec::new(), smart_managed: false,
+        });
+        bridge.disposition(id, "candidate");
+        return Ok(());
+    }
+    if matches!(action, LiveInboxAction::Preview) {
+        if !queue_candidate && inbox.review.as_ref().is_some_and(|review| {
+            (review.gift || review.welcome || review.follow || review.like || review.smart_managed)
+                && review.event.expires > now
+        }) {
+            return Err("BUSY".into());
+        }
+        if inbox.conversation && !inbox.mixed {
+            return Err("REPLY_NOT_AVAILABLE".into());
+        }
+        let faq = selected.faq.as_ref().map_err(|error| *error)?;
+        let revision = faq.revision.ok_or("FAQ_NO_MATCH")?;
+        if !queue_candidate { inbox.review = None; }
+        let event = bridge
+            .list(now)?
+            .into_iter()
+            .find(|event| event.id == id && !event.content.is_empty())
+            .ok_or("BRIDGE_COMMENT_STALE")?;
+        let answer = faq.answer(&event.content, "", &memory)?;
+        inbox.review_sequence = inbox.review_sequence.checked_add(1).ok_or("STATE_FAILED")?;
+        let candidate = LiveReview {
+            id: inbox.review_sequence,
+            comment_id: event.id,
+            revision,
+            answer: answer.text,
+            event,
+            round,
+            epoch,
+            request_sequence,
+            voice_only: inbox.voice_mode,
+            semantic_question: None,
+            conversation: false,
+            gift: false,
+            welcome: false,
+            follow: false,
+            like: false,
+            social_members: Vec::new(),
+            smart_managed: queue_candidate,
+        };
+        if queue_candidate {
+            inbox.enqueue_smart_review(candidate, now);
+        } else {
+            inbox.review = Some(candidate);
+        }
+    } else {
+        let candidate = inbox.review.as_ref().ok_or("LIVE_REVIEW_STALE")?;
+        if !candidate.matches(id, epoch, request_sequence, round, now)
+            || candidate.voice_only != inbox.voice_mode
+            || (!inbox.mixed && candidate.conversation != inbox.conversation)
+        {
+            return Err("LIVE_REVIEW_STALE".into());
+        }
+        if bridge.direct() && !bridge.list(now)?.iter().any(|event| event.id == candidate.event.id) {
+            return Err("LIVE_REVIEW_STALE".into());
+        }
+        let social_kind = if candidate.gift {
+            Some(LiveInboxAction::PreviewGift)
+        } else if candidate.welcome {
+            Some(LiveInboxAction::PreviewWelcome)
+        } else if candidate.follow {
+            Some(LiveInboxAction::PreviewFollow)
+        } else if candidate.like {
+            Some(LiveInboxAction::PreviewLike)
+        } else {
+            None
+        };
+        if let Some(kind) = social_kind {
+            let expected = social_group_answer(inbox, candidate.event.id, &candidate.social_members, kind, now)?;
+            if !inbox.voice_mode || expected != candidate.answer {
+                return Err("LIVE_REVIEW_STALE".into());
+            }
+        } else if !candidate.conversation {
+            let faq = selected.faq.as_ref().map_err(|error| *error)?;
+            let question = candidate.semantic_question.as_deref().unwrap_or(&candidate.event.content);
+            if faq.revision != Some(candidate.revision)
+                || faq.answer(question, "", &memory)?.text != candidate.answer
+            {
+                return Err("LIVE_REVIEW_STALE".into());
+            }
+        }
+        let question = candidate.event.content.clone();
+        let answer = candidate.answer.clone();
+        if inbox.voice_mode {
+            let voice = voice_output(selected)?;
+            if candidate.event.expires <= std::time::Instant::now() {
+                return Err("LIVE_REVIEW_STALE".into());
+            }
+            if let Some(kind) = social_kind
+                && !candidate.social_members.is_empty()
+                && social_group_answer(inbox, candidate.event.id, &candidate.social_members, kind, std::time::Instant::now())? != answer
+            {
+                return Err("LIVE_REVIEW_STALE".into());
+            }
+            voice.start(answer.clone())?;
+            inbox.voice = Some(voice);
+            inbox.spoken_chat = (candidate.conversation
+                && !candidate.gift
+                && !candidate.welcome
+                && !candidate.follow
+                && !candidate.like)
+                .then_some(answer);
+            inbox.spoken_gift = candidate.gift;
+            inbox.spoken_welcome = candidate.welcome;
+            inbox.spoken_follow = candidate.follow;
+            inbox.spoken_like = candidate.like;
+            inbox.spoken_social_members = candidate.social_members.clone();
+            inbox.spoken_event = Some(candidate.event.id);
+            bridge.disposition(candidate.event.id, "speaking");
+            for &id in &candidate.social_members {
+                bridge.disposition(id, "speaking");
+                let _ = bridge.take(id, now);
+            }
+        } else {
+            let controller = selected.controller.as_ref().ok_or("REPLY_NOT_AVAILABLE")?;
+            let ticket = nai_workbench_host::v561_live::AutomaticReplyTicket::new(
+                candidate.event.expires,
+                round,
+            );
+            controller.reviewed_reply(
+                question,
+                answer,
+                ticket.clone(),
+                candidate.request_sequence,
+            )?;
+            inbox.active = Some(ticket);
+        }
+        let event_id = candidate.event.id;
+        inbox.review = None;
+        // Consume only after the single host action slot accepts submission.
+        let _ = bridge.take(event_id, now);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod live_inbox_tests {
+    use super::*;
+
+    #[test]
+    fn imports_current_model_files_once_and_prefers_sqlite_after_reopen() {
+        let root = tempfile::tempdir().unwrap();
+        let data = V561DataRoot::open(root.path()).unwrap();
+        let legacy = data.resolve("semantic-model.json").unwrap();
+        std::fs::write(&legacy, r#"{"base_url":"http://127.0.0.1:11434/v1","model":"first","api_key_ref":"keyring:nai/test","deadline_ms":15000}"#).unwrap();
+        let old = text_model_state(&data).unwrap().unwrap();
+        assert_eq!(old["models"]["已保存模型"]["model"], "first");
+        let mut next = old.clone();
+        next["models"]["已保存模型"]["model"] = "database".into();
+        persist_setting_state(&data, V561WorkbenchSetting::TextModels, Some(&old), &next).unwrap();
+        let tts = data.resolve("tts-settings.json").unwrap();
+        std::fs::write(
+            &tts,
+            r#"{"endpoint":"http://127.0.0.1:50000/v1","provider":{"audiocpp":{"model":"cosyvoice3","voice":"","language":"chinese"}}}"#,
+        )
+        .unwrap();
+        let tts_initial = speech_model_state(&data).unwrap().unwrap();
+        assert_eq!(tts_initial["active"], "audiocpp 默认");
+        let reopened = V561DataRoot::open(root.path()).unwrap();
+        assert_eq!(text_model_state(&reopened).unwrap().unwrap(), next);
+        assert_eq!(speech_model_state(&reopened).unwrap().unwrap(), tts_initial);
+        assert!(legacy.is_file() && tts.is_file());
+    }
+
+    #[test]
+    fn stopped_semantic_review_cannot_overwrite_a_later_operation() {
+        use nai_runtime_core::foundation::Operation;
+        let previous = Operation::model_task(1000).unwrap();
+        let next = Operation::model_task(1000).unwrap();
+        let mut inbox = LiveInbox {
+            semantic: Some((1, previous.clone())),
+            ..Default::default()
+        };
+        inbox.close();
+        assert!(previous.check().is_err());
+        inbox.semantic = Some((2, next.clone()));
+        assert_eq!(inbox.finish_semantic(1), Err("LIVE_REVIEW_STALE"));
+        next.check().unwrap();
+        assert_eq!(inbox.finish_semantic(2), Ok(()));
+        assert!(inbox.semantic.is_none());
+    }
+
+    #[test]
+    fn voice_receipt_requires_complete_positive_device_samples() {
+        use nai_contracts::v561_audition::{Event as AudioEvent, Kind as AudioKind};
+        let mut event = AudioEvent {
+            kind: AudioKind::Completed as i32,
+            code: "COMPLETED".into(),
+            samples: Some(480),
+            played_samples: Some(479),
+            ..Default::default()
+        };
+        assert!(!LiveVoiceView::from(event.clone()).completed);
+        event.played_samples = Some(480);
+        assert!(LiveVoiceView::from(event.clone()).completed);
+        event.busy = true;
+        assert!(!LiveVoiceView::from(event).completed);
+    }
+
+    #[test]
+    fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
+        let root = tempfile::tempdir().unwrap();
+        let live = Live {
+            controller: Mutex::default(),
+            runtime: PathBuf::new(),
+            data: Ok(V561DataRoot::open(root.path()).unwrap()),
+            importing: Arc::default(),
+            trial: Mutex::default(),
+            live_inbox: Mutex::default(),
+            error: Mutex::default(),
+            drill: Mutex::default(),
+            recording: Mutex::default(),
+        };
+        let idle = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
+        assert!(!idle.listening && idle.comments.is_empty());
+        assert!(!idle.smart_review && !idle.auto_speak);
+        assert!(live_inbox_action(&live, LiveInboxAction::EnableAutoSpeak, None, None).is_err());
+        assert_eq!(idle.address, "http://127.0.0.1:8796");
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        let configured_url = format!("http://{address}");
+        assert!(matches!(
+            live_inbox_action(&live, LiveInboxAction::ConfigureAddress, None, Some("http://0.0.0.0:18876")),
+            Err(reason) if reason == "BRIDGE_ADDRESS_INVALID"
+        ));
+        let applied = live_inbox_action(
+            &live,
+            LiveInboxAction::ConfigureAddress,
+            None,
+            Some(&configured_url),
+        )
+        .unwrap();
+        assert_eq!(applied.address, configured_url);
+        *live.live_inbox.lock().unwrap() = LiveInbox::default();
+        let started = live_inbox_action(&live, LiveInboxAction::Start, None, None).unwrap();
+        assert_eq!(started.address, configured_url);
+        assert!(started.listening);
+        assert!(matches!(
+            live_inbox_action(&live, LiveInboxAction::ConfigureAddress, None, Some("http://127.0.0.1:18876")),
+            Err(reason) if reason == "BRIDGE_ADDRESS_ACTIVE"
+        ));
+        use std::io::Write;
+        let send = |body: &str| {
+            let mut client = std::net::TcpStream::connect(address).unwrap();
+            client
+                .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                .unwrap();
+            write!(client, "POST /api/danmaku HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            let (_, json) = response.split_once("\r\n\r\n").unwrap();
+            serde_json::from_str::<serde_json::Value>(json).unwrap()
+        };
+        assert_eq!(
+            send(r#"{"platform":"抖音","content":"直播页样例"}"#)["queued"],
+            true
+        );
+        let unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64;
+        let mut event = serde_json::json!({
+            "version": 1, "source": "danmaku", "platform": "抖音", "kind": "join",
+            "room": "room1", "generation": 1, "event_id": "entry1", "occurred_at_ms": unix,
+            "nick": "示例", "uid": "same-viewer"
+        });
+        assert_eq!(send(&event.to_string())["queued"], true);
+        event["kind"] = "gift".into();
+        event["event_id"] = "gift1".into();
+        event["gift_item"] = "小心心".into();
+        event["gift_num"] = 7.into();
+        event["settled"] = true.into();
+        assert_eq!(send(&event.to_string())["queued"], true);
+        assert_eq!(send(&event.to_string())["reason"], "duplicate");
+        event["generation"] = 2.into();
+        assert_eq!(send(&event.to_string())["reason"], "scope_mismatch");
+        let changed_name = serde_json::json!({
+            "platform":"抖音", "content":"之后的互动", "nick":"改名",
+            "uid":"same-viewer", "room":"room1", "generation":1
+        });
+        assert_eq!(send(&changed_name.to_string())["queued"], true);
+        let other_user = serde_json::json!({
+            "platform":"抖音", "content":"之后的互动", "nick":"改名",
+            "uid":"other-viewer", "room":"room1", "generation":1
+        });
+        assert_eq!(send(&other_user.to_string())["queued"], true);
+        let connected = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
+        assert!(connected.listening);
+        assert_eq!(connected.comments[0].event.content, "直播页样例");
+        let rows = serde_json::to_value(&connected.comments).unwrap();
+        assert_eq!(rows[1]["kind"], "join");
+        assert_eq!(rows[2]["gift_num"], 7);
+        assert_eq!(rows[3]["previous_activity"]["joins"], 1);
+        assert_eq!(rows[3]["previous_activity"]["gift_units"], 7);
+        assert!(rows[3].get("uid").is_none());
+        assert!(rows[4].get("previous_activity").is_none());
+
+        {
+            let mut inbox = live.live_inbox.lock().unwrap();
+            inbox.save_conversation_preferences(&live, ConversationPreferences {
+                remember_gifters: true,
+                ..ConversationPreferences::default()
+            }).unwrap();
+            inbox.refresh_gift_memory(&live).unwrap();
+            assert!(live.data.as_ref().unwrap().workbench_setting(V561WorkbenchSetting::ViewerGiftMemory).unwrap().is_none());
+        }
+        event["generation"] = 1.into();
+        event["event_id"] = "gift-after-opt-in".into();
+        assert_eq!(send(&event.to_string())["queued"], true);
+        {
+            let mut inbox = live.live_inbox.lock().unwrap();
+            inbox.refresh_gift_memory(&live).unwrap();
+            let data = V561DataRoot::open(root.path()).unwrap();
+            let stored = data.workbench_setting(V561WorkbenchSetting::ViewerGiftMemory).unwrap().unwrap();
+            let body = stored.to_string();
+            assert!(!body.contains("same-viewer") && !body.contains("小心心") && !body.contains("room1"));
+            let memory: v561_viewer_memory::GiftMemory = serde_json::from_value(stored).unwrap();
+            let now = v561_viewer_memory::wall_time_ms().unwrap();
+            assert!(memory.active(&v561_viewer_memory::viewer_key("room1", "same-viewer"), now));
+            assert!(!memory.active(&v561_viewer_memory::viewer_key("room2", "same-viewer"), now));
+        }
+        let faq_path = root.path().join("confirmed-faq.json");
+        fs::write(&faq_path, r#"{"version":1,"revision":1,"entries":[{"question":"直播页样例","answer":"测试答复","confirmed":true},{"question":"之后的互动","answer":"第二条答复","confirmed":true}]}"#).unwrap();
+        *live.controller.lock().unwrap() = Some(SelectedSession {
+            controller: None,
+            profile: PathBuf::new(),
+            _profile_files: Vec::new(),
+            faq: confirmed_faq::load(&faq_path),
+            memory: confirmed_faq::Memory::default(),
+        });
+        live_inbox_action(&live, LiveInboxAction::StartVoice, None, None).unwrap();
+        let gift_id = connected.comments[2].event.id;
+        let gift = live_inbox_action(&live, LiveInboxAction::PreviewGift, Some(gift_id), None).unwrap();
+        let gift_review = gift.review.unwrap();
+        assert!(gift_review.gift);
+        assert!(gift_review.answer.contains("小心心"));
+        assert!(live_inbox_action(&live, LiveInboxAction::PreviewGift, Some(gift_id), None).is_err());
+        let enabled_gifts = live_inbox_action(&live, LiveInboxAction::EnableAutoGifts, None, None).unwrap();
+        assert!(enabled_gifts.auto_gifts);
+        assert!(!advance_auto_social(&live), "must leave the manual gift candidate untouched");
+        let disabled_gifts = live_inbox_action(&live, LiveInboxAction::DisableAutoGifts, None, None).unwrap();
+        assert!(!disabled_gifts.auto_gifts && disabled_gifts.review.is_some());
+        live.live_inbox.lock().unwrap().review = None;
+        let join_id = connected.comments[1].event.id;
+        let welcome = live_inbox_action(&live, LiveInboxAction::PreviewWelcome, Some(join_id), None).unwrap();
+        assert!(welcome.review.as_ref().is_some_and(|review| review.welcome && review.answer.contains("示例")));
+        let enabled_welcome = live_inbox_action(&live, LiveInboxAction::EnableAutoWelcome, None, None).unwrap();
+        assert!(enabled_welcome.auto_welcome && !enabled_welcome.auto_gifts);
+        assert!(!advance_auto_social(&live));
+        live_inbox_action(&live, LiveInboxAction::DisableAutoWelcome, None, None).unwrap();
+        let enabled_follow = live_inbox_action(&live, LiveInboxAction::EnableAutoFollow, None, None).unwrap();
+        assert!(enabled_follow.auto_follow && !enabled_follow.auto_like);
+        let enabled_likes = live_inbox_action(&live, LiveInboxAction::EnableAutoLikes, None, None).unwrap();
+        assert!(enabled_likes.auto_like && enabled_likes.auto_follow);
+        let disabled_follow = live_inbox_action(&live, LiveInboxAction::DisableAutoFollow, None, None).unwrap();
+        assert!(!disabled_follow.auto_follow && disabled_follow.auto_like);
+        live_inbox_action(&live, LiveInboxAction::DisableAutoLikes, None, None).unwrap();
+        live.live_inbox.lock().unwrap().review = None;
+        let enabled = live_inbox_action(&live, LiveInboxAction::EnableSmart, None, None).unwrap();
+        assert!(enabled.smart_review && !enabled.auto_speak);
+        tauri::async_runtime::block_on(advance_smart_review(&live));
+        let reviewed = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
+        assert_eq!(reviewed.review.as_ref().unwrap().answer, "测试答复");
+        assert_eq!(serde_json::to_value(&reviewed.comments).unwrap()[0]["state"], "candidate");
+        assert!(reviewed.voice.is_none());
+        live.live_inbox.lock().unwrap().next_smart_review = None;
+        tauri::async_runtime::block_on(advance_smart_review(&live));
+        let reviewed = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
+        assert_eq!(reviewed.queued_reviews, 1);
+        assert_eq!(reviewed.review.as_ref().unwrap().answer, "测试答复");
+        assert_eq!(serde_json::to_value(&reviewed.comments).unwrap()[3]["state"], "queued_review");
+        live.live_inbox.lock().unwrap().review.as_mut().unwrap().event.expires = std::time::Instant::now();
+        let promoted = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
+        assert_eq!(promoted.queued_reviews, 0);
+        assert_eq!(promoted.review.as_ref().unwrap().answer, "第二条答复");
+        let disabled = live_inbox_action(&live, LiveInboxAction::DisableSmart, None, None).unwrap();
+        assert!(!disabled.smart_review && !disabled.auto_speak && disabled.review.is_none());
+        let event = connected.comments[0].event.clone();
+        let now = std::time::Instant::now();
+        let candidate = LiveReview {
+            id: 1,
+            comment_id: event.id,
+            revision: 1,
+            answer: "测试答复".into(),
+            event,
+            round: 2,
+            epoch: 3,
+            request_sequence: 4,
+            voice_only: false,
+            semantic_question: None,
+            conversation: false,
+            gift: false,
+            welcome: false,
+            follow: false,
+            like: false,
+            social_members: Vec::new(),
+            smart_managed: false,
+        };
+        assert!(candidate.matches(1, 3, 4, 2, now));
+        assert!(!candidate.matches(2, 3, 4, 2, now));
+        assert!(!candidate.matches(1, 4, 4, 2, now));
+        assert!(!candidate.matches(1, 3, 5, 2, now));
+        assert!(!candidate.matches(1, 3, 4, 3, now));
+        assert!(!candidate.matches(1, 3, 4, 2, candidate.event.expires));
+        live.live_inbox.lock().unwrap().review = Some(candidate);
+        live.live_inbox.lock().unwrap().voice_mode = true;
+        assert_eq!(
+            live_action(&live, |_| panic!("AV callback must not run")),
+            Err("LIVE_VOICE_ACTIVE".into())
+        );
+        live.controller.lock().unwrap().as_mut().unwrap().faq = Ok(confirmed_faq::ConfirmedFaq::default());
+        let chat = live_inbox_action(&live, LiveInboxAction::StartChat, None, None).unwrap();
+        assert!(chat.conversation && chat.voice_mode && chat.listening);
+        assert!(chat.review.is_none() && chat.comments.is_empty());
+        assert!(!chat.smart_review && !chat.auto_speak);
+        live.controller.lock().unwrap().as_mut().unwrap().faq = confirmed_faq::load(&faq_path);
+        let mixed = live_inbox_action(&live, LiveInboxAction::StartMixed, None, None).unwrap();
+        assert!(mixed.mixed && mixed.conversation && mixed.voice_mode && !mixed.auto_speak);
+        assert_eq!(send(r#"{"platform":"抖音","content":"直播页样例"}"#)["queued"], true);
+        live_inbox_action(&live, LiveInboxAction::EnableSmart, None, None).unwrap();
+        tauri::async_runtime::block_on(advance_smart_review(&live));
+        let mixed = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
+        assert!(mixed.review.is_some_and(|candidate| !candidate.conversation && candidate.answer == "测试答复"));
+        for index in 0..=LIVE_REVIEW_QUEUE_LIMIT {
+            let comment = serde_json::json!({
+                "platform": "抖音", "content": "直播页样例", "uid": format!("queue-{index}"),
+            });
+            assert_eq!(send(&comment.to_string())["queued"], true);
+            live.live_inbox.lock().unwrap().next_smart_review = None;
+            tauri::async_runtime::block_on(advance_smart_review(&live));
+        }
+        let full = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
+        assert!(full.review_queue_full);
+        assert_eq!(full.queued_reviews, LIVE_REVIEW_QUEUE_LIMIT);
+        let rows = serde_json::to_value(&full.comments).unwrap();
+        assert_eq!(rows.as_array().unwrap().last().unwrap()["state"], "pending");
+        live.live_inbox.lock().unwrap().review.as_mut().unwrap().event.expires = std::time::Instant::now();
+        let freed = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
+        assert!(!freed.review_queue_full);
+        assert_eq!(freed.queued_reviews, LIVE_REVIEW_QUEUE_LIMIT - 1);
+        assert_eq!(freed.review.unwrap().comment_id, full.comments[1].event.id);
+        live.live_inbox.lock().unwrap().next_smart_review = None;
+        tauri::async_runtime::block_on(advance_smart_review(&live));
+        assert!(live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap().review_queue_full);
+        let stopped = live_inbox_action(&live, LiveInboxAction::Stop, None, None).unwrap();
+        assert!(
+            !stopped.listening
+                && !stopped.voice_mode
+                && stopped.comments.is_empty()
+                && stopped.review.is_none()
+                && stopped.queued_reviews == 0
+                && !stopped.review_queue_full
+        );
+        {
+            let mut inbox = live.live_inbox.lock().unwrap();
+            inbox.conversation = true;
+            inbox.smart_review = true;
+            inbox.save_conversation_preferences(&live, ConversationPreferences {
+                mode: ConversationMode::Mixed,
+                persona: "  简洁友好  ".into(),
+                remember_gifters: false,
+                ..ConversationPreferences::default()
+            }).unwrap();
+            assert!(!inbox.smart_review);
+            let mut reopened = LiveInbox::default();
+            reopened.load_conversation_preferences(&live).unwrap();
+            let prefs = reopened.conversation_preferences.unwrap();
+            assert!(matches!(prefs.mode, ConversationMode::Mixed));
+            assert_eq!(prefs.persona, "简洁友好");
+            assert!(inbox.save_conversation_preferences(&live, ConversationPreferences {
+                mode: ConversationMode::Business,
+                persona: "字".repeat(241),
+                remember_gifters: false,
+                ..ConversationPreferences::default()
+            }).is_err());
+            inbox.close();
+        }
+        live.trial.lock().unwrap().enter().unwrap();
+        assert!(matches!(
+            live_inbox_action(&live, LiveInboxAction::Start, None, None),
+            Err(error) if error == "TRIAL_ACTIVE"
+        ));
+        assert!(
+            !live_inbox_action(&live, LiveInboxAction::Stop, None, None)
+                .unwrap()
+                .listening
+        );
+    }
+
+    #[test]
+    fn narration_splits_on_sentence_marks_and_merges_beyond_limit() {
+        assert!(split_narration("  \n ").is_empty());
+        assert_eq!(split_narration("只有一句"), vec!["只有一句".to_owned()]);
+        assert_eq!(
+            split_narration("第一句。第二句！第三句?\n\n第四句；"),
+            vec![
+                "第一句。".to_owned(),
+                "第二句！".to_owned(),
+                "第三句?".to_owned(),
+                "第四句；".to_owned()
+            ]
+        );
+        let long = "句。".repeat(NARRATION_SENTENCE_LIMIT + 2);
+        let split = split_narration(&long);
+        assert_eq!(split.len(), NARRATION_SENTENCE_LIMIT);
+        assert_eq!(split.last().unwrap().chars().count(), 3 * 2);
+    }
+
+    #[test]
+    fn narration_waits_for_replies_audit_and_device() {
+        let mut inbox = LiveInbox::default();
+        assert!(!narration_ready(&inbox, false));
+        inbox.narration = Some(Narration {
+            sentences: vec!["一句。".into()],
+            next: 0,
+            current: None,
+            failure: None,
+        });
+        assert!(narration_ready(&inbox, false));
+        assert!(!narration_ready(&inbox, true));
+        inbox.narration.as_mut().unwrap().failure = Some("TTS_FAILED".into());
+        assert!(!narration_ready(&inbox, false));
+        inbox.narration.as_mut().unwrap().failure = None;
+        inbox.smart_inflight = Some(1);
+        assert!(!narration_ready(&inbox, false));
+        inbox.smart_inflight = None;
+        inbox.queued_reviews.push_back(LiveReview {
+            id: 1,
+            comment_id: 1,
+            revision: 1,
+            answer: "答复".into(),
+            event: v561_danmaku_bridge::Comment::pending(1),
+            round: 0,
+            epoch: 0,
+            request_sequence: 0,
+            voice_only: true,
+            semantic_question: None,
+            conversation: false,
+            gift: false,
+            welcome: false,
+            follow: false,
+            like: false,
+            social_members: Vec::new(),
+            smart_managed: true,
+        });
+        assert!(!narration_ready(&inbox, false));
+    }
+
+    #[test]
+    fn begin_audio_validates_text_and_excludes_busy_sessions() {
+        let root = tempfile::tempdir().unwrap();
+        let live = Live {
+            controller: Mutex::default(),
+            runtime: PathBuf::new(),
+            data: Ok(V561DataRoot::open(root.path()).unwrap()),
+            importing: Arc::default(),
+            trial: Mutex::default(),
+            live_inbox: Mutex::default(),
+            error: Mutex::default(),
+            drill: Mutex::default(),
+            recording: Mutex::default(),
+        };
+        assert_eq!(begin_audio_live(&live, "  ".into()), Err("TEXT_INVALID".into()));
+        let oversized = "字".repeat(1025);
+        assert_eq!(begin_audio_live(&live, oversized), Err("TEXT_INVALID".into()));
+        assert_eq!(
+            begin_audio_live(&live, "大家好。".into()),
+            Err("CONFIG_REQUIRED".into())
+        );
+        live.live_inbox.lock().unwrap().narration = Some(Narration {
+            sentences: vec!["一句。".into()],
+            next: 0,
+            current: None,
+            failure: None,
+        });
+        assert_eq!(
+            begin_audio_live(&live, "大家好。".into()),
+            Err("LIVE_VOICE_ACTIVE".into())
+        );
+        assert_eq!(
+            live_action(&live, |_| panic!("AV callback must not run")),
+            Err("LIVE_VOICE_ACTIVE".into())
+        );
+        live.trial.lock().unwrap().enter().unwrap();
+        live.live_inbox.lock().unwrap().narration = None;
+        assert_eq!(
+            begin_audio_live(&live, "大家好。".into()),
+            Err("TRIAL_ACTIVE".into())
+        );
+    }
+
+    #[test]
+    fn conversation_defaults_are_mixed_and_auto_fallback() {
+        let prefs = ConversationPreferences::default();
+        assert!(matches!(prefs.mode, ConversationMode::Mixed));
+        assert!(prefs.speak_refusal, "LLM failures must speak a fallback by default");
+        let legacy: ConversationPreferences = serde_json::from_str("{}").unwrap();
+        assert!(matches!(legacy.mode, ConversationMode::Mixed));
+        assert!(legacy.speak_refusal);
+    }
+
+    #[test]
+    fn llm_failure_stages_refusal_candidate_instead_of_needs_human() {
+        let bridge = v561_danmaku_bridge::Bridge::test_bridge(vec![
+            v561_danmaku_bridge::Comment::pending(9),
+        ]);
+        let mut inbox = LiveInbox {
+            bridge: Some(bridge),
+            conversation_preferences: Some(ConversationPreferences::default()),
+            ..Default::default()
+        };
+        assert!(stage_llm_fallback(&mut inbox, 9, std::time::Instant::now()));
+        let review = inbox.review.expect("fallback staged");
+        assert_eq!(review.comment_id, 9);
+        assert!(review.conversation && review.smart_managed);
+        assert_eq!(review.answer, DEFAULT_REFUSAL);
+        assert!(inbox.bridge.as_ref().is_some_and(|bridge| bridge.running()));
+    }
+
+    #[test]
+    fn reply_rules_validate_bounds_and_guard_output() {
+        let prefs = ConversationPreferences::default();
+        assert!(prefs.reply_permitted(&"字".repeat(96)));
+        assert!(prefs.reply_permitted("正常回复"));
+        assert_eq!(prefs.refusal_text(), DEFAULT_REFUSAL);
+
+        let limited = ConversationPreferences {
+            max_reply_chars: Some(16),
+            ..Default::default()
+        }
+        .normalize()
+        .unwrap();
+        assert!(limited.reply_permitted(&"字".repeat(16)));
+        assert!(!limited.reply_permitted(&"字".repeat(17)));
+
+        let blocked = ConversationPreferences {
+            blocked_words: vec![" 加微信 ".into(), "加微信".into(), "刷单".into()],
+            ..Default::default()
+        }
+        .normalize()
+        .unwrap();
+        assert_eq!(blocked.blocked_words, vec!["加微信".to_owned(), "刷单".to_owned()]);
+        assert!(!blocked.reply_permitted("请加微信有优惠"));
+        assert!(blocked.blocks("私聊加微信"));
+        assert!(!blocked.blocks("正常使用"));
+
+        assert!(ConversationPreferences { max_reply_chars: Some(97), ..Default::default() }.normalize().is_err());
+        assert!(ConversationPreferences { max_reply_chars: Some(15), ..Default::default() }.normalize().is_err());
+        assert!(ConversationPreferences { rules: "字".repeat(481), ..Default::default() }.normalize().is_err());
+        assert!(ConversationPreferences { refusal: "字".repeat(97), ..Default::default() }.normalize().is_err());
+        assert!(ConversationPreferences {
+            blocked_words: vec!["词".repeat(33)],
+            ..Default::default()
+        }.normalize().is_err());
+        let custom = ConversationPreferences {
+            refusal: "稍后请主播解答。".into(),
+            speak_refusal: true,
+            ..Default::default()
+        }
+        .normalize()
+        .unwrap();
+        assert_eq!(custom.refusal_text(), "稍后请主播解答。");
+    }
+}
+
+fn begin_audio_live(live: &Live, text: String) -> Result<(), String> {
+    if text.trim().is_empty() || text.chars().count() > 1024 || text.len() > 4096 {
+        return Err("TEXT_INVALID".into());
+    }
+    let sentences = split_narration(&text);
+    if sentences.is_empty() {
+        return Err("TEXT_INVALID".into());
+    }
+    let mode = {
+        let trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+        if trial.opened
+            || trial
+                .audio
+                .as_ref()
+                .is_some_and(|audio| audio.status().busy)
+        {
+            return Err("TRIAL_ACTIVE".into());
+        }
+        let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+        if inbox.voice_mode || inbox.voice_busy() || inbox.narration.is_some() {
+            return Err("LIVE_VOICE_ACTIVE".into());
+        }
+        let guard = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+        let selected = guard.as_ref().ok_or("CONFIG_REQUIRED")?;
+        if selected
+            .controller
+            .as_ref()
+            .is_some_and(|controller| controller.status().busy)
+        {
+            return Err("BUSY".into());
+        }
+        // Fail fast on configuration-level errors; TTS service reachability
+        // is exercised by the first narration sentence and reported honestly.
+        voice_output(selected)?;
+        inbox.narration = Some(Narration {
+            sentences,
+            next: 0,
+            current: None,
+            failure: None,
+        });
+        let _ = inbox.load_conversation_preferences(live);
+        inbox
+            .conversation_preferences
+            .as_ref()
+            .map(|prefs| prefs.mode)
+            .unwrap_or_default()
+    };
+    // Danmaku bridge and voice interaction are best-effort: narration must
+    // still run when the bridge is not configured, with listening state
+    // reported honestly by the inbox view.
+    let start = match mode {
+        ConversationMode::Business => LiveInboxAction::StartVoice,
+        ConversationMode::Chat => LiveInboxAction::StartChat,
+        ConversationMode::Mixed => LiveInboxAction::StartMixed,
+    };
+    if live_inbox_action(live, start, None, None).is_ok() {
+        let _ = live_inbox_action(live, LiveInboxAction::EnableSmart, None, None);
+        let _ = live_inbox_action(live, LiveInboxAction::EnableAutoSpeak, None, None);
+    }
+    advance_narration(live)
+}
+
+#[tauri::command]
+fn v561_live_begin_audio(text: String, live: tauri::State<Live>) -> Result<(), String> {
+    begin_audio_live(&live, text)
+}
+
 #[tauri::command]
 fn v561_live_stop(live: tauri::State<Live>) {
     if let Ok(c) = controller(&live) {
         c.stop();
     }
+    close_live_inbox(&live);
+    if let Ok(mut drill) = live.drill.lock() {
+        drill.disable();
+    }
+    if let Ok(mut guard) = live.controller.try_lock()
+        && let Some(selected) = guard.as_mut()
+    {
+        selected.memory = confirmed_faq::Memory::default();
+    }
 }
 fn load(live: &Live, profile: PathBuf) -> Result<(), String> {
+    let trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+    if trial.opened
+        || trial
+            .audio
+            .as_ref()
+            .is_some_and(|audio| audio.status().busy)
+    {
+        return Err("TRIAL_ACTIVE".into());
+    }
+    let inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+    if inbox.voice_busy() || inbox.narration.is_some() {
+        return Err("LIVE_VOICE_ACTIVE".into());
+    }
+    drop(inbox);
     let data = live.data.as_ref().map_err(Clone::clone)?;
     let logs = data.logs_dir().map_err(|_| "DATA_ROOT_UNAVAILABLE")?;
+    let faq = v561_faq_catalog::published(data).map_err(|_| "FAQ_CONFIG_INVALID");
     if controller(live).is_ok_and(|c| c.status().busy) {
         return Err("BUSY".into());
-    }
-    if let Ok(old) = controller(live) {
-        old.shutdown_wait()?;
     }
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|_| "CLOCK_FAILED")?
         .as_nanos();
-    let next = Controller::new(
-        live.runtime.join("v561_live_control.exe"),
-        live.runtime.join("nai-v561-stream-audio-output.exe"),
-        profile.clone(),
-        logs.join("operator-artifacts")
-            .join(format!("session-{stamp}")),
-    )?;
-    *live.controller.lock().map_err(|_| "STATE_FAILED")? = Some((Arc::new(next), profile));
-    *live.error.lock().map_err(|_| "STATE_FAILED")? = String::new();
+    let mut values = read_setup_config(&profile, 32768).ok_or("CONFIG_INVALID")?;
+    let mut profile_files = Vec::new();
+    let settings = speech_model_state(data)?;
+    let semantic = active_text_model(data)?;
+    let cache = data_path(data, "cache")?;
+    if let Some(saved) = settings {
+        let catalog = v561_tts_settings::Catalog::from_value(saved)?;
+        let draft = catalog.active().ok_or("TTS_CONFIG_INVALID")?;
+        let speech = v561_tts_settings::staged(&cache, &draft.config()?)?;
+        let object = values.as_object_mut().ok_or("CONFIG_INVALID")?;
+        object.insert("tts_config".into(), serde_json::json!(speech.path()));
+        profile_files.push(speech);
+    }
+    let has_semantic = semantic.is_some();
+    if let Some(config) = semantic {
+        values
+            .as_object_mut()
+            .ok_or("CONFIG_INVALID")?
+            .insert("llm".into(), config.live_value());
+    }
+    let profile = if !profile_files.is_empty() || has_semantic {
+        let snapshot = v561_tts_settings::staged(&cache, &values)?;
+        let path = snapshot.path().to_owned();
+        profile_files.push(snapshot);
+        path
+    } else {
+        profile
+    };
+    let configured = values
+        .get("avatar_config")
+        .and_then(|value| value.as_str())
+        .is_some();
+    let status = if configured {
+        ""
+    } else {
+        "VIDEO_CONFIG_REQUIRED"
+    };
+    close_live_inbox(live);
+    if let Ok(old) = controller(live) {
+        old.shutdown_wait()?;
+    }
+    let next = if configured {
+        let executable = std::env::current_exe().map_err(|_| "PROGRAMS_MISSING")?;
+        Some(Arc::new(Controller::new(
+            executable.clone(),
+            executable,
+            profile.clone(),
+            logs.join("operator-artifacts")
+                .join(format!("session-{stamp}")),
+        )?))
+    } else {
+        let speech = values
+            .get("tts_config")
+            .and_then(|path| path.as_str())
+            .map(PathBuf::from)
+            .ok_or("CONFIG_INVALID")?;
+        if !speech.is_absolute() || !speech.is_file() {
+            return Err("CONFIG_INVALID".into());
+        }
+        None
+    };
+    let mut drill = live.drill.lock().map_err(|_| "STATE_FAILED")?;
+    drill.disable();
+    *live.controller.lock().map_err(|_| "STATE_FAILED")? = Some(SelectedSession {
+        controller: next,
+        profile,
+        _profile_files: profile_files,
+        faq,
+        memory: confirmed_faq::Memory::default(),
+    });
+    *live.error.lock().map_err(|_| "STATE_FAILED")? = status.into();
     Ok(())
 }
 
@@ -128,7 +3433,7 @@ fn read_setup_config(path: &Path, max_bytes: u64) -> Option<serde_json::Value> {
     serde_json::from_slice(&bytes).ok()
 }
 
-fn setup_checks(profile: &Path) -> Vec<&'static str> {
+fn setup_checks(profile: &Path, check_video: bool) -> Vec<&'static str> {
     let Some(profile) = read_setup_config(profile, 32768) else {
         return vec!["CONFIG_INVALID"];
     };
@@ -138,15 +3443,24 @@ fn setup_checks(profile: &Path) -> Vec<&'static str> {
     };
     let mut issues = Vec::new();
     let speech = read_config("tts_config")
-        .and_then(|config| config.get("endpoint")?.as_str().map(str::to_owned))
+        .and_then(|config| serde_json::from_value::<nai_llm_openai::cosyvoice::Config>(config).ok())
         .ok_or(WorkbenchError::InvalidArgument)
-        .and_then(|endpoint| nai_llm_openai::cosyvoice::probe_health(&endpoint));
+        .and_then(|config| match &config.provider {
+            nai_llm_openai::cosyvoice::ProviderSpec::Qwen(qwen) => {
+                qwen.check(&config.endpoint, config.deadline_ms)
+            }
+            nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(voice) => {
+                voice.check(&config.endpoint, config.deadline_ms)
+            }
+        });
     match speech {
-        Ok(false) => {}
-        Ok(true) => issues.push("SETUP_TTS_BUSY"),
+        Ok(()) => {}
         Err(WorkbenchError::InvalidArgument) => issues.push("SETUP_TTS_CONFIG"),
         Err(WorkbenchError::CapabilityUnavailable) => issues.push("SETUP_TTS_OFFLINE"),
         Err(_) => issues.push("SETUP_TTS_HEALTH_INVALID"),
+    }
+    if !check_video {
+        return issues;
     }
     match read_config("avatar_config") {
         Some(config) => {
@@ -183,14 +3497,14 @@ async fn v561_live_setup_checks(live: tauri::State<'_, Live>) -> Result<Vec<&'st
         .lock()
         .map_err(|_| "STATE_FAILED")?
         .as_ref()
-        .map(|(_, profile)| profile.clone());
-    let profile = profile.ok_or_else(|| {
+        .map(|selected| (selected.profile.clone(), selected.controller.is_some()));
+    let (profile, check_video) = profile.ok_or_else(|| {
         live.error
             .lock()
             .map(|code| code.clone())
             .unwrap_or_else(|_| "STATE_FAILED".into())
     })?;
-    tauri::async_runtime::spawn_blocking(move || setup_checks(&profile))
+    tauri::async_runtime::spawn_blocking(move || setup_checks(&profile, check_video))
         .await
         .map_err(|_| "STATE_FAILED".into())
 }
@@ -278,31 +3592,16 @@ fn write_json(path: &Path, value: &serde_json::Value) -> Result<(), String> {
     let bytes = serde_json::to_vec_pretty(value).map_err(|_| "DEFAULT_SERIALIZE_FAILED")?;
     fs::write(path, bytes).map_err(|_| "DEFAULT_WRITE_FAILED".into())
 }
-fn reference_wav(path: &Path, source: &Path) -> Result<(), String> {
-    if source.is_file() {
-        fs::copy(source, path).map_err(|_| "DEFAULT_WRITE_FAILED")?;
-        return Ok(());
-    }
-    // One second of 24 kHz mono silence; a technical reference, not a licensed voice.
-    let samples = 24_000u32;
-    let data_len = samples * 2;
-    let mut wav = Vec::with_capacity(44 + data_len as usize);
-    wav.extend_from_slice(b"RIFF");
-    wav.extend_from_slice(&(36 + data_len).to_le_bytes());
-    wav.extend_from_slice(b"WAVEfmt ");
-    wav.extend_from_slice(&16u32.to_le_bytes());
-    wav.extend_from_slice(&1u16.to_le_bytes());
-    wav.extend_from_slice(&1u16.to_le_bytes());
-    wav.extend_from_slice(&samples.to_le_bytes());
-    wav.extend_from_slice(&(samples * 2).to_le_bytes());
-    wav.extend_from_slice(&2u16.to_le_bytes());
-    wav.extend_from_slice(&16u16.to_le_bytes());
-    wav.extend_from_slice(b"data");
-    wav.extend_from_slice(&data_len.to_le_bytes());
-    wav.extend(vec![0u8; data_len as usize]);
-    fs::write(path, wav).map_err(|_| "DEFAULT_WRITE_FAILED".into())
+fn default_config(live: &Live, only_voice: bool) -> Result<PathBuf, String> {
+    default_config_for_portrait(live, only_voice, None, None)
 }
-fn default_config(live: &Live) -> Result<PathBuf, String> {
+
+fn default_config_for_portrait(
+    live: &Live,
+    only_voice: bool,
+    selected_portrait: Option<PathBuf>,
+    selected_model: Option<PathBuf>,
+) -> Result<PathBuf, String> {
     use sha2::{Digest, Sha256};
     // Geometry and sentence length are shared by the avatar config, the TTS
     // limits and the prepared-cache budget; keeping them in one place stops the
@@ -313,16 +3612,50 @@ fn default_config(live: &Live) -> Result<PathBuf, String> {
     const MAX_SAMPLES: u64 = 144_000;
     const SAMPLES_PER_FRAME: u64 = 960;
     let data = live.data.as_ref().map_err(Clone::clone)?;
+    if only_voice {
+        let tts = data_path(data, "cache/voice-only-tts.json")?;
+        let profile = data_path(data, "cache/voice-only-session.json")?;
+        if !tts.is_file() {
+            write_json(
+                &tts,
+                &serde_json::json!({
+                    "endpoint": "http://127.0.0.1:50000/v1",
+                    "provider": {"audiocpp": {"model": "cosyvoice3", "voice": "", "language": "chinese"}},
+                    "deadline_ms": 30000,
+                    "max_samples": MAX_SAMPLES
+                }),
+            )?;
+        }
+        if !profile.is_file() {
+            write_json(&profile, &serde_json::json!({"tts_config": tts}))?;
+        }
+        return Ok(profile);
+    }
     let root = find_root(&live.runtime).ok_or("DEFAULT_ASSETS_MISSING")?;
     let python = python_executable(&root)?;
 
     // FlashHeadPipeline joins `Model_Lite` and `VAE_LTX` onto checkpoint_dir,
     // so this must be the model family root rather than the Lite subfolder.
-    let model_dir = root.join("target-windows/models/SoulX-FlashHead-1_3B");
+    let model_dir =
+        selected_model.unwrap_or_else(|| root.join("target-windows/models/SoulX-FlashHead-1_3B"));
     let model_lite = model_dir.join("Model_Lite");
     let model_vae = model_dir.join("VAE_LTX");
     let wav2vec_dir = root.join("target-windows/models/wav2vec2-base-960h");
-    let portrait = root.join("docs/jjf.jpg");
+    let portrait = selected_portrait.ok_or("PORTRAIT_MISSING")?;
+    if !portrait.is_absolute()
+        || !portrait
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                ["jpg", "jpeg", "png"]
+                    .iter()
+                    .any(|allowed| ext.eq_ignore_ascii_case(allowed))
+            })
+        || !fs::symlink_metadata(&portrait)
+            .is_ok_and(|info| info.is_file() && info.len() > 0 && info.len() <= 20 * 1024 * 1024)
+    {
+        return Err("PORTRAIT_MISSING".into());
+    }
     // Resident::start requires this exact file name (avatar_stream wire protocol).
     let worker = root.join("scripts/flashhead_stream_worker.py");
     let scripts = root.join("scripts");
@@ -331,7 +3664,6 @@ fn default_config(live: &Live) -> Result<PathBuf, String> {
     // working directory, so upstream_dir must be the checked-out upstream
     // package, not the repo's `scripts` (which only holds our glue modules).
     let upstream = root.join("target-windows/flashhead-upstream");
-    let source_wav = root.join("target-windows/v561-qwen-restart-check.wav");
     for (path, code) in [
         (&model_dir, "MODEL_MISSING"),
         (&model_lite, "MODEL_LITE_MISSING"),
@@ -363,9 +3695,7 @@ fn default_config(live: &Live) -> Result<PathBuf, String> {
         return Err("MAPPING_READER_MISSING".into());
     }
     let temp_dir = data_path(data, "cache/avatar-temp")?;
-    let reference_file = data_path(data, "cache/default-reference.wav")?;
     fs::create_dir_all(&temp_dir).map_err(|_| "DEFAULT_WRITE_FAILED")?;
-    reference_wav(&reference_file, &source_wav)?;
 
     write_json(
         &avatar_config,
@@ -395,9 +3725,8 @@ fn default_config(live: &Live) -> Result<PathBuf, String> {
     write_json(
         &tts_config,
         &serde_json::json!({
-            "endpoint": "http://127.0.0.1:50000/inference_zero_shot",
-            "reference_file": reference_file,
-            "prompt_text": "你好，这是数字人直播。<|endofprompt|>",
+            "endpoint": "http://127.0.0.1:50000/v1",
+            "provider": {"audiocpp": {"model": "cosyvoice3", "voice": "", "language": "chinese"}},
             "deadline_ms": 30000,
             "max_samples": MAX_SAMPLES
         }),
@@ -425,7 +3754,11 @@ fn default_config(live: &Live) -> Result<PathBuf, String> {
             // faster than realtime. A 0.1s prefill starved the device on every
             // play (NAI_STREAM_DEVICE_UNDERRUN); 2s completes.
             "prefill_samples": 48000,
-            "tts_warmup_text": "你好，这是数字人直播。",
+            // Warmup must fit the 6s per-sentence bound with margin: the
+            // previous sentence rendered at 6.12s with this preset pace and
+            // died on the sample cap; 2-char greetings render near-empty
+            // (0.1s) and fail the floor instead. 1.64s measured.
+            "tts_warmup_text": "大家好，欢迎。",
             "prepared_cache": {
                 "max_bytes": sentence_bytes,
                 "ttl_ms": 600000,
@@ -438,26 +3771,169 @@ fn default_config(live: &Live) -> Result<PathBuf, String> {
     Ok(profile)
 }
 #[tauri::command]
-fn v561_live_default_config(live: tauri::State<'_, Live>) -> Result<(), String> {
-    let profile = default_config(&live)?;
-    load(&live, profile)
+async fn v561_live_default_config(
+    app: tauri::AppHandle,
+    request: v561_visual_settings::Request,
+) -> Result<v561_visual_settings::VisualView, String> {
+    use tauri::Manager;
+    use v561_visual_settings::Request;
+    let path = match &request {
+        Request::ChooseModel => rfd::AsyncFileDialog::new()
+            .set_title("选择 FlashHead 模型目录")
+            .pick_folder()
+            .await
+            .map(|entry| entry.path().to_owned()),
+        Request::ImportPortrait { authorized: true } => rfd::AsyncFileDialog::new()
+            .set_title("选择已获授权的数字人肖像")
+            .add_filter("肖像图片", &["png", "jpg", "jpeg"])
+            .pick_file()
+            .await
+            .map(|entry| entry.path().to_owned()),
+        _ => None,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        v561_visual_settings::operation(&app.state::<Live>(), request, path)
+    })
+    .await
+    .map_err(|_| "STATE_FAILED")?
 }
+
 #[tauri::command]
-async fn v561_live_config(live: tauri::State<'_, Live>) -> Result<(), String> {
+async fn v561_live_config(
+    live: tauri::State<'_, Live>,
+    export_examples: Option<bool>,
+) -> Result<Option<PathBuf>, String> {
+    if export_examples.unwrap_or(false) {
+        let Some(folder) = rfd::AsyncFileDialog::new()
+            .set_title("选择音画 JSON 示例的保存位置")
+            .pick_folder()
+            .await
+        else {
+            return Ok(None);
+        };
+        let destination = folder.path().join("nai-live-session-examples");
+        return tauri::async_runtime::spawn_blocking(move || export_live_examples(destination))
+            .await
+            .map_err(|_| "CONFIG_EXAMPLE_EXPORT_FAILED")?
+            .map(Some);
+    }
     if controller(&live).is_ok_and(|c| c.status().busy) {
         return Err("BUSY".into());
     }
     if let Some(path) = rfd::AsyncFileDialog::new()
-        .set_title("选择本机音画装配配置")
-        .add_filter("音画配置", &["json"])
+        .set_title("选择 NAI 音画会话 JSON，例如 live-session.json")
+        .add_filter("音画会话 JSON", &["json"])
         .pick_file()
         .await
     {
         load(&live, path.path().to_path_buf())?;
     }
-    Ok(())
+    Ok(None)
 }
 
+fn export_live_examples(destination: PathBuf) -> Result<PathBuf, String> {
+    const ERROR: &str = "CONFIG_EXAMPLE_EXPORT_FAILED";
+    let parent = destination.parent().ok_or(ERROR)?;
+    let draft = tempfile::tempdir_in(parent).map_err(|_| ERROR)?;
+    for (name, bytes) in [
+        (
+            "live-session.example.json",
+            include_str!("../../../../docs/examples/v561-live-session/live-session.example.json"),
+        ),
+        (
+            "avatar.example.json",
+            include_str!("../../../../docs/examples/v561-live-session/avatar.example.json"),
+        ),
+        (
+            "tts-cosyvoice.example.json",
+            include_str!("../../../../docs/examples/v561-live-session/tts-cosyvoice.example.json"),
+        ),
+        (
+            "tts-qwen.example.json",
+            include_str!("../../../../docs/examples/v561-live-session/tts-qwen.example.json"),
+        ),
+        (
+            "README.md",
+            include_str!("../../../../docs/examples/v561-live-session/README.md"),
+        ),
+    ] {
+        fs::write(draft.path().join(name), bytes).map_err(|_| ERROR)?;
+    }
+    if destination.exists() {
+        return Err("CONFIG_EXAMPLE_ALREADY_EXISTS".into());
+    }
+    // This native command runs on Windows, where rename does not replace directories.
+    fs::rename(draft.path(), &destination).map_err(|_| ERROR)?;
+    Ok(destination)
+}
+
+#[cfg(test)]
+mod live_example_tests {
+    use super::*;
+
+    #[test]
+    fn exports_complete_examples_and_preserves_existing_destination() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = parent.path().join("nai-live-session-examples");
+        export_live_examples(folder.clone()).unwrap();
+        let profile = fs::read(folder.join("live-session.example.json")).unwrap();
+        serde_json::from_slice::<nai_workbench_engine::v561_live_control::Profile>(&profile)
+            .unwrap();
+        assert!(folder.join("README.md").is_file());
+        assert!(folder.join("avatar.example.json").is_file());
+        assert!(folder.join("tts-cosyvoice.example.json").is_file());
+        assert!(folder.join("tts-qwen.example.json").is_file());
+        assert_eq!(
+            export_live_examples(folder.clone()),
+            Err("CONFIG_EXAMPLE_ALREADY_EXISTS".into())
+        );
+        assert_eq!(
+            fs::read(folder.join("live-session.example.json")).unwrap(),
+            profile
+        );
+    }
+}
+
+#[tauri::command]
+async fn v561_video_catalog(
+    request: v561_video_library::Request,
+    live: tauri::State<'_, Live>,
+) -> Result<v561_video_library::Catalog, String> {
+    use v561_video_library::{Request, checked_category};
+
+    let data = live.data.as_ref().map_err(Clone::clone)?;
+    let root = data_path(data, "assets/videos")?;
+    let data = data.clone();
+    let importing = Arc::clone(&live.importing);
+    let source = if let Request::Import { category } = &request {
+        checked_category(category)?;
+        rfd::AsyncFileDialog::new()
+            .set_title("选择要复制到视频库的视频")
+            .add_filter("视频", &["mp4", "mov", "mkv", "webm"])
+            .pick_file()
+            .await
+            .map(|file| file.path().to_owned())
+    } else if matches!(request, Request::AddReference) {
+        rfd::AsyncFileDialog::new()
+            .set_title("选择视频引用目录")
+            .pick_folder()
+            .await
+            .map(|folder| folder.path().to_owned())
+    } else {
+        None
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = importing.try_lock().map_err(|_| "BUSY")?;
+        match fs::create_dir(&root) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(_) => return Err("VIDEO_LIBRARY_IO".to_owned()),
+        }
+        v561_video_library::references(&root, &data, request, source)
+    })
+    .await
+    .map_err(|_| "STATE_FAILED")?
+}
 #[tauri::command]
 async fn v561_live_import_knowledge(
     source: String,
@@ -561,6 +4037,10 @@ fn setup() -> Live {
         ),
         data,
         importing: Arc::new(Mutex::new(())),
+        trial: Mutex::new(v561_trial::Trial::default()),
+        recording: Mutex::new(None),
+        live_inbox: Mutex::default(),
+        drill: Mutex::default(),
     };
     let Ok(data) = &live.data else { return live };
     if profile.is_none() {
@@ -568,8 +4048,12 @@ fn setup() -> Live {
             && default.is_file()
         {
             profile = Some(default);
+        } else if let Ok(voice) = data.resolve("cache/voice-only-session.json")
+            && voice.is_file()
+        {
+            profile = Some(voice);
         } else {
-            match default_config(&live) {
+            match default_config(&live, true) {
                 Ok(path) => profile = Some(path),
                 Err(code) => *live.error.lock().unwrap() = code,
             }
@@ -583,6 +4067,54 @@ fn setup() -> Live {
     live
 }
 fn main() {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args
+        .first()
+        .is_some_and(|arg| arg == "--private-video-control")
+    {
+        #[cfg(windows)]
+        if args.len() == 4
+            && std::env::current_exe().ok().as_deref() == Some(Path::new(&args[2]))
+            && nai_workbench_engine::v561_live_control::run(
+                Path::new(&args[1]),
+                Path::new(&args[2]),
+                Path::new(&args[3]),
+            )
+            .is_ok()
+        {
+            return;
+        }
+        std::process::exit(1);
+    }
+    if args.first().is_some_and(|arg| arg == "--pipe") {
+        if nai_public_output_keeper::v561_stream_audio_output::run().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
+    if args
+        .first()
+        .is_some_and(|arg| arg == "--private-audition-control")
+    {
+        if args.len() != 6
+            || args[1] != "--config"
+            || args[3] != "--audio-output"
+            || args[5] != "--sealed-sentence"
+            || std::env::current_exe().ok().as_deref() != Some(Path::new(&args[4]))
+        {
+            std::process::exit(2);
+        }
+        if nai_workbench_engine::v561_audition_control::run_with_mode(
+            PathBuf::from(&args[2]),
+            PathBuf::from(&args[4]),
+            true,
+        )
+        .is_err()
+        {
+            std::process::exit(1);
+        }
+        return;
+    }
     use tauri::Manager;
     let mut context = tauri::generate_context!("v561-voice/tauri.conf.json");
     let live = setup();
@@ -597,16 +4129,34 @@ fn main() {
         .manage(live)
         .invoke_handler(tauri::generate_handler![
             v561_live_status,
+            v561_trial_enter,
+            v561_trial_control,
+            v561_trial_semantic,
+            v561_semantic_settings,
+            v561_tts_settings,
+            v561_tts_voices,
+            v561_voice_library,
+            v561_voice_record,
+            v561_trial_status,
             v561_live_prepare,
             v561_live_begin_local,
+            v561_live_begin_audio,
+            v561_local_scene,
             v561_live_start,
             v561_live_prepare_content,
             v561_live_play_prepared,
             v561_live_ask,
+            v561_faq_preview,
+            v561_faq_drill,
+            v561_faq_replay,
+            v561_chat_config,
+            v561_confirmed_faq_catalog,
+            v561_live_inbox,
             v561_live_stop,
             v561_live_config,
             v561_live_default_config,
             v561_live_setup_checks,
+            v561_video_catalog,
             v561_live_import_knowledge
         ])
         .build(context)
@@ -615,9 +4165,12 @@ fn main() {
             if matches!(
                 event,
                 tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
-            ) && let Ok(c) = controller(&app.state::<Live>())
-            {
-                c.stop();
+            ) {
+                let live = app.state::<Live>();
+                if let Ok(c) = controller(&live) {
+                    c.stop();
+                }
+                close_live_inbox(&live);
             }
         });
 }

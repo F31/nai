@@ -1,0 +1,82 @@
+use super::*;
+use std::time::{Duration, Instant};
+
+#[test]
+#[ignore = "operator-authorized real room and local voice device"]
+fn real_same_room_voice_receipt_and_stop() {
+    let root = PathBuf::from(std::env::var_os("NAI_SAME_ROOM_ROOT").expect("验收数据目录"));
+    let tts = root.join("tts.json");
+    fs::write(&tts, serde_json::to_vec(&serde_json::json!({
+        "endpoint": "http://127.0.0.1:50000/v1",
+        "provider": {"audiocpp": {"model": "cosyvoice3", "voice": "", "language": "chinese"}},
+        "deadline_ms": 30000,
+        "max_samples": 480000
+    })).unwrap()).unwrap();
+    let profile = root.join("session.json");
+    fs::write(&profile, serde_json::to_vec(&serde_json::json!({"tts_config":tts})).unwrap()).unwrap();
+    let faq = confirmed_faq::compile(serde_json::from_value(serde_json::json!({
+        "version": 1, "revision": 1, "entries": [
+            {"question":"请做一次纯语音完播测试","answer":"你好，这是数字人直播。","confirmed":true},
+            {"question":"请做一次纯语音中途停止测试","answer":"现在开始纯语音停播测试。","confirmed":true}
+        ]
+    })).unwrap()).unwrap();
+    let live = Live {
+        controller: Mutex::new(Some(SelectedSession {
+            controller: None, profile, _profile_files: Vec::new(), faq: Ok(faq),
+            memory: confirmed_faq::Memory::default(),
+        })),
+        runtime: root.clone(),
+        data: Ok(V561DataRoot::open(&root).unwrap()),
+        importing: Arc::default(), trial: Mutex::default(), live_inbox: Mutex::default(),
+        error: Mutex::default(), drill: Mutex::default(), recording: Mutex::default(),
+    };
+    let started = live_inbox_action(&live, LiveInboxAction::StartVoice, None, None).unwrap();
+    assert!(started.direct && started.listening && started.voice_mode);
+    let session = Instant::now();
+    let log = |stage, phase, result: serde_json::Value| {
+        println!("{}", serde_json::json!({"stage":stage,"phase":phase,"ms":session.elapsed().as_millis(),"result":result}));
+    };
+    for (phase, question) in [(1, "请做一次纯语音完播测试"), (2, "请做一次纯语音中途停止测试")] {
+        log("waiting_for_operator_comment", phase, serde_json::Value::Null);
+        let deadline = Instant::now() + Duration::from_secs(600);
+        let id = loop {
+            assert!(Instant::now() < deadline, "did not observe the authorized test comment");
+            let event = live.live_inbox.lock().unwrap().bridge.as_ref().unwrap().recent(Instant::now())
+                .unwrap().into_iter().find(|row| row.event.content == question);
+            if let Some(row) = event { break row.event.id; }
+            std::thread::sleep(Duration::from_millis(40));
+        };
+        log("received", phase, serde_json::json!({"event_id":id}));
+        let preview = live_inbox_action(&live, LiveInboxAction::Preview, Some(id), None).unwrap();
+        let review = preview.review.unwrap();
+        assert_eq!(review.revision, 1);
+        log("exact_faq_review", phase, serde_json::json!({"revision":review.revision}));
+        live_inbox_action(&live, LiveInboxAction::Confirm, Some(review.id), None).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(38);
+        let mut stop_at = None;
+        loop {
+            assert!(Instant::now() < deadline, "waiting on device receipt");
+            let event = live.live_inbox.lock().unwrap().voice.as_ref().unwrap().status();
+            if event.played_samples.unwrap_or(0) > 0 && phase == 2 && stop_at.is_none() {
+                log("stop_after_device_samples", phase, serde_json::json!({"played":event.played_samples}));
+                stop_at = Some(Instant::now());
+                live_inbox_action(&live, LiveInboxAction::Stop, None, None).unwrap();
+            }
+            if !event.busy {
+                log("terminal_device_receipt", phase, serde_json::json!({
+                    "code":event.code,"samples":event.samples,"played":event.played_samples,
+                    "stop_ms":stop_at.map(|at| at.elapsed().as_millis()),
+                }));
+                if phase == 1 {
+                    assert!(LiveVoiceView::from(event).completed);
+                } else {
+                    assert!(stop_at.is_some() && event.code == "SOFTWARE_STOPPED");
+                }
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(12));
+        }
+    }
+    let ended = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
+    assert!(!ended.listening && ended.comments.is_empty());
+}

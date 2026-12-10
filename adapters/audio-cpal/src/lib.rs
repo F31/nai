@@ -157,3 +157,4 @@ pub fn open_controlled(
 }
 
 pub mod microphone;
+pub mod recorder;

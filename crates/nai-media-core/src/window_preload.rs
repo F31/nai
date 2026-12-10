@@ -129,6 +129,8 @@ mod tests {
             data_path: p.to_str().unwrap().into(),
             output_id: "00000000-0000-4000-8000-000000000003".into(),
             bundle_sha256: "a".repeat(64),
+            // This test covers read-only loading, not execution admission.
+            ..Default::default()
         };
         assert!(load(t.path(), &x.output_id, &x, &|| Ok(())).is_err());
     }

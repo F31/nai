@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["priority_gifts", "ordinary", "priority"],
+  "properties": {
+    "priority_gifts": {"type": "array", "maxItems": 16, "uniqueItems": true, "items": {"type": "string", "minLength": 1, "maxLength": 32}},
+    "ordinary": {"type": "string", "minLength": 1, "maxLength": 96},
+    "priority": {"type": "string", "minLength": 1, "maxLength": 96},
+    "merge_secs": {"type": "integer", "minimum": 0, "maximum": 10, "default": 3},
+    "merged": {"type": "string", "minLength": 1, "maxLength": 96},
+    "welcome": {"type": "string", "minLength": 1, "maxLength": 96},
+    "welcome_secs": {"type": "integer", "minimum": 0, "maximum": 10, "default": 3}
+  }
+}

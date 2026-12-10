@@ -50,6 +50,16 @@ pub fn stream(
     operation: Operation,
     accept: &mut dyn FnMut(&[u8]) -> Result<(), Error>,
 ) -> Result<Summary, Error> {
+    stream_observed(config, text, operation, accept, |_| {})
+}
+
+pub fn stream_observed(
+    config: &Config,
+    text: &str,
+    operation: Operation,
+    accept: &mut dyn FnMut(&[u8]) -> Result<(), Error>,
+    mut issue: impl FnMut(&'static str),
+) -> Result<Summary, Error> {
     // The floor is monotone - samples only accumulate - so once a clip holds
     // enough of them the verdict can no longer turn out short, and the rest can
     // go straight to the sink. Only the part before that point has to be held,
@@ -61,23 +71,29 @@ pub fn stream(
         let mut held: Vec<u8> = Vec::new();
         let mut speaking = false;
         let mut forwarded = 0u64;
-        let summary = cosyvoice::stream(config, text, operation.clone(), &mut |part: &[u8]| {
-            if speaking {
-                forwarded += (part.len() / 2) as u64;
-                return accept(part);
-            }
-            held.extend_from_slice(part);
-            let buffered = (held.len() / 2) as u64;
-            if buffered >= floor {
-                speaking = true;
-                forwarded = buffered;
-                for chunk in held.chunks(CHUNK_BYTES) {
-                    accept(chunk)?;
+        let summary = cosyvoice::stream_observed(
+            config,
+            text,
+            operation.clone(),
+            &mut |part: &[u8]| {
+                if speaking {
+                    forwarded += (part.len() / 2) as u64;
+                    return accept(part);
                 }
-                held.clear();
-            }
-            Ok(())
-        })?;
+                held.extend_from_slice(part);
+                let buffered = (held.len() / 2) as u64;
+                if buffered >= floor {
+                    speaking = true;
+                    forwarded = buffered;
+                    for chunk in held.chunks(CHUNK_BYTES) {
+                        accept(chunk)?;
+                    }
+                    held.clear();
+                }
+                Ok(())
+            },
+            &mut issue,
+        )?;
         // Only what actually reached the sink counts. If the floor was never
         // crossed nothing was delivered, and reporting the provider's own
         // length here would let a silent sentence pass as a spoken one.

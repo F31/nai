@@ -5,7 +5,7 @@
 //! single-operator, single-room V5.6.1 baseline.
 
 use nai_runtime_core::validate_data_root_path;
-use rusqlite::{Connection, OpenFlags, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -124,6 +124,51 @@ pub struct V561ImportedAsset {
     pub bytes: u64,
 }
 
+#[derive(Clone, Copy)]
+pub enum V561WorkbenchSetting {
+    TextModels,
+    SpeechModels,
+    DouyinChat,
+    TwitchChat,
+    BilibiliChat,
+    WechatChat,
+    KuaishouChat,
+    YoutubeChat,
+    VideoModelDirectory,
+    LivePortrait,
+    VideoReferences,
+    DanmakuBridgeAddress,
+    GiftThanksPolicy,
+    ConversationPreferences,
+    ViewerGiftMemory,
+    ConfirmedFaqCatalog,
+    VoiceServiceManage,
+}
+
+impl V561WorkbenchSetting {
+    fn key(self) -> &'static str {
+        match self {
+            Self::TextModels => "workbench.text_models",
+            Self::SpeechModels => "workbench.speech_models",
+            Self::DouyinChat => "workbench.chat.douyin",
+            Self::TwitchChat => "workbench.chat.twitch",
+            Self::BilibiliChat => "workbench.chat.bilibili",
+            Self::WechatChat => "workbench.chat.wechat",
+            Self::KuaishouChat => "workbench.chat.kuaishou",
+            Self::YoutubeChat => "workbench.chat.youtube",
+            Self::VideoModelDirectory => "workbench.video.model_directory",
+            Self::LivePortrait => "workbench.video.live_portrait",
+            Self::VideoReferences => "workbench.video.references",
+            Self::DanmakuBridgeAddress => "workbench.chat.bridge_address",
+            Self::GiftThanksPolicy => "workbench.chat.gift_thanks",
+            Self::ConversationPreferences => "workbench.chat.conversation_preferences",
+            Self::ViewerGiftMemory => "workbench.chat.viewer_gift_memory",
+            Self::ConfirmedFaqCatalog => "workbench.knowledge.confirmed_faq",
+            Self::VoiceServiceManage => "workbench.speech_service_manage",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct V561DataRoot {
     root: PathBuf,
@@ -221,6 +266,51 @@ impl V561DataRoot {
 
     pub fn db_path(&self) -> Result<PathBuf> {
         self.resolve("nai.db")
+    }
+
+    pub fn workbench_setting(&self, setting: V561WorkbenchSetting) -> Result<Option<Value>> {
+        let conn = Connection::open_with_flags(self.db_path()?, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(std::time::Duration::from_secs(2))?;
+        let stored: Option<String> = conn
+            .query_row(
+                "SELECT value_json FROM settings WHERE key = ?1",
+                [setting.key()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        stored
+            .map(|raw| serde_json::from_str(&raw).map_err(Into::into))
+            .transpose()
+    }
+
+    /// The expected value is the snapshot read from this table, or None for the first write.
+    pub fn compare_workbench_setting(
+        &self,
+        setting: V561WorkbenchSetting,
+        expected: Option<&Value>,
+        value: &Value,
+    ) -> Result<bool> {
+        validate_no_plaintext_secrets(value)?;
+        let json = serde_json::to_string(value)?;
+        if !value.is_object() || json.len() > 192_000 {
+            return Err(V561StoreError::InvalidConfig(
+                "workbench settings size or shape".into(),
+            ));
+        }
+        let conn = Connection::open_with_flags(self.db_path()?, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        conn.busy_timeout(std::time::Duration::from_secs(2))?;
+        let changed = if let Some(expected) = expected {
+            conn.execute(
+                "UPDATE settings SET value_json = ?2, updated_at = ?3 WHERE key = ?1 AND value_json = ?4",
+                params![setting.key(), json, now_ms()?, serde_json::to_string(expected)?],
+            )?
+        } else {
+            conn.execute(
+                "INSERT INTO settings(key, value_json, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO NOTHING",
+                params![setting.key(), json, now_ms()?],
+            )?
+        };
+        Ok(changed == 1)
     }
 
     pub fn assets_dir(&self) -> Result<PathBuf> {
@@ -808,6 +898,38 @@ mod tests {
 
     fn temp_root() -> tempfile::TempDir {
         tempfile::tempdir().expect("temp dir")
+    }
+
+    #[test]
+    fn model_settings_survive_reopen_and_reject_stale_or_secret_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = V561DataRoot::open(dir.path()).unwrap();
+        let key = V561WorkbenchSetting::TextModels;
+        let initial = json!({"api_key_ref":"keyring:nai/llm","model":"first"});
+        let next = json!({"api_key_ref":"keyring:nai/llm","model":"second"});
+        assert!(data.compare_workbench_setting(key, None, &initial).unwrap());
+        assert!(!data.compare_workbench_setting(key, None, &next).unwrap());
+        assert!(
+            data.compare_workbench_setting(key, Some(&initial), &next)
+                .unwrap()
+        );
+        assert!(
+            !data
+                .compare_workbench_setting(key, Some(&initial), &initial)
+                .unwrap()
+        );
+        assert!(
+            data.compare_workbench_setting(key, Some(&next), &json!({"api_key":"synthetic"}))
+                .is_err()
+        );
+        let reopened = V561DataRoot::open(dir.path()).unwrap();
+        assert_eq!(reopened.workbench_setting(key).unwrap(), Some(next));
+        assert_eq!(
+            reopened
+                .workbench_setting(V561WorkbenchSetting::SpeechModels)
+                .unwrap(),
+            None
+        );
     }
 
     #[test]

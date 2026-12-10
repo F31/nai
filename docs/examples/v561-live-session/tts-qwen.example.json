@@ -1,0 +1,12 @@
+{
+  "endpoint": "http://127.0.0.1:8000/v1",
+  "reference_file": "",
+  "prompt_text": "",
+  "qwen": {
+    "model": "qwen3-tts-1.7b-customvoice",
+    "voice": "vivian",
+    "language": "chinese"
+  },
+  "deadline_ms": 30000,
+  "max_samples": 144000
+}

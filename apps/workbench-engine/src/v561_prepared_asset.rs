@@ -93,15 +93,13 @@ pub fn identity(
     if hex(&portrait) != avatar.portrait_sha256 {
         return Err(Error::PermissionDenied);
     }
-    let reference = file_hash(&tts.reference_file, 10485760, op)?;
     let config=serde_json::to_vec(&serde_json::json!({"avatar":avatar,"endpoint":tts.endpoint,
-        "reference_path":tts.reference_file,"prompt":tts.prompt_text,"deadline":tts.deadline_ms,"max_samples":tts.max_samples,
+        "provider":tts.provider,"deadline":tts.deadline_ms,"max_samples":tts.max_samples,
         "sentence_chars":tts.lookahead.max_sentence_chars,"sentence_samples":tts.lookahead.max_sentence_samples})).map_err(|_|Error::ProtocolError)?;
     let mut hash = Sha256::new();
     hash.update(nonce);
     hash.update(config);
     hash.update(text.as_bytes());
-    hash.update(reference);
     hash.update(portrait);
     op.check()?;
     Ok(hash.finalize().into())
@@ -884,10 +882,10 @@ pub(crate) mod tests {
         );
     }
     #[test]
-    fn same_path_reference_changes_and_permission_revoke_do_not_match() {
+    fn changed_identity_expiry_and_permission_revoke_do_not_match() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path();
-        for name in ["python.exe", "reader.exe", "portrait.jpg", "reference.wav"] {
+        for name in ["python.exe", "reader.exe", "portrait.jpg"] {
             std::fs::write(path.join(name), b"original").unwrap();
         }
         let mut avatar = Avatar {
@@ -913,12 +911,17 @@ pub(crate) mod tests {
             safetensors_backend: Default::default(),
         };
         let cfg = Config {
-            endpoint: "http://127.0.0.1:50000/inference_zero_shot".into(),
-            reference_file: path.join("reference.wav"),
-            prompt_text: "<|endofprompt|>参考".into(),
+            endpoint: "http://127.0.0.1:50000/v1".into(),
             deadline_ms: 45000,
             max_samples: 144000,
             lookahead: Default::default(),
+            provider: nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(
+                nai_llm_openai::audiocpp::AudiocppVoice {
+                    model: "cosyvoice3".into(),
+                    voice: "".into(),
+                    language: "chinese".into(),
+                },
+            ),
         };
         let op = Operation::model_task(1000).unwrap();
         let original = identity(&[1; 32], &avatar, &cfg, "测试。", &op).unwrap();
@@ -926,10 +929,19 @@ pub(crate) mod tests {
             original,
             identity(&[2; 32], &avatar, &cfg, "测试。", &op).unwrap()
         );
-        std::fs::write(&cfg.reference_file, b"different").unwrap();
+        // The voice identity binds the whole provider variant: a different
+        // server-side preset selection is a different voice.
+        let mut changed = cfg.clone();
+        changed.provider = nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(
+            nai_llm_openai::audiocpp::AudiocppVoice {
+                model: "cosyvoice3".into(),
+                voice: "named".into(),
+                language: "chinese".into(),
+            },
+        );
         assert_ne!(
             original,
-            identity(&[1; 32], &avatar, &cfg, "测试。", &op).unwrap()
+            identity(&[1; 32], &avatar, &changed, "测试。", &op).unwrap()
         );
         avatar.portrait_authorized = false;
         assert!(identity(&[1; 32], &avatar, &cfg, "测试。", &op).is_err());

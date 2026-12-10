@@ -16,6 +16,8 @@ use std::{
 struct Inner {
     engine: PathBuf,
     audio: PathBuf,
+    sealed_sentence: bool,
+    embedded: bool,
     config: Mutex<Option<PathBuf>>,
     view: Mutex<Event>,
     busy: AtomicBool,
@@ -34,14 +36,37 @@ impl Drop for Controller {
 }
 impl Controller {
     pub fn new(engine: PathBuf, audio: PathBuf, config: Option<PathBuf>) -> Result<Self, String> {
+        Self::with_mode(engine, audio, config, false, false)
+    }
+    pub fn new_private_trial(
+        engine: PathBuf,
+        audio: PathBuf,
+        config: PathBuf,
+    ) -> Result<Self, String> {
+        Self::with_mode(engine, audio, Some(config), true, false)
+    }
+    pub fn new_embedded_trial(workbench: PathBuf, config: PathBuf) -> Result<Self, String> {
+        Self::with_mode(workbench.clone(), workbench, Some(config), true, true)
+    }
+    fn with_mode(
+        engine: PathBuf,
+        audio: PathBuf,
+        config: Option<PathBuf>,
+        sealed_sentence: bool,
+        embedded: bool,
+    ) -> Result<Self, String> {
         for (path, name) in [
             (&engine, "nai-v561-audition-control"),
             (&audio, "nai-v561-stream-audio-output"),
         ] {
             if !path.is_absolute()
                 || !path.is_file()
-                || path.file_name().and_then(|n| n.to_str())
-                    != Some(&format!("{name}{}", std::env::consts::EXE_SUFFIX))
+                || if embedded {
+                    !std::env::current_exe().is_ok_and(|current| current == *path)
+                } else {
+                    path.file_name().and_then(|n| n.to_str())
+                        != Some(&format!("{name}{}", std::env::consts::EXE_SUFFIX))
+                }
             {
                 return Err("PROGRAMS_MISSING".into());
             }
@@ -50,6 +75,8 @@ impl Controller {
             inner: Arc::new(Inner {
                 engine,
                 audio,
+                sealed_sentence,
+                embedded,
                 config: Mutex::new(None),
                 view: Mutex::new(Event {
                     version: 1,
@@ -203,6 +230,18 @@ fn valid(event: &Event) -> bool {
         && event
             .played_samples
             .is_none_or(|n| event.samples.is_some_and(|total| n <= total))
+        && event.timing.as_ref().is_none_or(|timing| {
+            timing.terminal_ms.is_none_or(|terminal| {
+                !event.busy
+                    && matches!(
+                        Kind::try_from(event.kind),
+                        Ok(Kind::Completed | Kind::Cancelled | Kind::Failed)
+                    )
+                    && timing
+                        .device_first_observed_ms
+                        .is_none_or(|first| first <= terminal)
+            })
+        })
         && matches!(
             Kind::try_from(event.kind),
             Ok(Kind::Running
@@ -247,6 +286,9 @@ fn supervise(inner: Arc<Inner>, config: PathBuf, text: String, nonce: u64, id: u
                 command.env(key, value);
             }
         }
+        if inner.embedded {
+            command.arg("--private-audition-control");
+        }
         command
             .arg("--config")
             .arg(config)
@@ -255,6 +297,9 @@ fn supervise(inner: Arc<Inner>, config: PathBuf, text: String, nonce: u64, id: u
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
+        if inner.sealed_sentence {
+            command.arg("--sealed-sentence");
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -406,6 +451,12 @@ fn supervise(inner: Arc<Inner>, config: PathBuf, text: String, nonce: u64, id: u
                 task_id: id,
                 kind: Kind::Cancelled as i32,
                 code: "SOFTWARE_STOPPED".into(),
+                timing: last
+                    .filter(|event| {
+                        event.kind == Kind::Cancelled as i32
+                            && event.request_sequence == command_sequence
+                    })
+                    .and_then(|event| event.timing),
                 ..Default::default()
             });
         }
@@ -438,5 +489,37 @@ fn supervise(inner: Arc<Inner>, config: PathBuf, text: String, nonce: u64, id: u
         && slot.as_ref().is_some_and(|(owner, _)| *owner == id)
     {
         *slot = None;
+    }
+}
+
+#[cfg(test)]
+mod timing_tests {
+    use super::*;
+    use nai_contracts::v561_audition::Timing;
+
+    #[test]
+    fn accepts_untimed_legacy_event_and_rejects_inconsistent_terminal_timing() {
+        let mut event = Event {
+            version: 1,
+            request_sequence: 1,
+            task_id: 1,
+            kind: Kind::Completed as i32,
+            code: "COMPLETED".into(),
+            samples: Some(10),
+            played_samples: Some(10),
+            ..Default::default()
+        };
+        assert!(valid(&event));
+        event.timing = Some(Timing {
+            tts_first_pcm_ms: Some(0),
+            device_first_observed_ms: Some(100),
+            terminal_ms: Some(101),
+        });
+        assert!(valid(&event));
+        event.timing.as_mut().unwrap().terminal_ms = Some(99);
+        assert!(!valid(&event));
+        event.timing.as_mut().unwrap().terminal_ms = Some(101);
+        event.busy = true;
+        assert!(!valid(&event));
     }
 }

@@ -19,6 +19,10 @@ pub struct Request {
     pub text: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "5")]
     pub reply: ::core::option::Option<ReplyText>,
+    #[prost(uint32, optional, tag = "6")]
+    pub automatic_reply_budget_ms: ::core::option::Option<u32>,
+    #[prost(uint64, optional, tag = "7")]
+    pub revoke_automatic_request_sequence: ::core::option::Option<u64>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Event {
@@ -104,6 +108,7 @@ pub enum Command {
     ReplyText = 7,
     Ask = 8,
     PlayPreparedObs = 9,
+    RevokeAutomaticReply = 10,
 }
 impl Command {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -122,6 +127,7 @@ impl Command {
             Self::ReplyText => "COMMAND_REPLY_TEXT",
             Self::Ask => "COMMAND_ASK",
             Self::PlayPreparedObs => "COMMAND_PLAY_PREPARED_OBS",
+            Self::RevokeAutomaticReply => "COMMAND_REVOKE_AUTOMATIC_REPLY",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -137,6 +143,7 @@ impl Command {
             "COMMAND_REPLY_TEXT" => Some(Self::ReplyText),
             "COMMAND_ASK" => Some(Self::Ask),
             "COMMAND_PLAY_PREPARED_OBS" => Some(Self::PlayPreparedObs),
+            "COMMAND_REVOKE_AUTOMATIC_REPLY" => Some(Self::RevokeAutomaticReply),
             _ => None,
         }
     }

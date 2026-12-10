@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "base_url",
+    "model",
+    "deadline_ms"
+  ],
+  "properties": {
+    "base_url": {
+      "type": "string",
+      "maxLength": 2048
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "api_key_ref": {
+      "type": "string",
+      "pattern": "^keyring:[^/]+/[^/]+$"
+    },
+    "deadline_ms": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 15000
+    },
+    "max_answer_chars": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "max_output_tokens": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 256,
+      "maximum": 1024
+    },
+    "credential_cipher": {
+      "type": "object",
+      "required": [
+        "reference",
+        "nonce",
+        "ciphertext"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "reference": {
+          "type": "string",
+          "pattern": "^[a-f0-9-]{36}$"
+        },
+        "nonce": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{24}$"
+        },
+        "ciphertext": {
+          "type": "string",
+          "minLength": 34,
+          "maxLength": 8224,
+          "pattern": "^(?:[a-f0-9]{2})+$"
+        }
+      }
+    }
+  }
+}

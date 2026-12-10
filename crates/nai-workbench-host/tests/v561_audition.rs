@@ -1,8 +1,6 @@
 #![cfg(windows)]
 //! Explicit native supervisor tests: local HTTP fixtures and silent device PCM.
 use nai_contracts::v561_audition::{Event, Kind};
-#[path = "../../../tests/v561/cosyvoice_receipt_fixture.rs"]
-mod completion_fixture;
 use nai_workbench_host::v561_audition::Controller;
 use std::{
     io::{Read, Write},
@@ -11,6 +9,27 @@ use std::{
     sync::mpsc,
     time::{Duration, Instant},
 };
+
+/// RIFF PCM16 mono at the canonical rate: the one-shot body audiocpp serves.
+fn wav(samples: &[i16]) -> Vec<u8> {
+    let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let mut out = Vec::new();
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36u32 + data.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&24000u32.to_le_bytes());
+    out.extend_from_slice(&48000u32.to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(&data);
+    out
+}
 
 fn body(stream: &mut TcpStream) {
     stream
@@ -36,17 +55,19 @@ fn body(stream: &mut TcpStream) {
     stream.read_exact(&mut bytes).unwrap();
 }
 fn complete(stream: &mut TcpStream) {
-    let _=stream.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\nTransfer-Encoding: chunked\r\nX-Sample-Rate: 24000\r\nX-Audio-Channels: 1\r\nX-Audio-Encoding: pcm_s16le\r\nX-Model-Stream: true\r\nX-Nai-Request: 11111111111111111111111111111111\r\nX-Nai-Instance: 22222222222222222222222222222222\r\n\r\n");
-    let _ = stream.write_all(b"4b00\r\n");
-    let _ = stream.write_all(&vec![0; 19200]);
-    let _ = stream.write_all(b"\r\n0\r\n\r\n");
+    let bytes = wav(&vec![0; 9600]);
+    let _ = write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+        bytes.len()
+    );
+    let _ = stream.write_all(&bytes);
+    let _ = stream.flush();
 }
 fn config(server: &TcpListener) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let reference = dir.path().join("reference.wav");
-    std::fs::write(&reference, b"fixture").unwrap();
     let path = dir.path().join("voice.json");
-    std::fs::write(&path,serde_json::to_vec(&serde_json::json!({"endpoint":format!("http://{}/inference_zero_shot",server.local_addr().unwrap()),"reference_file":reference,"prompt_text":"fixture<|endofprompt|>","deadline_ms":10000,"max_samples":480000})).unwrap()).unwrap();
+    std::fs::write(&path,serde_json::to_vec(&serde_json::json!({"endpoint":format!("http://{}/v1",server.local_addr().unwrap()),"provider":{"audiocpp":{"model":"cosyvoice3","voice":"","language":"chinese"}},"deadline_ms":10000,"max_samples":480000})).unwrap()).unwrap();
     (dir, path)
 }
 fn controller(config: PathBuf) -> Controller {
@@ -82,12 +103,6 @@ fn private_control_completes_and_ui_status_has_device_counts() {
         let (mut stream, _) = server.accept().unwrap();
         body(&mut stream);
         complete(&mut stream);
-        drop(stream);
-        completion_fixture::serve(
-            &server,
-            9600,
-            "17744bb6a4ed1d9d51d85d7eb645cde30352530d494233c434027f9e3193bae4",
-        );
     });
     let controller = controller(path);
     controller.start("fixture".into()).unwrap();
@@ -114,12 +129,6 @@ fn stop_waiting_generation_rejects_late_completion_then_explicit_restart() {
         let (mut second, _) = server.accept().unwrap();
         body(&mut second);
         complete(&mut second);
-        drop(second);
-        completion_fixture::serve(
-            &server,
-            9600,
-            "17744bb6a4ed1d9d51d85d7eb645cde30352530d494233c434027f9e3193bae4",
-        );
     });
     let controller = controller(path);
     controller.start("fixture".into()).unwrap();

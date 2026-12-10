@@ -1,10 +1,14 @@
 syntax = "proto3";
 package nai.v561.live.v1;
 // Private inherited stdio; no paths, PCM or credentials.
-enum Command { COMMAND_UNSPECIFIED=0; COMMAND_PREPARE=1; COMMAND_START=2; COMMAND_STOP=3; COMMAND_SHUTDOWN=4; COMMAND_PREPARE_CONTENT=5; COMMAND_PLAY_PREPARED=6; COMMAND_REPLY_TEXT=7; COMMAND_ASK=8; COMMAND_PLAY_PREPARED_OBS=9; }
+enum Command { COMMAND_UNSPECIFIED=0; COMMAND_PREPARE=1; COMMAND_START=2; COMMAND_STOP=3; COMMAND_SHUTDOWN=4; COMMAND_PREPARE_CONTENT=5; COMMAND_PLAY_PREPARED=6; COMMAND_REPLY_TEXT=7; COMMAND_ASK=8; COMMAND_PLAY_PREPARED_OBS=9; COMMAND_REVOKE_AUTOMATIC_REPLY=10; }
 // Explicit supplied answer, not a generated LLM response or caller-owned cursor.
 message ReplyText { string question=1; string answer=2; }
-message Request { uint32 version=1; uint64 sequence=2; Command command=3; string text=4; ReplyText reply=5; }
+message Request {
+ uint32 version=1; uint64 sequence=2; Command command=3; string text=4; ReplyText reply=5;
+ optional uint32 automatic_reply_budget_ms=6;
+ optional uint64 revoke_automatic_request_sequence=7;
+}
 enum Kind { KIND_UNSPECIFIED=0; KIND_UNPREPARED=1; KIND_PREPARING=2; KIND_PREPARED=3; KIND_STARTING=4; KIND_STOPPING=5; KIND_STOPPED=6; KIND_COMPLETED=7; KIND_FAILED=8; KIND_CONTENT_PREPARING=9; KIND_CONTENT_PREPARED=10; }
 message Event {
  uint32 version=1; uint64 sequence=2; uint64 request_sequence=3; Kind kind=4;

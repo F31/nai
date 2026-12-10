@@ -22,6 +22,11 @@ pub fn request(value: &Request, last: u64) -> bool {
     value.version == 1
         && last.checked_add(1) == Some(value.sequence)
         && (value.reply.is_none() || value.command == Command::ReplyText as i32)
+        && value.automatic_reply_budget_ms.is_none_or(|budget| {
+            value.command == Command::ReplyText as i32 && (1..=15000).contains(&budget)
+        })
+        && (value.revoke_automatic_request_sequence.is_none()
+            || value.command == Command::RevokeAutomaticReply as i32)
         && match Command::try_from(value.command) {
             Ok(Command::ReplyText) => {
                 value.text.is_empty()
@@ -43,6 +48,12 @@ pub fn request(value: &Request, last: u64) -> bool {
                     && value.text.len() <= 4096
             }
             Ok(Command::Prepare | Command::Stop | Command::Shutdown) => value.text.is_empty(),
+            Ok(Command::RevokeAutomaticReply) => {
+                value.text.is_empty()
+                    && value
+                        .revoke_automatic_request_sequence
+                        .is_some_and(|seq| seq > 0 && seq < value.sequence)
+            }
             _ => false,
         }
 }
@@ -61,6 +72,14 @@ pub fn event(value: &Event, last: u64) -> bool {
         && value
             .played_samples
             .is_none_or(|p| value.samples.is_some_and(|s| p <= s))
+        && (value.code != "REPLY_ANSWER_PLAYED"
+            || (value.kind == Kind::Starting as i32
+                && value.content_prepared
+                && value.visual_prepared
+                && value.epoch > 0
+                && value
+                    .samples
+                    .is_some_and(|s| s > 0 && value.played_samples == Some(s))))
         && match Kind::try_from(value.kind) {
             Ok(Kind::Preparing | Kind::Starting | Kind::Stopping | Kind::ContentPreparing) => {
                 value.busy
@@ -88,6 +107,63 @@ pub fn event(value: &Event, last: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn automatic_budget_and_revoke_are_bounded_and_command_specific() {
+        let mut r = Request {
+            version: 1,
+            sequence: 1,
+            command: Command::ReplyText as i32,
+            reply: Some(crate::v561_live::ReplyText {
+                question: "问".into(),
+                answer: "答".into(),
+            }),
+            automatic_reply_budget_ms: Some(15000),
+            ..Default::default()
+        };
+        assert!(request(&r, 0));
+        r.automatic_reply_budget_ms = Some(15001);
+        assert!(!request(&r, 0));
+        r.automatic_reply_budget_ms = Some(1);
+        r.command = Command::Ask as i32;
+        r.reply = None;
+        r.text = "问题".into();
+        assert!(!request(&r, 0));
+        r = Request {
+            version: 1,
+            sequence: 2,
+            command: Command::RevokeAutomaticReply as i32,
+            revoke_automatic_request_sequence: Some(1),
+            ..Default::default()
+        };
+        assert!(request(&r, 1));
+        r.revoke_automatic_request_sequence = Some(2);
+        assert!(!request(&r, 1));
+        r.revoke_automatic_request_sequence = None;
+        assert!(!request(&r, 1));
+    }
+    #[test]
+    fn answer_played_requires_a_complete_device_receipt() {
+        let mut receipt = Event {
+            version: 1,
+            sequence: 1,
+            request_sequence: 5,
+            kind: Kind::Starting as i32,
+            code: "REPLY_ANSWER_PLAYED".into(),
+            busy: true,
+            content_prepared: true,
+            visual_prepared: true,
+            epoch: 2,
+            samples: Some(24000),
+            played_samples: Some(24000),
+            ..Default::default()
+        };
+        assert!(event(&receipt, 0));
+        receipt.played_samples = Some(23999);
+        assert!(!event(&receipt, 0));
+        receipt.played_samples = receipt.samples;
+        receipt.epoch = 0;
+        assert!(!event(&receipt, 0));
+    }
     #[test]
     fn ask_is_question_only_and_cannot_smuggle_answer_or_cursor() {
         let mut r = Request {
@@ -189,6 +265,7 @@ mod tests {
             command: Command::Stop as i32,
             text: String::new(),
             reply: None,
+            ..Default::default()
         };
         assert!(request(&r, 0));
         assert!(!request(&r, 1));

@@ -20,7 +20,7 @@ if (Test-Path -LiteralPath $runtime) {
 if ($Profile) {
   $Profile = (Resolve-Path -LiteralPath $Profile).Path
 }
-$programs = @('nai-v561-voice-workbench.exe', 'v561_live_control.exe', 'nai-v561-stream-audio-output.exe')
+$programs = @('nai-v561-voice-workbench.exe')
 foreach ($program in $programs) {
   if (!(Test-Path -LiteralPath (Join-Path $source $program) -PathType Leaf)) {
     throw "缺少构建产物：$program"

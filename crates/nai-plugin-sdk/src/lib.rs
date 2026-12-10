@@ -178,7 +178,7 @@ pub fn parse_manifest(
 mod tests {
     use super::*;
     fn fixture() -> serde_json::Value {
-        serde_json::json!({"manifest_schema":1,"plugin_id":"test-guard","plugin_version":"0.1.0","kernel_range":">=0.1.0,<1.0.0","protocol_major":1,"contracts":["guard.check@1"],"supported_hosts":["inproc"],"activation":"on_demand","idle_policy":"stop_after_job","requires":[],"os":["windows","linux"],"architectures":["x86_64"],"artifact_hash":"a".repeat(64),"license_ref":"test-only","install_bytes":"100","config_schema_ref":"test","data_schema_ref":"test","health_operation":"health","migration_ref":"none","rollback_range":"0.1.x","price_policy_ref":"none","resources":{"profile_id":"test","certification_ref":"not-real-certification"},"permissions":{"network":false,"media_output":false,"secrets":[]}})
+        serde_json::json!({"manifest_schema":1,"plugin_id":"test-guard","plugin_version":"0.1.0","kernel_range":">=0.1.0,<1.0.0","protocol_major":1,"contracts":["workbench.inspect@1"],"supported_hosts":["inproc"],"activation":"on_demand","idle_policy":"stop_after_job","requires":[],"os":["windows","linux"],"architectures":["x86_64"],"artifact_hash":"a".repeat(64),"license_ref":"test-only","install_bytes":"100","config_schema_ref":"test","data_schema_ref":"test","health_operation":"health","migration_ref":"none","rollback_range":"0.1.x","price_policy_ref":"none","resources":{"profile_id":"test","certification_ref":"not-real-certification"},"permissions":{"network":false,"media_output":false,"secrets":[]}})
     }
     fn parse(value: &serde_json::Value) -> Result<PluginRegistration, ContractError> {
         parse_manifest(
@@ -196,8 +196,16 @@ mod tests {
     fn valid_manifest_converts_without_granting_readiness_or_trust() {
         let result = parse(&fixture()).unwrap();
         assert_eq!(result.validated_kernel_version, "0.1.0");
-        assert_eq!(result.contracts, ["guard.check@1"]);
+        assert_eq!(result.contracts, ["workbench.inspect@1"]);
         assert_eq!(result.manifest_hash.len(), 64);
+    }
+    #[test]
+    fn draft_capabilities_are_listed_but_never_negotiable() {
+        // guard.check@1 is declared in the catalog as Draft; a manifest cannot
+        // negotiate it until the capability is frozen.
+        let mut manifest = fixture();
+        manifest["contracts"] = serde_json::json!(["guard.check@1"]);
+        assert!(parse(&manifest).is_err());
     }
     #[test]
     fn unknown_fields_bad_ranges_and_target_mismatch_fail() {

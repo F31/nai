@@ -13,6 +13,11 @@ enum Kind {
   KIND_CANCELLED = 6;
   KIND_FAILED = 7;
 }
+message Timing {
+  optional uint64 tts_first_pcm_ms = 1; // accepted attempt, provider request elapsed
+  optional uint64 device_first_observed_ms = 2; // child synthesis start to first nonzero playback observation
+  optional uint64 terminal_ms = 3; // child synthesis start to terminal event
+}
 message Event {
   uint32 version = 1;
   uint64 request_sequence = 2;
@@ -24,4 +29,5 @@ message Event {
   optional uint64 played_samples = 8; // not a physical mute ACK
   bool config_selected = 9;
   string config_label = 10; // basename only, never credentials or full path
+  Timing timing = 11; // absent when unmeasured; never counts browser review time
 }

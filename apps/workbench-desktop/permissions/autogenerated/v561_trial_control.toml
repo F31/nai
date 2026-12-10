@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-v561-trial-control"
+description = "Enables the v561_trial_control command without any pre-configured scope."
+commands.allow = ["v561_trial_control"]
+
+[[permission]]
+identifier = "deny-v561-trial-control"
+description = "Denies the v561_trial_control command without any pre-configured scope."
+commands.deny = ["v561_trial_control"]

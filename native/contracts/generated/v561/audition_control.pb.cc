@@ -40,12 +40,29 @@ struct RequestDefaultTypeInternal {
   };
 };
 PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 RequestDefaultTypeInternal _Request_default_instance_;
+PROTOBUF_CONSTEXPR Timing::Timing(
+    ::_pbi::ConstantInitialized): _impl_{
+    /*decltype(_impl_._has_bits_)*/{}
+  , /*decltype(_impl_._cached_size_)*/{}
+  , /*decltype(_impl_.tts_first_pcm_ms_)*/uint64_t{0u}
+  , /*decltype(_impl_.device_first_observed_ms_)*/uint64_t{0u}
+  , /*decltype(_impl_.terminal_ms_)*/uint64_t{0u}} {}
+struct TimingDefaultTypeInternal {
+  PROTOBUF_CONSTEXPR TimingDefaultTypeInternal()
+      : _instance(::_pbi::ConstantInitialized{}) {}
+  ~TimingDefaultTypeInternal() {}
+  union {
+    Timing _instance;
+  };
+};
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 TimingDefaultTypeInternal _Timing_default_instance_;
 PROTOBUF_CONSTEXPR Event::Event(
     ::_pbi::ConstantInitialized): _impl_{
     /*decltype(_impl_._has_bits_)*/{}
   , /*decltype(_impl_._cached_size_)*/{}
   , /*decltype(_impl_.code_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
   , /*decltype(_impl_.config_label_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
+  , /*decltype(_impl_.timing_)*/nullptr
   , /*decltype(_impl_.request_sequence_)*/uint64_t{0u}
   , /*decltype(_impl_.version_)*/0u
   , /*decltype(_impl_.kind_)*/0
@@ -67,7 +84,7 @@ PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORIT
 }  // namespace audition
 }  // namespace v561
 }  // namespace nai
-static ::_pb::Metadata file_level_metadata_v561_2faudition_5fcontrol_2eproto[2];
+static ::_pb::Metadata file_level_metadata_v561_2faudition_5fcontrol_2eproto[3];
 static const ::_pb::EnumDescriptor* file_level_enum_descriptors_v561_2faudition_5fcontrol_2eproto[2];
 static constexpr ::_pb::ServiceDescriptor const** file_level_service_descriptors_v561_2faudition_5fcontrol_2eproto = nullptr;
 
@@ -82,6 +99,18 @@ const uint32_t TableStruct_v561_2faudition_5fcontrol_2eproto::offsets[] PROTOBUF
   PROTOBUF_FIELD_OFFSET(::nai::v561::audition::v1::Request, _impl_.sequence_),
   PROTOBUF_FIELD_OFFSET(::nai::v561::audition::v1::Request, _impl_.command_),
   PROTOBUF_FIELD_OFFSET(::nai::v561::audition::v1::Request, _impl_.text_),
+  PROTOBUF_FIELD_OFFSET(::nai::v561::audition::v1::Timing, _impl_._has_bits_),
+  PROTOBUF_FIELD_OFFSET(::nai::v561::audition::v1::Timing, _internal_metadata_),
+  ~0u,  // no _extensions_
+  ~0u,  // no _oneof_case_
+  ~0u,  // no _weak_field_map_
+  ~0u,  // no _inlined_string_donated_
+  PROTOBUF_FIELD_OFFSET(::nai::v561::audition::v1::Timing, _impl_.tts_first_pcm_ms_),
+  PROTOBUF_FIELD_OFFSET(::nai::v561::audition::v1::Timing, _impl_.device_first_observed_ms_),
+  PROTOBUF_FIELD_OFFSET(::nai::v561::audition::v1::Timing, _impl_.terminal_ms_),
+  0,
+  1,
+  2,
   PROTOBUF_FIELD_OFFSET(::nai::v561::audition::v1::Event, _impl_._has_bits_),
   PROTOBUF_FIELD_OFFSET(::nai::v561::audition::v1::Event, _internal_metadata_),
   ~0u,  // no _extensions_
@@ -98,6 +127,7 @@ const uint32_t TableStruct_v561_2faudition_5fcontrol_2eproto::offsets[] PROTOBUF
   PROTOBUF_FIELD_OFFSET(::nai::v561::audition::v1::Event, _impl_.played_samples_),
   PROTOBUF_FIELD_OFFSET(::nai::v561::audition::v1::Event, _impl_.config_selected_),
   PROTOBUF_FIELD_OFFSET(::nai::v561::audition::v1::Event, _impl_.config_label_),
+  PROTOBUF_FIELD_OFFSET(::nai::v561::audition::v1::Event, _impl_.timing_),
   ~0u,
   ~0u,
   ~0u,
@@ -108,14 +138,17 @@ const uint32_t TableStruct_v561_2faudition_5fcontrol_2eproto::offsets[] PROTOBUF
   1,
   ~0u,
   ~0u,
+  ~0u,
 };
 static const ::_pbi::MigrationSchema schemas[] PROTOBUF_SECTION_VARIABLE(protodesc_cold) = {
   { 0, -1, -1, sizeof(::nai::v561::audition::v1::Request)},
-  { 10, 26, -1, sizeof(::nai::v561::audition::v1::Event)},
+  { 10, 19, -1, sizeof(::nai::v561::audition::v1::Timing)},
+  { 22, 39, -1, sizeof(::nai::v561::audition::v1::Event)},
 };
 
 static const ::_pb::Message* const file_default_instances[] = {
   &::nai::v561::audition::v1::_Request_default_instance_._instance,
+  &::nai::v561::audition::v1::_Timing_default_instance_._instance,
   &::nai::v561::audition::v1::_Event_default_instance_._instance,
 };
 
@@ -124,26 +157,31 @@ const char descriptor_table_protodef_v561_2faudition_5fcontrol_2eproto[] PROTOBU
   "audition.v1\"j\n\007Request\022\017\n\007version\030\001 \001(\r\022"
   "\020\n\010sequence\030\002 \001(\004\022.\n\007command\030\003 \001(\0162\035.nai"
   ".v561.audition.v1.Command\022\014\n\004text\030\004 \001(\t\""
-  "\212\002\n\005Event\022\017\n\007version\030\001 \001(\r\022\030\n\020request_se"
-  "quence\030\002 \001(\004\022\017\n\007task_id\030\003 \001(\004\022(\n\004kind\030\004 "
-  "\001(\0162\032.nai.v561.audition.v1.Kind\022\014\n\004code\030"
-  "\005 \001(\t\022\014\n\004busy\030\006 \001(\010\022\024\n\007samples\030\007 \001(\004H\000\210\001"
-  "\001\022\033\n\016played_samples\030\010 \001(\004H\001\210\001\001\022\027\n\017config"
-  "_selected\030\t \001(\010\022\024\n\014config_label\030\n \001(\tB\n\n"
-  "\010_samplesB\021\n\017_played_samples*^\n\007Command\022"
-  "\027\n\023COMMAND_UNSPECIFIED\020\000\022\021\n\rCOMMAND_STAR"
-  "T\020\001\022\020\n\014COMMAND_STOP\020\002\022\025\n\021COMMAND_INTERJE"
-  "CT\020\003*\244\001\n\004Kind\022\024\n\020KIND_UNSPECIFIED\020\000\022\r\n\tK"
-  "IND_IDLE\020\001\022\021\n\rKIND_STARTING\020\002\022\020\n\014KIND_RU"
-  "NNING\020\003\022\022\n\016KIND_COMPLETED\020\004\022\031\n\025KIND_CANC"
-  "EL_REQUESTED\020\005\022\022\n\016KIND_CANCELLED\020\006\022\017\n\013KI"
-  "ND_FAILED\020\007b\006proto3"
+  "\252\001\n\006Timing\022\035\n\020tts_first_pcm_ms\030\001 \001(\004H\000\210\001"
+  "\001\022%\n\030device_first_observed_ms\030\002 \001(\004H\001\210\001\001"
+  "\022\030\n\013terminal_ms\030\003 \001(\004H\002\210\001\001B\023\n\021_tts_first"
+  "_pcm_msB\033\n\031_device_first_observed_msB\016\n\014"
+  "_terminal_ms\"\270\002\n\005Event\022\017\n\007version\030\001 \001(\r\022"
+  "\030\n\020request_sequence\030\002 \001(\004\022\017\n\007task_id\030\003 \001"
+  "(\004\022(\n\004kind\030\004 \001(\0162\032.nai.v561.audition.v1."
+  "Kind\022\014\n\004code\030\005 \001(\t\022\014\n\004busy\030\006 \001(\010\022\024\n\007samp"
+  "les\030\007 \001(\004H\000\210\001\001\022\033\n\016played_samples\030\010 \001(\004H\001"
+  "\210\001\001\022\027\n\017config_selected\030\t \001(\010\022\024\n\014config_l"
+  "abel\030\n \001(\t\022,\n\006timing\030\013 \001(\0132\034.nai.v561.au"
+  "dition.v1.TimingB\n\n\010_samplesB\021\n\017_played_"
+  "samples*^\n\007Command\022\027\n\023COMMAND_UNSPECIFIE"
+  "D\020\000\022\021\n\rCOMMAND_START\020\001\022\020\n\014COMMAND_STOP\020\002"
+  "\022\025\n\021COMMAND_INTERJECT\020\003*\244\001\n\004Kind\022\024\n\020KIND"
+  "_UNSPECIFIED\020\000\022\r\n\tKIND_IDLE\020\001\022\021\n\rKIND_ST"
+  "ARTING\020\002\022\020\n\014KIND_RUNNING\020\003\022\022\n\016KIND_COMPL"
+  "ETED\020\004\022\031\n\025KIND_CANCEL_REQUESTED\020\005\022\022\n\016KIN"
+  "D_CANCELLED\020\006\022\017\n\013KIND_FAILED\020\007b\006proto3"
   ;
 static ::_pbi::once_flag descriptor_table_v561_2faudition_5fcontrol_2eproto_once;
 const ::_pbi::DescriptorTable descriptor_table_v561_2faudition_5fcontrol_2eproto = {
-    false, false, 699, descriptor_table_protodef_v561_2faudition_5fcontrol_2eproto,
+    false, false, 918, descriptor_table_protodef_v561_2faudition_5fcontrol_2eproto,
     "v561/audition_control.proto",
-    &descriptor_table_v561_2faudition_5fcontrol_2eproto_once, nullptr, 0, 2,
+    &descriptor_table_v561_2faudition_5fcontrol_2eproto_once, nullptr, 0, 3,
     schemas, file_default_instances, TableStruct_v561_2faudition_5fcontrol_2eproto::offsets,
     file_level_metadata_v561_2faudition_5fcontrol_2eproto, file_level_enum_descriptors_v561_2faudition_5fcontrol_2eproto,
     file_level_service_descriptors_v561_2faudition_5fcontrol_2eproto,
@@ -487,6 +525,270 @@ void Request::InternalSwap(Request* other) {
 
 // ===================================================================
 
+class Timing::_Internal {
+ public:
+  using HasBits = decltype(std::declval<Timing>()._impl_._has_bits_);
+  static void set_has_tts_first_pcm_ms(HasBits* has_bits) {
+    (*has_bits)[0] |= 1u;
+  }
+  static void set_has_device_first_observed_ms(HasBits* has_bits) {
+    (*has_bits)[0] |= 2u;
+  }
+  static void set_has_terminal_ms(HasBits* has_bits) {
+    (*has_bits)[0] |= 4u;
+  }
+};
+
+Timing::Timing(::PROTOBUF_NAMESPACE_ID::Arena* arena,
+                         bool is_message_owned)
+  : ::PROTOBUF_NAMESPACE_ID::Message(arena, is_message_owned) {
+  SharedCtor(arena, is_message_owned);
+  // @@protoc_insertion_point(arena_constructor:nai.v561.audition.v1.Timing)
+}
+Timing::Timing(const Timing& from)
+  : ::PROTOBUF_NAMESPACE_ID::Message() {
+  Timing* const _this = this; (void)_this;
+  new (&_impl_) Impl_{
+      decltype(_impl_._has_bits_){from._impl_._has_bits_}
+    , /*decltype(_impl_._cached_size_)*/{}
+    , decltype(_impl_.tts_first_pcm_ms_){}
+    , decltype(_impl_.device_first_observed_ms_){}
+    , decltype(_impl_.terminal_ms_){}};
+
+  _internal_metadata_.MergeFrom<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>(from._internal_metadata_);
+  ::memcpy(&_impl_.tts_first_pcm_ms_, &from._impl_.tts_first_pcm_ms_,
+    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.terminal_ms_) -
+    reinterpret_cast<char*>(&_impl_.tts_first_pcm_ms_)) + sizeof(_impl_.terminal_ms_));
+  // @@protoc_insertion_point(copy_constructor:nai.v561.audition.v1.Timing)
+}
+
+inline void Timing::SharedCtor(
+    ::_pb::Arena* arena, bool is_message_owned) {
+  (void)arena;
+  (void)is_message_owned;
+  new (&_impl_) Impl_{
+      decltype(_impl_._has_bits_){}
+    , /*decltype(_impl_._cached_size_)*/{}
+    , decltype(_impl_.tts_first_pcm_ms_){uint64_t{0u}}
+    , decltype(_impl_.device_first_observed_ms_){uint64_t{0u}}
+    , decltype(_impl_.terminal_ms_){uint64_t{0u}}
+  };
+}
+
+Timing::~Timing() {
+  // @@protoc_insertion_point(destructor:nai.v561.audition.v1.Timing)
+  if (auto *arena = _internal_metadata_.DeleteReturnArena<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>()) {
+  (void)arena;
+    return;
+  }
+  SharedDtor();
+}
+
+inline void Timing::SharedDtor() {
+  GOOGLE_DCHECK(GetArenaForAllocation() == nullptr);
+}
+
+void Timing::SetCachedSize(int size) const {
+  _impl_._cached_size_.Set(size);
+}
+
+void Timing::Clear() {
+// @@protoc_insertion_point(message_clear_start:nai.v561.audition.v1.Timing)
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  cached_has_bits = _impl_._has_bits_[0];
+  if (cached_has_bits & 0x00000007u) {
+    ::memset(&_impl_.tts_first_pcm_ms_, 0, static_cast<size_t>(
+        reinterpret_cast<char*>(&_impl_.terminal_ms_) -
+        reinterpret_cast<char*>(&_impl_.tts_first_pcm_ms_)) + sizeof(_impl_.terminal_ms_));
+  }
+  _impl_._has_bits_.Clear();
+  _internal_metadata_.Clear<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>();
+}
+
+const char* Timing::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx) {
+#define CHK_(x) if (PROTOBUF_PREDICT_FALSE(!(x))) goto failure
+  _Internal::HasBits has_bits{};
+  while (!ctx->Done(&ptr)) {
+    uint32_t tag;
+    ptr = ::_pbi::ReadTag(ptr, &tag);
+    switch (tag >> 3) {
+      // optional uint64 tts_first_pcm_ms = 1;
+      case 1:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 8)) {
+          _Internal::set_has_tts_first_pcm_ms(&has_bits);
+          _impl_.tts_first_pcm_ms_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // optional uint64 device_first_observed_ms = 2;
+      case 2:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 16)) {
+          _Internal::set_has_device_first_observed_ms(&has_bits);
+          _impl_.device_first_observed_ms_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // optional uint64 terminal_ms = 3;
+      case 3:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 24)) {
+          _Internal::set_has_terminal_ms(&has_bits);
+          _impl_.terminal_ms_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      default:
+        goto handle_unusual;
+    }  // switch
+  handle_unusual:
+    if ((tag == 0) || ((tag & 7) == 4)) {
+      CHK_(ptr);
+      ctx->SetLastTag(tag);
+      goto message_done;
+    }
+    ptr = UnknownFieldParse(
+        tag,
+        _internal_metadata_.mutable_unknown_fields<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>(),
+        ptr, ctx);
+    CHK_(ptr != nullptr);
+  }  // while
+message_done:
+  _impl_._has_bits_.Or(has_bits);
+  return ptr;
+failure:
+  ptr = nullptr;
+  goto message_done;
+#undef CHK_
+}
+
+uint8_t* Timing::_InternalSerialize(
+    uint8_t* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const {
+  // @@protoc_insertion_point(serialize_to_array_start:nai.v561.audition.v1.Timing)
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  // optional uint64 tts_first_pcm_ms = 1;
+  if (_internal_has_tts_first_pcm_ms()) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteUInt64ToArray(1, this->_internal_tts_first_pcm_ms(), target);
+  }
+
+  // optional uint64 device_first_observed_ms = 2;
+  if (_internal_has_device_first_observed_ms()) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteUInt64ToArray(2, this->_internal_device_first_observed_ms(), target);
+  }
+
+  // optional uint64 terminal_ms = 3;
+  if (_internal_has_terminal_ms()) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteUInt64ToArray(3, this->_internal_terminal_ms(), target);
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    target = ::_pbi::WireFormat::InternalSerializeUnknownFieldsToArray(
+        _internal_metadata_.unknown_fields<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>(::PROTOBUF_NAMESPACE_ID::UnknownFieldSet::default_instance), target, stream);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:nai.v561.audition.v1.Timing)
+  return target;
+}
+
+size_t Timing::ByteSizeLong() const {
+// @@protoc_insertion_point(message_byte_size_start:nai.v561.audition.v1.Timing)
+  size_t total_size = 0;
+
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  cached_has_bits = _impl_._has_bits_[0];
+  if (cached_has_bits & 0x00000007u) {
+    // optional uint64 tts_first_pcm_ms = 1;
+    if (cached_has_bits & 0x00000001u) {
+      total_size += ::_pbi::WireFormatLite::UInt64SizePlusOne(this->_internal_tts_first_pcm_ms());
+    }
+
+    // optional uint64 device_first_observed_ms = 2;
+    if (cached_has_bits & 0x00000002u) {
+      total_size += ::_pbi::WireFormatLite::UInt64SizePlusOne(this->_internal_device_first_observed_ms());
+    }
+
+    // optional uint64 terminal_ms = 3;
+    if (cached_has_bits & 0x00000004u) {
+      total_size += ::_pbi::WireFormatLite::UInt64SizePlusOne(this->_internal_terminal_ms());
+    }
+
+  }
+  return MaybeComputeUnknownFieldsSize(total_size, &_impl_._cached_size_);
+}
+
+const ::PROTOBUF_NAMESPACE_ID::Message::ClassData Timing::_class_data_ = {
+    ::PROTOBUF_NAMESPACE_ID::Message::CopyWithSourceCheck,
+    Timing::MergeImpl
+};
+const ::PROTOBUF_NAMESPACE_ID::Message::ClassData*Timing::GetClassData() const { return &_class_data_; }
+
+
+void Timing::MergeImpl(::PROTOBUF_NAMESPACE_ID::Message& to_msg, const ::PROTOBUF_NAMESPACE_ID::Message& from_msg) {
+  auto* const _this = static_cast<Timing*>(&to_msg);
+  auto& from = static_cast<const Timing&>(from_msg);
+  // @@protoc_insertion_point(class_specific_merge_from_start:nai.v561.audition.v1.Timing)
+  GOOGLE_DCHECK_NE(&from, _this);
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  cached_has_bits = from._impl_._has_bits_[0];
+  if (cached_has_bits & 0x00000007u) {
+    if (cached_has_bits & 0x00000001u) {
+      _this->_impl_.tts_first_pcm_ms_ = from._impl_.tts_first_pcm_ms_;
+    }
+    if (cached_has_bits & 0x00000002u) {
+      _this->_impl_.device_first_observed_ms_ = from._impl_.device_first_observed_ms_;
+    }
+    if (cached_has_bits & 0x00000004u) {
+      _this->_impl_.terminal_ms_ = from._impl_.terminal_ms_;
+    }
+    _this->_impl_._has_bits_[0] |= cached_has_bits;
+  }
+  _this->_internal_metadata_.MergeFrom<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>(from._internal_metadata_);
+}
+
+void Timing::CopyFrom(const Timing& from) {
+// @@protoc_insertion_point(class_specific_copy_from_start:nai.v561.audition.v1.Timing)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+bool Timing::IsInitialized() const {
+  return true;
+}
+
+void Timing::InternalSwap(Timing* other) {
+  using std::swap;
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+  swap(_impl_._has_bits_[0], other->_impl_._has_bits_[0]);
+  ::PROTOBUF_NAMESPACE_ID::internal::memswap<
+      PROTOBUF_FIELD_OFFSET(Timing, _impl_.terminal_ms_)
+      + sizeof(Timing::_impl_.terminal_ms_)
+      - PROTOBUF_FIELD_OFFSET(Timing, _impl_.tts_first_pcm_ms_)>(
+          reinterpret_cast<char*>(&_impl_.tts_first_pcm_ms_),
+          reinterpret_cast<char*>(&other->_impl_.tts_first_pcm_ms_));
+}
+
+::PROTOBUF_NAMESPACE_ID::Metadata Timing::GetMetadata() const {
+  return ::_pbi::AssignDescriptors(
+      &descriptor_table_v561_2faudition_5fcontrol_2eproto_getter, &descriptor_table_v561_2faudition_5fcontrol_2eproto_once,
+      file_level_metadata_v561_2faudition_5fcontrol_2eproto[1]);
+}
+
+// ===================================================================
+
 class Event::_Internal {
  public:
   using HasBits = decltype(std::declval<Event>()._impl_._has_bits_);
@@ -496,8 +798,13 @@ class Event::_Internal {
   static void set_has_played_samples(HasBits* has_bits) {
     (*has_bits)[0] |= 2u;
   }
+  static const ::nai::v561::audition::v1::Timing& timing(const Event* msg);
 };
 
+const ::nai::v561::audition::v1::Timing&
+Event::_Internal::timing(const Event* msg) {
+  return *msg->_impl_.timing_;
+}
 Event::Event(::PROTOBUF_NAMESPACE_ID::Arena* arena,
                          bool is_message_owned)
   : ::PROTOBUF_NAMESPACE_ID::Message(arena, is_message_owned) {
@@ -512,6 +819,7 @@ Event::Event(const Event& from)
     , /*decltype(_impl_._cached_size_)*/{}
     , decltype(_impl_.code_){}
     , decltype(_impl_.config_label_){}
+    , decltype(_impl_.timing_){nullptr}
     , decltype(_impl_.request_sequence_){}
     , decltype(_impl_.version_){}
     , decltype(_impl_.kind_){}
@@ -538,6 +846,9 @@ Event::Event(const Event& from)
     _this->_impl_.config_label_.Set(from._internal_config_label(), 
       _this->GetArenaForAllocation());
   }
+  if (from._internal_has_timing()) {
+    _this->_impl_.timing_ = new ::nai::v561::audition::v1::Timing(*from._impl_.timing_);
+  }
   ::memcpy(&_impl_.request_sequence_, &from._impl_.request_sequence_,
     static_cast<size_t>(reinterpret_cast<char*>(&_impl_.config_selected_) -
     reinterpret_cast<char*>(&_impl_.request_sequence_)) + sizeof(_impl_.config_selected_));
@@ -553,6 +864,7 @@ inline void Event::SharedCtor(
     , /*decltype(_impl_._cached_size_)*/{}
     , decltype(_impl_.code_){}
     , decltype(_impl_.config_label_){}
+    , decltype(_impl_.timing_){nullptr}
     , decltype(_impl_.request_sequence_){uint64_t{0u}}
     , decltype(_impl_.version_){0u}
     , decltype(_impl_.kind_){0}
@@ -585,6 +897,7 @@ inline void Event::SharedDtor() {
   GOOGLE_DCHECK(GetArenaForAllocation() == nullptr);
   _impl_.code_.Destroy();
   _impl_.config_label_.Destroy();
+  if (this != internal_default_instance()) delete _impl_.timing_;
 }
 
 void Event::SetCachedSize(int size) const {
@@ -599,6 +912,10 @@ void Event::Clear() {
 
   _impl_.code_.ClearToEmpty();
   _impl_.config_label_.ClearToEmpty();
+  if (GetArenaForAllocation() == nullptr && _impl_.timing_ != nullptr) {
+    delete _impl_.timing_;
+  }
+  _impl_.timing_ = nullptr;
   ::memset(&_impl_.request_sequence_, 0, static_cast<size_t>(
       reinterpret_cast<char*>(&_impl_.task_id_) -
       reinterpret_cast<char*>(&_impl_.request_sequence_)) + sizeof(_impl_.task_id_));
@@ -709,6 +1026,14 @@ const char* Event::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx) {
         } else
           goto handle_unusual;
         continue;
+      // .nai.v561.audition.v1.Timing timing = 11;
+      case 11:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 90)) {
+          ptr = ctx->ParseMessage(_internal_mutable_timing(), ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
       default:
         goto handle_unusual;
     }  // switch
@@ -808,6 +1133,13 @@ uint8_t* Event::_InternalSerialize(
         10, this->_internal_config_label(), target);
   }
 
+  // .nai.v561.audition.v1.Timing timing = 11;
+  if (this->_internal_has_timing()) {
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::
+      InternalWriteMessage(11, _Internal::timing(this),
+        _Internal::timing(this).GetCachedSize(), target, stream);
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     target = ::_pbi::WireFormat::InternalSerializeUnknownFieldsToArray(
         _internal_metadata_.unknown_fields<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>(::PROTOBUF_NAMESPACE_ID::UnknownFieldSet::default_instance), target, stream);
@@ -836,6 +1168,13 @@ size_t Event::ByteSizeLong() const {
     total_size += 1 +
       ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
         this->_internal_config_label());
+  }
+
+  // .nai.v561.audition.v1.Timing timing = 11;
+  if (this->_internal_has_timing()) {
+    total_size += 1 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::MessageSize(
+        *_impl_.timing_);
   }
 
   // uint64 request_sequence = 2;
@@ -906,6 +1245,10 @@ void Event::MergeImpl(::PROTOBUF_NAMESPACE_ID::Message& to_msg, const ::PROTOBUF
   if (!from._internal_config_label().empty()) {
     _this->_internal_set_config_label(from._internal_config_label());
   }
+  if (from._internal_has_timing()) {
+    _this->_internal_mutable_timing()->::nai::v561::audition::v1::Timing::MergeFrom(
+        from._internal_timing());
+  }
   if (from._internal_request_sequence() != 0) {
     _this->_internal_set_request_sequence(from._internal_request_sequence());
   }
@@ -965,15 +1308,15 @@ void Event::InternalSwap(Event* other) {
   ::PROTOBUF_NAMESPACE_ID::internal::memswap<
       PROTOBUF_FIELD_OFFSET(Event, _impl_.config_selected_)
       + sizeof(Event::_impl_.config_selected_)
-      - PROTOBUF_FIELD_OFFSET(Event, _impl_.request_sequence_)>(
-          reinterpret_cast<char*>(&_impl_.request_sequence_),
-          reinterpret_cast<char*>(&other->_impl_.request_sequence_));
+      - PROTOBUF_FIELD_OFFSET(Event, _impl_.timing_)>(
+          reinterpret_cast<char*>(&_impl_.timing_),
+          reinterpret_cast<char*>(&other->_impl_.timing_));
 }
 
 ::PROTOBUF_NAMESPACE_ID::Metadata Event::GetMetadata() const {
   return ::_pbi::AssignDescriptors(
       &descriptor_table_v561_2faudition_5fcontrol_2eproto_getter, &descriptor_table_v561_2faudition_5fcontrol_2eproto_once,
-      file_level_metadata_v561_2faudition_5fcontrol_2eproto[1]);
+      file_level_metadata_v561_2faudition_5fcontrol_2eproto[2]);
 }
 
 // @@protoc_insertion_point(namespace_scope)
@@ -985,6 +1328,10 @@ PROTOBUF_NAMESPACE_OPEN
 template<> PROTOBUF_NOINLINE ::nai::v561::audition::v1::Request*
 Arena::CreateMaybeMessage< ::nai::v561::audition::v1::Request >(Arena* arena) {
   return Arena::CreateMessageInternal< ::nai::v561::audition::v1::Request >(arena);
+}
+template<> PROTOBUF_NOINLINE ::nai::v561::audition::v1::Timing*
+Arena::CreateMaybeMessage< ::nai::v561::audition::v1::Timing >(Arena* arena) {
+  return Arena::CreateMessageInternal< ::nai::v561::audition::v1::Timing >(arena);
 }
 template<> PROTOBUF_NOINLINE ::nai::v561::audition::v1::Event*
 Arena::CreateMaybeMessage< ::nai::v561::audition::v1::Event >(Arena* arena) {

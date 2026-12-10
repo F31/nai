@@ -344,12 +344,17 @@ mod tests {
     use super::*;
     fn config() -> Config {
         Config {
-            endpoint: "http://127.0.0.1:50000/inference_zero_shot".into(),
-            reference_file: "E:/unused.wav".into(),
-            prompt_text: "<|endofprompt|>".into(),
+            endpoint: "http://127.0.0.1:50000/v1".into(),
             deadline_ms: 1000,
             max_samples: 96000,
             lookahead: Default::default(),
+            provider: nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(
+                nai_llm_openai::audiocpp::AudiocppVoice {
+                    model: "cosyvoice3".into(),
+                    voice: "".into(),
+                    language: "chinese".into(),
+                },
+            ),
         }
     }
     fn summary() -> Summary {

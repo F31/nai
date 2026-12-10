@@ -10,6 +10,18 @@ pub struct Request {
     #[prost(string, tag = "4")]
     pub text: ::prost::alloc::string::String,
 }
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Timing {
+    /// accepted attempt, provider request elapsed
+    #[prost(uint64, optional, tag = "1")]
+    pub tts_first_pcm_ms: ::core::option::Option<u64>,
+    /// child synthesis start to first nonzero playback observation
+    #[prost(uint64, optional, tag = "2")]
+    pub device_first_observed_ms: ::core::option::Option<u64>,
+    /// child synthesis start to terminal event
+    #[prost(uint64, optional, tag = "3")]
+    pub terminal_ms: ::core::option::Option<u64>,
+}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Event {
     #[prost(uint32, tag = "1")]
@@ -35,6 +47,9 @@ pub struct Event {
     /// basename only, never credentials or full path
     #[prost(string, tag = "10")]
     pub config_label: ::prost::alloc::string::String,
+    /// absent when unmeasured; never counts browser review time
+    #[prost(message, optional, tag = "11")]
+    pub timing: ::core::option::Option<Timing>,
 }
 /// Private inherited stdio. No PCM, credentials, paths or browser-supplied permits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

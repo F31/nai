@@ -15,6 +15,7 @@ use std::{
 use wasapi::{DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
 
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+const SOURCE_LOCK_BUDGET: Duration = Duration::from_millis(4);
 // A bounded acquisition within a 20ms WASAPI buffer period, never an
 // unbounded blocking lock. Revocation is checked on every attempt.
 fn source_lock<T>(
@@ -225,7 +226,7 @@ fn run(
             let mut data = match source_lock(
                 &buffer,
                 || !stop.load(Ordering::Acquire) && lease.allowed(),
-                Duration::from_millis(1),
+                SOURCE_LOCK_BUDGET,
             ) {
                 Ok(data) => data,
                 Err(_) if stop.load(Ordering::Acquire) || !lease.allowed() => break,

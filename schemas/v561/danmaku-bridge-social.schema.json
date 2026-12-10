@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "version",
+    "source",
+    "platform",
+    "kind",
+    "room",
+    "generation",
+    "event_id",
+    "occurred_at_ms",
+    "nick"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "source": {
+      "const": "danmaku"
+    },
+    "platform": {
+      "const": "抖音"
+    },
+    "kind": {
+      "enum": [
+        "join",
+        "gift"
+      ]
+    },
+    "room": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "event_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "occurred_at_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "nick": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^(?=.*\\S)[^\\p{Cc}]+$"
+    },
+    "gift_item": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^(?=.*\\S)[^\\p{Cc}]+$"
+    },
+    "gift_num": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000
+    },
+    "settled": {
+      "const": true
+    },
+    "uid": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+    }
+  },
+  "if": {
+    "properties": {
+      "kind": {
+        "const": "gift"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "gift_item",
+      "gift_num",
+      "settled"
+    ],
+    "properties": {
+      "gift_item": {},
+      "gift_num": {},
+      "settled": {}
+    }
+  },
+  "else": {
+    "properties": {
+      "gift_item": false,
+      "gift_num": false,
+      "settled": false
+    }
+  },
+  "additionalProperties": false
+}

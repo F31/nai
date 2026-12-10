@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-v561-trial-enter"
+description = "Enables the v561_trial_enter command without any pre-configured scope."
+commands.allow = ["v561_trial_enter"]
+
+[[permission]]
+identifier = "deny-v561-trial-enter"
+description = "Denies the v561_trial_enter command without any pre-configured scope."
+commands.deny = ["v561_trial_enter"]

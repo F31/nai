@@ -1,12 +1,11 @@
 #![cfg(windows)]
 //! Explicit real-device tests. All PCM is silent, HTTP service is a local fixture.
-use nai_llm_openai::cosyvoice::Config;
-#[path = "../../../tests/v561/cosyvoice_receipt_fixture.rs"]
-mod completion_fixture;
+use nai_llm_openai::audiocpp::AudiocppVoice;
+use nai_llm_openai::cosyvoice::{Config, ProviderSpec};
 use nai_workbench_engine::v561_stream_audio::{Options, audition};
 use std::{
     io::{Read, Write},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
     path::PathBuf,
     time::Duration,
 };
@@ -14,72 +13,86 @@ use std::{
 fn binary() -> PathBuf {
     PathBuf::from(std::env::var_os("NAI_STREAM_AUDIO_OUTPUT").expect("set NAI_STREAM_AUDIO_OUTPUT"))
 }
+
+/// RIFF PCM16 mono at the canonical rate: the one-shot body audiocpp serves.
+fn wav(samples: &[i16]) -> Vec<u8> {
+    let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let mut out = Vec::new();
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36u32 + data.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&24000u32.to_le_bytes());
+    out.extend_from_slice(&48000u32.to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(&data);
+    out
+}
+
+fn read_request(stream: &mut TcpStream) {
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let mut header = vec![];
+    let mut b = [0];
+    while !header.ends_with(b"\r\n\r\n") {
+        stream.read_exact(&mut b).unwrap();
+        header.push(b[0]);
+        assert!(header.len() < 16384);
+    }
+    let length = String::from_utf8(header)
+        .unwrap()
+        .lines()
+        .find_map(|l| {
+            l.split_once(':')
+                .filter(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+                .map(|(_, v)| v.trim().parse::<usize>().unwrap())
+        })
+        .unwrap();
+    let mut body = vec![0; length];
+    stream.read_exact(&mut body).unwrap();
+}
+
 fn fixture(truncated: bool) -> (Config, std::thread::JoinHandle<()>, tempfile::TempDir) {
     let directory = tempfile::tempdir().unwrap();
-    let reference = directory.path().join("ref.wav");
-    std::fs::write(&reference, b"explicit fixture").unwrap();
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!(
-        "http://{}/inference_zero_shot",
-        server.local_addr().unwrap()
-    );
+    let url = format!("http://{}/v1", server.local_addr().unwrap());
     let thread = std::thread::spawn(move || {
         let (mut stream, _) = server.accept().unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(3)))
-            .unwrap();
-        let mut header = vec![];
-        let mut b = [0];
-        while !header.ends_with(b"\r\n\r\n") {
-            stream.read_exact(&mut b).unwrap();
-            header.push(b[0]);
-            assert!(header.len() < 16384);
-        }
-        let length = String::from_utf8(header)
-            .unwrap()
-            .lines()
-            .find_map(|l| {
-                l.split_once(':')
-                    .filter(|(k, _)| k.eq_ignore_ascii_case("content-length"))
-                    .map(|(_, v)| v.trim().parse::<usize>().unwrap())
-            })
-            .unwrap();
-        let mut body = vec![0; length];
-        stream.read_exact(&mut body).unwrap();
-        stream.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\nTransfer-Encoding: chunked\r\nX-Sample-Rate: 24000\r\nX-Audio-Channels: 1\r\nX-Audio-Encoding: pcm_s16le\r\nX-Model-Stream: true\r\nX-Nai-Request: 11111111111111111111111111111111\r\nX-Nai-Instance: 22222222222222222222222222222222\r\n\r\n").unwrap();
-        for i in 0..6 {
-            if write!(stream, "2580\r\n")
-                .and_then(|_| stream.write_all(&vec![0; 9600]))
-                .and_then(|_| stream.write_all(b"\r\n"))
-                .and_then(|_| stream.flush())
-                .is_err()
-            {
-                return;
-            }
-            if truncated {
-                std::thread::sleep(Duration::from_millis(150));
-                return;
-            }
-            if i < 5 {
-                std::thread::sleep(Duration::from_millis(300));
-            }
-        }
-        let _ = stream.write_all(b"0\r\n\r\n");
-        drop(stream);
-        completion_fixture::serve(
-            &server,
-            28800,
-            "c72274a22cba2dcef62e0f62834446ee39b0cd95ad0faa27a89b3b49f48aa390",
+        read_request(&mut stream);
+        let bytes = wav(&vec![0; 28800]);
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+            bytes.len()
         );
+        if truncated {
+            // Declare the full clip but close early: a partial download is
+            // not a completed sentence.
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&bytes[..bytes.len() / 2]);
+        } else {
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&bytes);
+        }
+        let _ = stream.flush();
     });
     (
         Config {
             endpoint: url,
-            reference_file: reference,
-            prompt_text: "fixture<|endofprompt|>".into(),
             deadline_ms: 10000,
             max_samples: 480000,
             lookahead: Default::default(),
+            provider: ProviderSpec::Audiocpp(AudiocppVoice {
+                model: "cosyvoice3".into(),
+                voice: "".into(),
+                language: "chinese".into(),
+            }),
         },
         thread,
         directory,
@@ -87,14 +100,16 @@ fn fixture(truncated: bool) -> (Config, std::thread::JoinHandle<()>, tempfile::T
 }
 
 #[test]
-#[ignore = "explicit Windows real-device silent streaming"]
-fn device_consumes_before_eof_and_survives_more_than_four_gaps() {
+#[ignore = "explicit Windows real-device silent playback after a verified download"]
+fn device_consumes_bounded_chunks_after_verified_download() {
     let (config, thread, _directory) = fixture(false);
     let report = audition(config, "fixture".into(), &binary(), Options::default()).unwrap();
     thread.join().unwrap();
     assert_eq!(report.samples, 28800);
     assert_eq!(report.played_samples, 28800);
-    assert!(report.first_played_ms < report.http_eof_ms);
+    // One-shot semantics: playback can only start after the whole clip was
+    // downloaded and verified.
+    assert!(report.http_eof_ms <= report.first_played_ms);
 }
 
 #[test]

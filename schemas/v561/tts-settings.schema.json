@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "preset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "endpoint",
+        "reference_file",
+        "prompt_text"
+      ],
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "reference_file": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "prompt_text": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "qwen": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "model",
+                "voice",
+                "language"
+              ],
+              "properties": {
+                "voice": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "minLength": 1
+                },
+                "language": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "minLength": 1
+                },
+                "model": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/preset"
+    },
+    {
+      "properties": {
+        "models": {
+          "minProperties": 1,
+          "propertyNames": {
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "maxProperties": 8,
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/preset"
+          }
+        },
+        "active": {
+          "maxLength": 40,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "active",
+        "models"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    }
+  ]
+}

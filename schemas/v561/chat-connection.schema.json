@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "required": [
+        "platform",
+        "room_id"
+      ],
+      "properties": {
+        "platform": {
+          "const": "douyin"
+        },
+        "room_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "collector_url": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^ws://127\\.0\\.0\\.1:[0-9]{1,5}$"
+        }
+      }
+    },
+    {
+      "additionalProperties": false,
+      "required": [
+        "platform",
+        "room_id"
+      ],
+      "properties": {
+        "platform": {
+          "const": "bilibili"
+        },
+        "room_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      }
+    },
+    {
+      "additionalProperties": false,
+      "required": [
+        "platform"
+      ],
+      "properties": {
+        "platform": {
+          "const": "youtube"
+        },
+        "video_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "channel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^@?[A-Za-z0-9_-]+$"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "video_id"
+          ]
+        },
+        {
+          "required": [
+            "channel"
+          ]
+        }
+      ]
+    },
+    {
+      "additionalProperties": false,
+      "required": [
+        "platform",
+        "cdp_port"
+      ],
+      "properties": {
+        "platform": {
+          "const": "wechat"
+        },
+        "cdp_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    },
+    {
+      "additionalProperties": false,
+      "required": [
+        "platform",
+        "user_id"
+      ],
+      "properties": {
+        "platform": {
+          "const": "kuaishou"
+        },
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      }
+    },
+    {
+      "additionalProperties": false,
+      "required": [
+        "platform",
+        "application",
+        "channel"
+      ],
+      "properties": {
+        "platform": {
+          "enum": [
+            "douyin",
+            "twitch",
+            "youtube"
+          ]
+        },
+        "application": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "channel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      }
+    }
+  ]
+}

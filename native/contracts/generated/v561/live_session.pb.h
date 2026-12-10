@@ -95,12 +95,13 @@ enum Command : int {
   COMMAND_REPLY_TEXT = 7,
   COMMAND_ASK = 8,
   COMMAND_PLAY_PREPARED_OBS = 9,
+  COMMAND_REVOKE_AUTOMATIC_REPLY = 10,
   Command_INT_MIN_SENTINEL_DO_NOT_USE_ = std::numeric_limits<int32_t>::min(),
   Command_INT_MAX_SENTINEL_DO_NOT_USE_ = std::numeric_limits<int32_t>::max()
 };
 bool Command_IsValid(int value);
 constexpr Command Command_MIN = COMMAND_UNSPECIFIED;
-constexpr Command Command_MAX = COMMAND_PLAY_PREPARED_OBS;
+constexpr Command Command_MAX = COMMAND_REVOKE_AUTOMATIC_REPLY;
 constexpr int Command_ARRAYSIZE = Command_MAX + 1;
 
 const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* Command_descriptor();
@@ -448,6 +449,8 @@ class Request final :
     kSequenceFieldNumber = 2,
     kVersionFieldNumber = 1,
     kCommandFieldNumber = 3,
+    kRevokeAutomaticRequestSequenceFieldNumber = 7,
+    kAutomaticReplyBudgetMsFieldNumber = 6,
   };
   // string text = 4;
   void clear_text();
@@ -508,6 +511,32 @@ class Request final :
   void _internal_set_command(::nai::v561::live::v1::Command value);
   public:
 
+  // optional uint64 revoke_automatic_request_sequence = 7;
+  bool has_revoke_automatic_request_sequence() const;
+  private:
+  bool _internal_has_revoke_automatic_request_sequence() const;
+  public:
+  void clear_revoke_automatic_request_sequence();
+  uint64_t revoke_automatic_request_sequence() const;
+  void set_revoke_automatic_request_sequence(uint64_t value);
+  private:
+  uint64_t _internal_revoke_automatic_request_sequence() const;
+  void _internal_set_revoke_automatic_request_sequence(uint64_t value);
+  public:
+
+  // optional uint32 automatic_reply_budget_ms = 6;
+  bool has_automatic_reply_budget_ms() const;
+  private:
+  bool _internal_has_automatic_reply_budget_ms() const;
+  public:
+  void clear_automatic_reply_budget_ms();
+  uint32_t automatic_reply_budget_ms() const;
+  void set_automatic_reply_budget_ms(uint32_t value);
+  private:
+  uint32_t _internal_automatic_reply_budget_ms() const;
+  void _internal_set_automatic_reply_budget_ms(uint32_t value);
+  public:
+
   // @@protoc_insertion_point(class_scope:nai.v561.live.v1.Request)
  private:
   class _Internal;
@@ -516,12 +545,15 @@ class Request final :
   typedef void InternalArenaConstructable_;
   typedef void DestructorSkippable_;
   struct Impl_ {
+    ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+    mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
     ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr text_;
     ::nai::v561::live::v1::ReplyText* reply_;
     uint64_t sequence_;
     uint32_t version_;
     int command_;
-    mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+    uint64_t revoke_automatic_request_sequence_;
+    uint32_t automatic_reply_budget_ms_;
   };
   union { Impl_ _impl_; };
   friend struct ::TableStruct_v561_2flive_5fsession_2eproto;
@@ -1715,6 +1747,62 @@ inline void Request::set_allocated_reply(::nai::v561::live::v1::ReplyText* reply
   }
   _impl_.reply_ = reply;
   // @@protoc_insertion_point(field_set_allocated:nai.v561.live.v1.Request.reply)
+}
+
+// optional uint32 automatic_reply_budget_ms = 6;
+inline bool Request::_internal_has_automatic_reply_budget_ms() const {
+  bool value = (_impl_._has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool Request::has_automatic_reply_budget_ms() const {
+  return _internal_has_automatic_reply_budget_ms();
+}
+inline void Request::clear_automatic_reply_budget_ms() {
+  _impl_.automatic_reply_budget_ms_ = 0u;
+  _impl_._has_bits_[0] &= ~0x00000002u;
+}
+inline uint32_t Request::_internal_automatic_reply_budget_ms() const {
+  return _impl_.automatic_reply_budget_ms_;
+}
+inline uint32_t Request::automatic_reply_budget_ms() const {
+  // @@protoc_insertion_point(field_get:nai.v561.live.v1.Request.automatic_reply_budget_ms)
+  return _internal_automatic_reply_budget_ms();
+}
+inline void Request::_internal_set_automatic_reply_budget_ms(uint32_t value) {
+  _impl_._has_bits_[0] |= 0x00000002u;
+  _impl_.automatic_reply_budget_ms_ = value;
+}
+inline void Request::set_automatic_reply_budget_ms(uint32_t value) {
+  _internal_set_automatic_reply_budget_ms(value);
+  // @@protoc_insertion_point(field_set:nai.v561.live.v1.Request.automatic_reply_budget_ms)
+}
+
+// optional uint64 revoke_automatic_request_sequence = 7;
+inline bool Request::_internal_has_revoke_automatic_request_sequence() const {
+  bool value = (_impl_._has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool Request::has_revoke_automatic_request_sequence() const {
+  return _internal_has_revoke_automatic_request_sequence();
+}
+inline void Request::clear_revoke_automatic_request_sequence() {
+  _impl_.revoke_automatic_request_sequence_ = uint64_t{0u};
+  _impl_._has_bits_[0] &= ~0x00000001u;
+}
+inline uint64_t Request::_internal_revoke_automatic_request_sequence() const {
+  return _impl_.revoke_automatic_request_sequence_;
+}
+inline uint64_t Request::revoke_automatic_request_sequence() const {
+  // @@protoc_insertion_point(field_get:nai.v561.live.v1.Request.revoke_automatic_request_sequence)
+  return _internal_revoke_automatic_request_sequence();
+}
+inline void Request::_internal_set_revoke_automatic_request_sequence(uint64_t value) {
+  _impl_._has_bits_[0] |= 0x00000001u;
+  _impl_.revoke_automatic_request_sequence_ = value;
+}
+inline void Request::set_revoke_automatic_request_sequence(uint64_t value) {
+  _internal_set_revoke_automatic_request_sequence(value);
+  // @@protoc_insertion_point(field_set:nai.v561.live.v1.Request.revoke_automatic_request_sequence)
 }
 
 // -------------------------------------------------------------------

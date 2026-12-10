@@ -256,6 +256,7 @@ pub fn audition_plan_with_source(
         parent,
         clock_publisher,
         source.take(),
+        None,
     )
 }
 #[cfg(windows)]
@@ -284,8 +285,36 @@ pub fn play_external_with_clock(
         parent,
         Some(clock),
         None,
+        None,
     )
 }
+/// Plays already validated source bytes; never invokes a model or synthesizes substitutes.
+#[cfg(windows)]
+pub(crate) fn play_audition_pcm(
+    bytes: Vec<u8>,
+    binary: &Path,
+    parent: Operation,
+    epoch: u64,
+    playback_started: &(dyn Fn(u64, u64) + Sync),
+) -> Result<Report, Error> {
+    if bytes.is_empty() || bytes.len() > 288000 || !bytes.len().is_multiple_of(2) {
+        return Err(Error::InvalidArgument);
+    }
+    let mut options = Options::default();
+    // The full sentence is available. Build a useful buffer before letting
+    // the device run, while keeping the same bounded audio ring.
+    options.prefill_samples = (bytes.len() as u32 / 2).min(options.capacity_samples / 2);
+    run_source(
+        SourceInput::Prepared(bytes, epoch, None),
+        binary,
+        options,
+        parent,
+        None,
+        None,
+        Some(playback_started),
+    )
+}
+
 /// Plays already validated source bytes; never invokes a model or synthesizes substitutes.
 #[cfg(windows)]
 pub fn play_prepared_with_clock(
@@ -328,6 +357,7 @@ fn prepared_source(
         parent,
         Some(clock),
         None,
+        None,
     )
 }
 #[cfg(windows)]
@@ -338,6 +368,7 @@ fn run_source(
     parent: Operation,
     clock_publisher: Option<crate::v561_stream_clock::ClockPublisher>,
     mut source: Option<&mut crate::v561_pcm_source::Source>,
+    playback_started: Option<&(dyn Fn(u64, u64) + Sync)>,
 ) -> Result<Report, Error> {
     let bound_epoch = match &input {
         SourceInput::Prepared(_, epoch, _) => Some(*epoch),
@@ -377,7 +408,11 @@ fn run_source(
         net::windows::named_pipe::{ClientOptions, NamedPipeClient},
     };
     if !binary.is_absolute()
-        || binary.file_name().and_then(|s| s.to_str()) != Some("nai-v561-stream-audio-output.exe")
+        || !std::env::current_exe().is_ok_and(|path| path == binary)
+            && !matches!(
+                binary.file_name().and_then(|s| s.to_str()),
+                Some("nai-v561-stream-audio-output.exe" | "nai-v561-voice-workbench.exe")
+            )
         || !binary.is_file()
         || options.capacity_samples < 4800
         || options.capacity_samples > 96000
@@ -720,6 +755,9 @@ fn run_source(
                 let at = Instant::now();
                 first_played = Some(at.saturating_duration_since(started).as_millis() as u64);
                 first_played_at = Some(at);
+                if let Some(notify) = playback_started {
+                    notify(max_samples, receipt.played_samples);
+                }
             }
             if receipt.state == State::Completed as i32 {
                 if !sealed
