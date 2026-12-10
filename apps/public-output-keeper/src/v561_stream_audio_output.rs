@@ -1,15 +1,36 @@
 //! Spawn-private incremental audio executor; no HTTP or provider credentials.
+
+/// Spawn-private executor failure. Callers only observe success/failure; this
+/// named type replaces `()` so the public `run` satisfies `clippy::result_unit_err`.
+#[derive(Debug)]
+pub struct StreamAudioError;
+
+impl std::fmt::Display for StreamAudioError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("v561 stream audio execution failed")
+    }
+}
+impl std::error::Error for StreamAudioError {}
+// Internal boundaries still map heterogeneous failures to `()` then propagate
+// with `?`; let them convert into the named error without restating every site.
+impl From<()> for StreamAudioError {
+    fn from(_: ()) -> Self {
+        Self
+    }
+}
+
 #[cfg(not(windows))]
-pub fn run() -> Result<(), ()> {
-    Err(())
+pub fn run() -> Result<(), StreamAudioError> {
+    Err(StreamAudioError)
 }
 #[cfg(windows)]
-pub fn run() -> Result<(), ()> {
+pub fn run() -> Result<(), StreamAudioError> {
     windows::run()
 }
 
 #[cfg(windows)]
 mod windows {
+    use super::StreamAudioError;
     use nai_audio_cpal::stream_device::Device;
     use nai_contracts::{
         v561_media::{ClockState, PlaybackClockObservation},
@@ -32,21 +53,21 @@ mod windows {
         net::windows::named_pipe::ServerOptions,
     };
 
-    pub fn run() -> Result<(), ()> {
+    pub fn run() -> Result<(), StreamAudioError> {
         let args: Vec<_> = std::env::args().skip(1).collect();
         if args.len() != 2 || args[0] != "--pipe" {
-            return Err(());
+            return Err(StreamAudioError);
         }
         let suffix = args[1]
             .strip_prefix(r"\\.\pipe\nai-v561-stream-")
             .ok_or(())?;
         if suffix.len() != 64 || !suffix.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(());
+            return Err(StreamAudioError);
         }
         let secret =
             zeroize::Zeroizing::new(std::env::var("NAI_V561_AUDIO_TOKEN").map_err(|_| ())?);
         if secret.len() != 64 || !secret.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(());
+            return Err(StreamAudioError);
         }
         let token = zeroize::Zeroizing::new(
             (0..64)
@@ -88,7 +109,7 @@ mod windows {
                         .map_err(|_| ())?,
                     ),
                 ),
-                _ => return Err(()),
+                _ => return Err(StreamAudioError),
             };
             let buffer = if segments.is_some() {
                 Buffer::new_script(&begin)
@@ -154,7 +175,7 @@ mod windows {
                 )
                 .map_err(|_| ())?;
                 if device.failed.load(Ordering::Acquire) {
-                    return Err(());
+                    return Err(StreamAudioError);
                 }
                 if sealed && played == received {
                     state = State::Completed;
@@ -221,7 +242,7 @@ mod windows {
                             || renew.play_until_sample > received
                             || !lease.renew(first.epoch, previous, renew.ttl_ms)
                         {
-                            return Err(());
+                            return Err(StreamAudioError);
                         }
                         until.store(renew.play_until_sample, Ordering::Release);
                         state = State::Running;
@@ -244,7 +265,7 @@ mod windows {
                     }
                     Some(Action::Seal(end)) => {
                         if segments.is_some() && segment_identity.is_some() {
-                            return Err(());
+                            return Err(StreamAudioError);
                         }
                         buffer.lock().map_err(|_| ())?.seal(&end).map_err(|_| ())?
                     }
@@ -255,7 +276,7 @@ mod windows {
                     }
                     Some(Action::SegmentSeal(seal)) => {
                         if seal.identity != segment_identity {
-                            return Err(());
+                            return Err(StreamAudioError);
                         }
                         segments.as_mut().ok_or(())?.seal(&seal).map_err(|_| ())?;
                         let mut data = buffer.lock().map_err(|_| ())?;
@@ -267,7 +288,7 @@ mod windows {
                         lease.revoke();
                         state = State::Stopped;
                     }
-                    _ => return Err(()),
+                    _ => return Err(StreamAudioError),
                 }
             }
         })
@@ -277,11 +298,11 @@ mod windows {
         key: &hmac::Key,
         epoch: u64,
         previous: u64,
-    ) -> Result<Command, ()> {
+    ) -> Result<Command, StreamAudioError> {
         tokio::time::timeout(Duration::from_millis(500), async {
             let n = pipe.read_u32_le().await.map_err(|_| ())? as usize;
             if n == 0 || n > 1024 {
-                return Err(());
+                return Err(StreamAudioError);
             }
             let mut bytes = vec![0; n];
             pipe.read_exact(&mut bytes).await.map_err(|_| ())?;
@@ -293,7 +314,7 @@ mod windows {
                 || command.sequence != previous + 1
                 || hmac::verify(key, &command.encode_to_vec(), &mac).is_err()
             {
-                return Err(());
+                return Err(StreamAudioError);
             }
             Ok(command)
         })

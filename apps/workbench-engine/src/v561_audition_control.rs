@@ -369,7 +369,7 @@ fn run_inner(config: PathBuf, audio: PathBuf, sealed_sentence: bool) -> Result<(
                             "TTS_PCM_READY",
                             true,
                             Some((samples, 0)),
-                            Some(timing.clone()),
+                            Some(timing),
                         )?;
                     }
                 }
@@ -383,7 +383,7 @@ fn run_inner(config: PathBuf, audio: PathBuf, sealed_sentence: bool) -> Result<(
                             "PLAYING",
                             true,
                             Some((total, played)),
-                            Some(timing.clone()),
+                            Some(timing),
                         )?;
                     }
                 }
@@ -392,7 +392,7 @@ fn run_inner(config: PathBuf, audio: PathBuf, sealed_sentence: bool) -> Result<(
                     let finish = tasks.finish(&task);
                     let measured = started.map(|start| {
                         timing.terminal_ms = Some(elapsed_ms(start));
-                        timing.clone()
+                        timing
                     });
                     let (kind, code, progress) =
                         if stopping.is_some() || matches!(finish, Err(WorkbenchError::Cancelled)) {

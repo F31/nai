@@ -193,7 +193,7 @@ pub fn execute(
             .map_err(|_| "RESUME_REVOKED")?
             .ok_or("RESUME_REVOKED")?;
         if ctx.answer.is_some() {
-            if !answer["epoch"].as_u64().is_some_and(|epoch| epoch > 0) {
+            if answer["epoch"].as_u64().is_none_or(|epoch| epoch == 0) {
                 return Err("REPLY_PLAY_FAILED".into());
             }
             (ctx.answer_played)(&answer).map_err(|_| "REPLY_RECEIPT_FAILED")?;

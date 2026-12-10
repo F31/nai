@@ -85,5 +85,58 @@ CI 的两个 run（`48545719928` / `48549344027`）此前都红在 workbench 门
 - 单独重跑同一测试稳定复现同一 `os error 1314`（失败漂移一致）。
 
 按项目铁律**不改断言、不加 `#[ignore]`**。此红项在订正前被第 4 条契约断言的红短路掩盖，
-此前从未暴露；它是既有环境问题，不是本次订正引入。CI 侧预计该步可通过（Linux 分支），
-最终结果以 CI 观测为准。
+此前从未暴露；它是既有环境问题，不是本次订正引入。CI 侧预计该步可通过（Linux 分支）。
+
+## 6. 订正后 CI 仍红：逐层定位到第二个被短路掩盖的红点
+
+订正提交 `549c96b` 的 CI run `48554252252`（两平台）仍红在 step 12 `Workbench engineering scope`，
+后续 step 13–17 依旧 skipped。日志下载 API 403、annotations 只有 `exit code 1`，无断言原文，
+因此按 `xtask/src/lib.rs::workbench_checks` 的步骤顺序在本地逐项复现（同参）：
+step 12 = `cargo xtask check --profile workbench`，内部依次跑 deps、registry、契约测试、
+`cargo test -p nai-foundation-sqlite v561`、逐包测试、clippy、前端脚本。
+
+本地逐项结果：
+
+| 步骤 | 结果 | 判定 |
+|---|---|---|
+| 契约测试 40 项 | 全绿 | 本订正目标达成 |
+| `nai-foundation-sqlite v561` | 15/16，`rejects_symlink_escape_when_parent_exists` 报 `os error 1314` | 本机无 symlink 特权；CI 走 `#[cfg(unix)]`，第 11 步 prepare 已 success ⇒ CI 应过 |
+| 逐包测试 `nai-runtime-core/workbench-engine/audition-worker/public-output-keeper/llm-openai` | engine 2 项失败于 `set Python for native transport test`；llm-openai 首次 `LNK1104` | 前者本机缺 `NAI_V561_PYTHON`（CI 第 11 步已设），补设 `flashhead-venv` 后 3/3 过；后者重试后全绿 ⇒ 均环境/瞬时 |
+| `cargo clippy ... -- -D warnings` | **红**：`apps/public-output-keeper/src/v561_stream_audio_output.rs:7 this returns a Result<_, ()>` | 本地与 CI 一致的代码问题，两平台都会红 —— **这才是 CI 真正的红点** |
+
+根因：`f78d855`（本轮 V6 提交）引入的 `v561_stream_audio_output.rs` 用
+`pub fn run() -> Result<(), ()>`，触发 `clippy::result_unit_err`（被 `-D warnings` 提到 error）。
+此前被 database-writer 断言的红短路掩盖，从未在 CI 暴露。
+
+修复（**修代码，不放宽 lint**）：定义具名错误类型 `StreamAudioError`（实现 `Display`/`Error`/`From<()>`），
+把 `run()` 与内部 `read()` 的返回类型及显式 `Err(())` 全部替换为该类型；内部
+`.map_err(|_| ())?` 借 `From<()>` 自动转换，无需逐个改写。所有调用方只用 `is_err()`，
+错误细节从不外泄，故为纯类型替换、不改运行时行为。
+
+修掉该项后 clippy 逐个暴露出同一提交引入的其余三处红（都被短路掩盖），一并修：
+
+| 位置 | 问题 | 修复 |
+|---|---|---|
+| `v561_audition_control.rs:372,386,395` | `Timing` 是 `Copy` 却用 `timing.clone()`（`clone_on_copy`） | 去掉 `.clone()` |
+| `v561_reply_playback.rs:196` | `!x.as_u64().is_some_and(|e| e>0)`（`nonminimal_bool`） | 改 `is_none_or`（第一次改成 `<=0` 又触发 `absurd_extreme_comparisons`，因 u64 无负数，最终用 `==0`，与原意等价） |
+
+全部为机械修复，未加任何 `#[allow]`。`cargo fmt --all --check` 干净；
+门控同参 `cargo clippy ... -- -D warnings` **从红转为 rc=0**。
+
+## 7. 修复后验证汇总
+
+| 检查 | 结果 |
+|---|---|
+| foundation 契约测试 | 40/40 全绿（`ok 4` = 订正断言） |
+| `v561 registry` | 34 ACC（2 passed / 1 blocked / 31 pending）不变 |
+| `dependency boundaries` | 18 workspace 包通过 |
+| 逐包测试（补 `NAI_V561_PYTHON` 后） | runtime-core / workbench-engine / audition-worker / public-output-keeper / llm-openai 全部 0 failed |
+| `cargo clippy ... -D warnings` | rc=0（修复前红在 4 处） |
+| `scripts/workbench-frontend.mjs` | vite build 成功 |
+| `cargo fmt --all --check` | 干净 |
+
+本机 `cargo xtask check --profile workbench` 最终仍在 `cargo test -p nai-foundation-sqlite v561`
+退出 1——**唯一的红是第 5 节的本机 symlink 环境项**（`os error 1314`），它排在逐包测试与
+clippy 之前，导致本机无法把整条门控跑到最后。但每个被它挡住的后继步骤都已单独验证通过，
+且 CI 走 `#[cfg(unix)]` 分支不会有该红。故**本机无法给出整条门控 40/40 全绿的读数**，
+这是如实记录的限制，不掩盖；CI 双平台观测才是最终判据。
