@@ -84,6 +84,15 @@ CI 的 `shell: pwsh` 即 PS7，无此兼容问题。核心逻辑已用 PS5.1 等
 ## 6. 影响范围与后续
 
 - 只改运行时启动路径 + 冒烟脚本 + workflow + 账本；不改任何业务功能、契约、34 ACC。
-- step 16 转绿后，此前被短路的 step 17 OpenSpec validation 将首次在 CI 运行——本轮修复的
-  `TBD` Purpose 归档 spec（cf8b0fc）届时才真正被 CI 验证。
-- 待提交推送后观测新 CI run 完成态确认。
+- step 16 转绿后，此前被短路的 step 17 OpenSpec validation 首次在 CI 运行，证实本轮修复的
+  `TBD` Purpose 归档 spec（cf8b0fc）通过校验。
+
+## 7. 本轮修复的 CI 完成态回填（e675eda）
+
+- 提交 `e675eda41d6aa56ffd63161fe2bbca8b21cea4fc` 推送后触发 run `48571459191`，双平台
+  `completed/success`。两次完成态读数（后台 `15:20:55Z`、复核读数）均为 success；唯一查询参数
+  + `Cache-Control: no-cache`，40 位 `head_sha` 回读一致。窗口 `created_at=14:44:20Z` →
+  `updated_at=15:19:39Z`，约 35.3 分钟。
+- 逐平台按名字核对：Windows step 12/14/15/16/17/18 全 success，**step 16 冒烟修复在 CI 真实跑通**；
+  Ubuntu step 12/17/18 success、Windows 专属步骤 skipped。
+- 结论：本轮三个 CI 红点（database-writer 语义、clippy、step 16 冒烟）全部闭环，无遗留红点。

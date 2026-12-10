@@ -31,8 +31,13 @@ workbench 已转绿（证实上式修复生效），但暴露下一个被短路�
 不再产出；旧壳的 `--smoke`/`WORKBENCH_PREPARATION_READY` 靠前端 `frontend_ready` 触发，新前端不调用，
 无法直接移植。修复：给新 bin 加 `--smoke [--data-root]` 轻量初始化模式（单数据根 + 默认配置写读，
 不碰 tauri/设备/模型/网络），workflow step 16 指向新 bin，脚本改用新参数与 V6 语义 ready 串。
-冒烟现在验证当前交付物。本机 fmt/build/clippy/完整冒烟链全通过；step 16 转绿后 step 17
-OpenSpec validation 将首次在 CI 运行。见 [报告](reports/2026-12-10-windows-desktop-smoke-gate-fix.md)。
+冒烟现在验证当前交付物。本机 fmt/build/clippy/完整冒烟链全通过。见 [报告](reports/2026-12-10-windows-desktop-smoke-gate-fix.md)。
+
+**本轮修复的 CI 完成态（`48571459191`，提交 `e675eda`）**：双平台 `completed/success`。
+两次完成态读数均 success、唯一查询参数 + `no-cache`、40 位 head_sha 回读一致，窗口 35.3 分钟。
+逐平台按名字核对：Windows step 16 冒烟与 step 17 OpenSpec validation 均首次在 CI 跑通并转绿，
+证实 TBD Purpose 归档 spec 修复同步生效。本机 symlink 特权限制不影响 CI 判定。至此 12-10
+三个红点全部闭环，无遗留红点。
 
 ## 2026-12-09 AGENTS.md 瘦身（规则留存、历史迁出）
 
