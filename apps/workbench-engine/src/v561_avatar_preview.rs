@@ -15,6 +15,35 @@ mod windows {
         time::{Duration, Instant},
     };
 
+    const CLOCK_ADMISSION_WAIT: Duration = Duration::from_millis(200);
+
+    pub(super) fn clock_allows_admission(
+        operation: &Operation,
+        wait_started: Instant,
+        epoch: u64,
+        generation: u64,
+        event: Option<&v561_stream_clock::ClockEvent>,
+    ) -> Result<bool, Error> {
+        operation.check()?;
+        if wait_started.elapsed() >= CLOCK_ADMISSION_WAIT {
+            return Err(Error::DeadlineExceeded);
+        }
+        let Some(event) = event else {
+            return Ok(false);
+        };
+        let clock = event.observation();
+        if clock.epoch != epoch
+            || clock.device_generation != generation
+            || clock.played_sample.unwrap_or(0) != 0
+        {
+            return Err(Error::ProtocolError);
+        }
+        if clock.state == ClockState::Stopped as i32 {
+            return Err(Error::Cancelled);
+        }
+        Ok(event.running().is_some())
+    }
+
     pub struct Clip {
         pub epoch: u64,
         pub samples: u64,
@@ -37,6 +66,10 @@ mod windows {
         pub device_generation: u64,
         pub device_ready_observations: u64,
         pub frame_admission_ms: u64,
+        pub frame_prepare_us: u128,
+        pub frame_clock_wait_us: u128,
+        pub window_conversion_us: u128,
+        pub scheduler_coalesced_frames: u64,
         pub frame_conversions: u64,
         pub first_frame_received_ms: u64,
         pub first_block_ready_ms: u64,
@@ -134,6 +167,11 @@ mod windows {
         let mut device_generation = 0;
         let mut device_ready_observations = 0;
         let mut frame_admission_ms = 0;
+        let mut frame_prepare_us = 0;
+        let mut frame_clock_wait_us = 0;
+        let mut window_conversion_us = 0;
+        let mut preparation_started = None;
+        let mut clock_wait_started = None;
         let mut frame_conversions = 0;
         let mut stopped = false;
         let mut completed = false;
@@ -164,7 +202,8 @@ mod windows {
                     }
                 }
                 let mut admitted = 0;
-                while admitted < crate::v561_frame_feed::TRANSFER_FRAMES
+                while clock_wait_started.is_none()
+                    && admitted < crate::v561_frame_feed::TRANSFER_FRAMES
                     && scheduler
                         .as_ref()
                         .map_or(prepared.len() < clip.capacity_frames, |s| s.has_capacity())
@@ -225,6 +264,9 @@ mod windows {
                         device_generation = clock.device_generation;
                         device_prepared_ms = Some(started.elapsed().as_millis() as u64);
                     } else if clock.state == ClockState::Stopped as i32 {
+                        if ready_tx.is_some() {
+                            return Err(Error::Cancelled);
+                        }
                         if let Some(value) = scheduler.as_mut() {
                             value.stop();
                         }
@@ -248,7 +290,7 @@ mod windows {
                     }
                     latest = Some(event);
                 }
-                if prefilled && ready_tx.is_some() {
+                if prefilled && ready_tx.is_some() && scheduler.is_none() {
                     let target = crate::v561_frame_feed::admit_after_ms(
                         total_frames as usize,
                         clip.prefill_frames,
@@ -257,12 +299,7 @@ mod windows {
                         rendered,
                     )?;
                     admission_target_ms = Some(target);
-                    if started.elapsed().as_millis() as u64 >= target
-                        && device_generation != 0
-                        && latest.as_ref().is_some_and(|event| {
-                            event.fresh() && event.observation().state != ClockState::Stopped as i32
-                        })
-                    {
+                    if started.elapsed().as_millis() as u64 >= target && device_generation != 0 {
                         let admission_at = Instant::now();
                         let pool = prepared
                             .front()
@@ -293,24 +330,39 @@ mod windows {
                                 .offer(frame.metadata, frame.pixels)
                                 .map_err(|_| Error::ProtocolError)?;
                         }
-                        operation.check()?;
-                        if !latest.as_ref().is_some_and(|event| event.fresh()) {
-                            return Err(Error::DeadlineExceeded);
-                        }
                         scheduler = Some(value);
-                        ready_tx
-                            .take()
-                            .ok_or(Error::ProtocolError)?
-                            .try_send(())
-                            .map_err(|_| Error::IoFailed)?;
-                        admitted_ms = Some(started.elapsed().as_millis() as u64);
-                        frame_admission_ms = admission_at.elapsed().as_millis() as u64;
+                        let prepared_at = Instant::now();
+                        frame_prepare_us = prepared_at.duration_since(admission_at).as_micros();
+                        preparation_started = Some(admission_at);
+                        clock_wait_started = Some(prepared_at);
                     }
                 }
+                if let (Some(gate), Some(wait_started)) = (&ready_tx, clock_wait_started)
+                    && clock_allows_admission(
+                        &operation,
+                        wait_started,
+                        clip.epoch,
+                        device_generation,
+                        latest.as_ref(),
+                    )?
+                {
+                    gate.try_send(()).map_err(|_| Error::IoFailed)?;
+                    ready_tx = None;
+                    clock_wait_started = None;
+                    admitted_ms = Some(started.elapsed().as_millis() as u64);
+                    frame_clock_wait_us = wait_started.elapsed().as_micros();
+                    frame_admission_ms = preparation_started
+                        .ok_or(Error::ProtocolError)?
+                        .elapsed()
+                        .as_millis() as u64;
+                }
                 if latest.as_ref().and_then(|value| value.running()).is_none() {
-                    if latest.as_ref().is_some_and(|event| {
-                        event.observation().state != ClockState::Stopped as i32 && !event.fresh()
-                    }) {
+                    if clock_wait_started.is_none()
+                        && latest.as_ref().is_some_and(|event| {
+                            event.observation().state != ClockState::Stopped as i32
+                                && !event.fresh()
+                        })
+                    {
                         return Err(Error::DeadlineExceeded);
                     }
                     screen.fill(0);
@@ -318,6 +370,7 @@ mod windows {
                 }
                 // Coalesce clock selection before expensive pixel conversion.
                 if selected.is_some() && presentation.changed(selected) {
+                    let conversion_started = Instant::now();
                     let frame = scheduler
                         .as_ref()
                         .and_then(|value| value.selected_frame())
@@ -327,6 +380,7 @@ mod windows {
                         *pixel = u32::from_le_bytes([bgra[0], bgra[1], bgra[2], 0]);
                     }
                     frame_conversions += 1;
+                    window_conversion_us += conversion_started.elapsed().as_micros();
                     if latest.as_ref().and_then(|value| value.running()).is_none() {
                         screen.fill(0);
                         selected = None;
@@ -372,6 +426,9 @@ mod windows {
         })();
         // Logical revoke precedes window cleanup or waiting for device teardown.
         operation.cancel();
+        let scheduler_coalesced_frames = scheduler
+            .as_ref()
+            .map_or(0, Scheduler::coalesced_due_frames);
         if let Some(value) = scheduler.as_mut() {
             value.stop();
         }
@@ -419,6 +476,10 @@ mod windows {
             device_generation,
             device_ready_observations,
             frame_admission_ms,
+            frame_prepare_us,
+            frame_clock_wait_us,
+            window_conversion_us,
+            scheduler_coalesced_frames,
             frame_conversions,
             first_frame_received_ms,
             first_block_ready_ms,
@@ -439,7 +500,7 @@ pub use windows::*;
 mod tests {
     use super::*;
     use nai_contracts::{
-        v561_media::{FrameRef, PixelFormat},
+        v561_media::{ClockState, FrameRef, PixelFormat, PlaybackClockObservation},
         workbench::WorkbenchError as Error,
     };
     use nai_media_core::v561_frame_scheduler::Frame;
@@ -449,6 +510,92 @@ mod tests {
         sync::mpsc,
         time::{Duration, Instant},
     };
+    fn clock_event(
+        operation: &Operation,
+        generation: u64,
+        state: ClockState,
+        deadline: Instant,
+    ) -> crate::v561_stream_clock::ClockEvent {
+        let (tx, rx) = crate::v561_stream_clock::channel();
+        tx.publish(
+            PlaybackClockObservation {
+                epoch: 7,
+                device_generation: generation,
+                observation_sequence: Some(1),
+                played_sample: (state != ClockState::Unavailable).then_some(0),
+                sample_rate: 24000,
+                state: state as i32,
+            },
+            deadline,
+            operation.clone(),
+        )
+        .unwrap();
+        rx.try_recv().unwrap()
+    }
+
+    #[test]
+    fn admission_waits_for_fresh_running_clock_after_preparation() {
+        let operation = Operation::model_task(5000).unwrap();
+        let now = Instant::now();
+        let prepared = clock_event(
+            &operation,
+            3,
+            ClockState::Unavailable,
+            now + Duration::from_secs(1),
+        );
+        let stale = clock_event(
+            &operation,
+            3,
+            ClockState::Running,
+            now - Duration::from_millis(1),
+        );
+        let fresh = clock_event(
+            &operation,
+            3,
+            ClockState::Running,
+            now + Duration::from_secs(1),
+        );
+        for event in [None, Some(&prepared), Some(&stale)] {
+            assert_eq!(
+                windows::clock_allows_admission(&operation, now, 7, 3, event),
+                Ok(false)
+            );
+        }
+        assert_eq!(
+            windows::clock_allows_admission(&operation, now, 7, 3, Some(&fresh)),
+            Ok(true)
+        );
+    }
+
+    #[test]
+    fn admission_closes_on_loss_cancel_stop_and_identity_change() {
+        let operation = Operation::model_task(5000).unwrap();
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(1);
+        let fresh = clock_event(&operation, 3, ClockState::Running, deadline);
+        let stopped = clock_event(&operation, 3, ClockState::Stopped, deadline);
+        assert_eq!(
+            windows::clock_allows_admission(&operation, now - Duration::from_secs(1), 7, 3, None),
+            Err(Error::DeadlineExceeded)
+        );
+        assert_eq!(
+            windows::clock_allows_admission(&operation, now, 7, 4, Some(&fresh)),
+            Err(Error::ProtocolError)
+        );
+        assert_eq!(
+            windows::clock_allows_admission(&operation, now, 8, 3, Some(&fresh)),
+            Err(Error::ProtocolError)
+        );
+        assert_eq!(
+            windows::clock_allows_admission(&operation, now, 7, 3, Some(&stopped)),
+            Err(Error::Cancelled)
+        );
+        operation.cancel();
+        assert_eq!(
+            windows::clock_allows_admission(&operation, now, 7, 3, Some(&fresh)),
+            Err(Error::Cancelled)
+        );
+    }
     #[test]
     fn oversized_stream_queue_is_rejected_before_device_or_window() {
         let (_tx, rx) = crate::v561_frame_feed::channel();

@@ -1,0 +1,1 @@
+Use only a clock accepted by the scheduler for the current playback. Record a local scalar after cancellation. Keep the existing early stop case. Require positive device progress, host stop and safe black for the separate hardware probe.

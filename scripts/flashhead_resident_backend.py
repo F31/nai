@@ -29,8 +29,10 @@ class Backend:
         flash_head_pipeline.COMPILE_MODEL = False
         flash_head_pipeline.COMPILE_VAE = False
         inference.infer_params.update(width=config['width'], height=config['height'])
-        from avatar_weight_loader import weight_loader
-        with weight_loader(config.get('safetensors_backend', 'mmap')):
+        from avatar_weight_loader import lite_device_loader, weight_loader
+        lite_file = Path(config['model_dir'], 'Model_Lite', 'diffusion_pytorch_model.safetensors').resolve()
+        with (weight_loader(config.get('safetensors_backend', 'mmap'), lite_file=lite_file, dtype=torch.bfloat16),
+              lite_device_loader(flash_head_pipeline, torch.bfloat16)):
             self.pipeline = inference.get_pipeline(1, config['model_dir'], 'lite', config['wav2vec_dir'])
         motion = inference.infer_params['motion_frames_num']
         if (config['frame_num'] - 1) % self.pipeline.config.vae_stride[0] or config['frame_num'] <= motion:

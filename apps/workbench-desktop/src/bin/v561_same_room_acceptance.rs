@@ -7,7 +7,7 @@ fn real_same_room_voice_receipt_and_stop() {
     let root = PathBuf::from(std::env::var_os("NAI_SAME_ROOM_ROOT").expect("验收数据目录"));
     let tts = root.join("tts.json");
     fs::write(&tts, serde_json::to_vec(&serde_json::json!({
-        "endpoint": "http://127.0.0.1:50000/v1",
+        "endpoint": "http://127.0.0.1:8080/v1",
         "provider": {"audiocpp": {"model": "cosyvoice3", "voice": "", "language": "chinese"}},
         "deadline_ms": 30000,
         "max_samples": 480000
@@ -17,7 +17,7 @@ fn real_same_room_voice_receipt_and_stop() {
     let faq = confirmed_faq::compile(serde_json::from_value(serde_json::json!({
         "version": 1, "revision": 1, "entries": [
             {"question":"请做一次纯语音完播测试","answer":"你好，这是数字人直播。","confirmed":true},
-            {"question":"请做一次纯语音中途停止测试","answer":"现在开始纯语音停播测试。","confirmed":true}
+            {"question":"请做一次纯语音中途停止测试","answer":"你好，这是数字人直播。","confirmed":true}
         ]
     })).unwrap()).unwrap();
     let live = Live {
@@ -36,7 +36,11 @@ fn real_same_room_voice_receipt_and_stop() {
     let log = |stage, phase, result: serde_json::Value| {
         println!("{}", serde_json::json!({"stage":stage,"phase":phase,"ms":session.elapsed().as_millis(),"result":result}));
     };
+    let stop_only = std::env::var_os("NAI_SAME_ROOM_STOP_ONLY").is_some();
     for (phase, question) in [(1, "请做一次纯语音完播测试"), (2, "请做一次纯语音中途停止测试")] {
+        if stop_only && phase == 1 {
+            continue;
+        }
         log("waiting_for_operator_comment", phase, serde_json::Value::Null);
         let deadline = Instant::now() + Duration::from_secs(600);
         let id = loop {

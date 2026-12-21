@@ -84,48 +84,137 @@ pub fn run_with_mode(
 ) -> Result<(), &'static str> {
     run_inner(config, audio, sealed_sentence).map_err(|_| "NAI_AUDITION_CONTROL_FAILED")
 }
+// Keep brief greetings intact. For longer local replies add soft boundaries
+// only after clause punctuation, never inside a decimal, SKU or arbitrary word.
+fn reply_script(
+    text: &str,
+    config: &Config,
+    sealed: bool,
+) -> Result<Option<String>, WorkbenchError> {
+    if !sealed
+        || !matches!(
+            config.provider,
+            nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(_)
+        )
+        || config.max_samples <= 144_000
+    {
+        return Ok(None);
+    }
+    if config.max_samples > 480_000 || text.chars().count() > 1024 {
+        return Err(WorkbenchError::InvalidArgument);
+    }
+    let mut script = String::new();
+    let mut size = 0;
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        script.push(ch);
+        size += 1;
+        if matches!(ch, '。' | '！' | '？' | '!' | '?' | '；' | ';' | '\n') {
+            size = 0;
+        } else if size >= 8
+            && (ch == '，' || (ch == ',' && chars.peek().is_some_and(|c| c.is_whitespace())))
+        {
+            script.push('\n');
+            size = 0;
+        }
+    }
+    let parts = config.lookahead.split(&script)?;
+    Ok((parts.len() > 1 && text.chars().count() > 12).then_some(script))
+}
+
+// One sealed reply, with independent per-clause and aggregate bounds.
+#[cfg(any(windows, test))]
+fn assemble_reply(
+    mut config: Config,
+    text: &str,
+    plan: Option<nai_runtime_core::v561_narration::Plan>,
+    operation: &nai_runtime_core::foundation::Operation,
+    mut synthesize: impl FnMut(
+        &Config,
+        &str,
+        &mut dyn FnMut(&[u8]) -> Result<(), WorkbenchError>,
+    ) -> Result<(u64, u128), &'static str>,
+) -> Result<(Vec<u8>, u64), &'static str> {
+    let local = matches!(
+        config.provider,
+        nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(_)
+    );
+    let total_limit = config
+        .max_samples
+        .min(if local { 480_000 } else { 144_000 });
+    let segment_limit = if local {
+        config.lookahead.max_sentence_samples.min(240_000)
+    } else {
+        144_000
+    };
+    let mut pcm = Vec::new();
+    let mut first = None;
+    loop {
+        operation.check().map_err(|e| e.as_str_name())?;
+        let ticket = match &plan {
+            Some(plan) => match plan.take(false).map_err(|e| e.as_str_name())? {
+                Some(ticket) => Some(ticket),
+                None => break,
+            },
+            None => None,
+        };
+        let clause = ticket.as_ref().map_or(text, |t| t.text.as_str());
+        let start = pcm.len();
+        config.max_samples = segment_limit.min(total_limit.saturating_sub((start / 2) as u64));
+        if config.max_samples == 0 {
+            return Err("TTS_SEALED_BUFFER_LIMIT");
+        }
+        let end = start + config.max_samples as usize * 2;
+        let (samples, first_ms) = synthesize(&config, clause, &mut |part| {
+            operation.check()?;
+            if !part.len().is_multiple_of(2) || part.len() > end - pcm.len() {
+                return Err(WorkbenchError::ResourceExhausted);
+            }
+            pcm.extend_from_slice(part);
+            Ok(())
+        })?;
+        operation.check().map_err(|e| e.as_str_name())?;
+        if samples == 0 || samples != ((pcm.len() - start) / 2) as u64 {
+            return Err(WorkbenchError::ProtocolError.as_str_name());
+        }
+        first.get_or_insert(first_ms);
+        match (&plan, ticket) {
+            (Some(plan), Some(ticket)) => plan.commit(&ticket).map_err(|e| e.as_str_name())?,
+            _ => break,
+        }
+    }
+    let first = first
+        .and_then(|ms| u64::try_from(ms).ok())
+        .ok_or("TIMING_INVALID")?;
+    Ok((pcm, first))
+}
+
 #[cfg(windows)]
 fn sealed_audition(
     config: Config,
     text: &str,
+    plan: Option<nai_runtime_core::v561_narration::Plan>,
     audio: &std::path::Path,
     operation: nai_runtime_core::foundation::Operation,
     done: &mpsc::SyncSender<Input>,
     started: Instant,
 ) -> Result<Report, &'static str> {
-    let mut pcm = Vec::new();
-    let mut issue = None;
-    let summary = crate::v561_tts::stream_observed(
-        &config,
-        text,
-        operation.clone(),
-        &mut |part| {
-            if part.len() > 288000 - pcm.len() {
-                return Err(WorkbenchError::ResourceExhausted);
-            }
-            pcm.extend_from_slice(part);
-            Ok(())
-        },
-        |code| issue = Some(code),
-    )
-    .map_err(|error| {
-        issue.unwrap_or(match error {
-            WorkbenchError::IoFailed => "TTS_IO_FAILED",
-            WorkbenchError::ResourceExhausted => "TTS_SEALED_BUFFER_LIMIT",
-            _ => error.as_str_name(),
+    let (pcm, first) = assemble_reply(config, text, plan, &operation, |config, clause, append| {
+        let mut issue = None;
+        crate::v561_tts::stream_observed(config, clause, operation.clone(), append, |code| {
+            issue = Some(code)
+        })
+        .map(|s| (s.samples, s.first_pcm_ms))
+        .map_err(|error| {
+            issue.unwrap_or(match error {
+                WorkbenchError::IoFailed => "TTS_IO_FAILED",
+                WorkbenchError::ResourceExhausted => "TTS_SEALED_BUFFER_LIMIT",
+                _ => error.as_str_name(),
+            })
         })
     })?;
-    if summary.samples * 2 != pcm.len() as u64 {
-        return Err(WorkbenchError::ProtocolError.as_str_name());
-    }
     operation.check().map_err(|error| error.as_str_name())?;
-    let _ = done.send(Input::PcmReady(
-        summary.samples,
-        summary
-            .first_pcm_ms
-            .try_into()
-            .map_err(|_| "TIMING_INVALID")?,
-    ));
+    let _ = done.send(Input::PcmReady((pcm.len() / 2) as u64, first));
     crate::v561_stream_audio::play_audition_pcm(pcm, audio, operation, 1, &|total, played| {
         let _ = done.send(Input::PlaybackStarted(total, played, elapsed_ms(started)));
     })
@@ -139,6 +228,7 @@ fn sealed_audition(
 fn sealed_audition(
     _: Config,
     _: &str,
+    _: Option<nai_runtime_core::v561_narration::Plan>,
     _: &std::path::Path,
     _: nai_runtime_core::foundation::Operation,
     _: &mpsc::SyncSender<Input>,
@@ -266,12 +356,17 @@ fn run_inner(config: PathBuf, audio: PathBuf, sealed_sentence: bool) -> Result<(
                         }
                     };
                     let operation = task.operation();
-                    let plan = match nai_runtime_core::v561_narration::Plan::new(
-                        &request.text,
-                        config.lookahead.clone(),
-                        operation.clone(),
-                    ) {
-                        Ok(plan) => plan,
+                    let prepared =
+                        reply_script(&request.text, &config, sealed_sentence).and_then(|script| {
+                            nai_runtime_core::v561_narration::Plan::new(
+                                script.as_deref().unwrap_or(&request.text),
+                                config.lookahead.clone(),
+                                operation.clone(),
+                            )
+                            .map(|plan| (plan, script.is_some()))
+                        });
+                    let (plan, segmented) = match prepared {
+                        Ok(value) => value,
                         Err(error) => {
                             let _ = tasks.finish(&task);
                             emit(
@@ -285,7 +380,9 @@ fn run_inner(config: PathBuf, audio: PathBuf, sealed_sentence: bool) -> Result<(
                             break;
                         }
                     };
-                    *shared_plan.lock().map_err(|_| ())? = Some(plan.clone());
+                    if !sealed_sentence {
+                        *shared_plan.lock().map_err(|_| ())? = Some(plan.clone());
+                    }
                     running = Some(task);
                     let phase = if sealed_sentence {
                         "PREPARING"
@@ -303,6 +400,7 @@ fn run_inner(config: PathBuf, audio: PathBuf, sealed_sentence: bool) -> Result<(
                             sealed_audition(
                                 config,
                                 &request.text,
+                                segmented.then_some(plan),
                                 &audio,
                                 operation,
                                 &done,
@@ -399,11 +497,17 @@ fn run_inner(config: PathBuf, audio: PathBuf, sealed_sentence: bool) -> Result<(
                             (Kind::Cancelled, "CANCELLED", None)
                         } else {
                             match report {
-                                Ok(report) if finish.is_ok() => (
-                                    Kind::Completed,
-                                    "COMPLETED",
-                                    Some((report.samples, report.played_samples)),
-                                ),
+                                Ok(report)
+                                    if finish.is_ok()
+                                        && report.samples > 0
+                                        && report.samples == report.played_samples =>
+                                {
+                                    (
+                                        Kind::Completed,
+                                        "COMPLETED",
+                                        Some((report.samples, report.played_samples)),
+                                    )
+                                }
                                 Err(error) => (Kind::Failed, error, None),
                                 _ => (Kind::Failed, "TASK_NOT_CURRENT", None),
                             }
@@ -419,4 +523,105 @@ fn run_inner(config: PathBuf, audio: PathBuf, sealed_sentence: bool) -> Result<(
     drop(out);
     let _ = flushed.recv_timeout(Duration::from_millis(250));
     result
+}
+
+#[cfg(test)]
+mod reply_tests {
+    use super::*;
+
+    fn local() -> Config {
+        serde_json::from_value(serde_json::json!({
+            "endpoint":"http://127.0.0.1:8080/v1", "deadline_ms":45000, "max_samples":480000,
+            "provider":{"audiocpp":{"model":"cosyvoice3","voice":"","language":"chinese"}},
+            "lookahead":{"max_sentence_samples":240000,"max_sentences":8}
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn safe_boundaries_and_limits() {
+        let mut config = local();
+        let text = "这台机器的型号是A1.2，容量3.5升。价格是1,299元。";
+        let script = reply_script(text, &config, true).unwrap().unwrap();
+        assert_eq!(
+            config.lookahead.split(&script).unwrap(),
+            ["这台机器的型号是A1.2，", "容量3.5升。", "价格是1,299元。"]
+        );
+        assert_eq!(script.replace('\n', ""), text);
+        assert!(
+            reply_script("早上好！欢迎。", &config, true)
+                .unwrap()
+                .is_none()
+        );
+        assert!(reply_script(&"长".repeat(81), &config, true).is_err());
+        assert!(reply_script(&"短句。".repeat(9), &config, true).is_err());
+        assert!(reply_script(text, &config, false).unwrap().is_none());
+        config.max_samples = 144000;
+        assert!(reply_script(text, &config, true).unwrap().is_none());
+    }
+
+    #[test]
+    fn stop_revokes_current_and_remaining_segments() {
+        let config = local();
+        let script = reply_script(
+            "先介绍今天的安排。再回答大家的问题。最后做个总结。",
+            &config,
+            true,
+        )
+        .unwrap()
+        .unwrap();
+        let mut tasks = Tasks::default();
+        let task = tasks
+            .begin(nai_kernel::output_owner::Speaker::Narration, 45000)
+            .unwrap();
+        let plan = nai_runtime_core::v561_narration::Plan::new(
+            &script,
+            config.lookahead,
+            task.operation(),
+        )
+        .unwrap();
+        let first = plan.take(false).unwrap().unwrap();
+        assert_eq!(first.text, "先介绍今天的安排。");
+        plan.commit(&first).unwrap();
+        let second = plan.take(true).unwrap().unwrap();
+        assert_eq!(second.text, "再回答大家的问题。");
+        tasks.stop_handle().stop();
+        assert!(plan.check(&second).is_err());
+        assert!(plan.commit(&second).is_err());
+        assert!(plan.take(true).is_err());
+        assert!(tasks.finish(&task).is_err());
+    }
+    #[test]
+    fn aggregate_is_ordered_bounded_and_never_returns_a_failed_prefix() {
+        use nai_runtime_core::{foundation::Operation, v561_narration::Plan};
+        let op = Operation::model_task(5000).unwrap();
+        let run = |fail: bool| {
+            let mut config = local();
+            config.max_samples = 150_000;
+            let plan = Plan::new("第一段。第二段。", config.lookahead.clone(), op.clone()).unwrap();
+            assemble_reply(config, "", Some(plan), &op, |c, part, push| {
+                let first = part == "第一段。";
+                assert_eq!(c.max_samples, if first { 150_000 } else { 50_000 });
+                if !first && fail {
+                    assert!(push(&vec![0; 100_002]).is_err());
+                    return Err("TTS_SAMPLE_LIMIT");
+                }
+                let size = if first { 100_000 } else { 50_000 };
+                push(&vec![if first { 1 } else { 2 }; size * 2]).unwrap();
+                Ok((size as u64, if first { 4 } else { 8 }))
+            })
+        };
+        let (bytes, timing) = run(false).unwrap();
+        assert_eq!(timing, 4);
+        assert_eq!(bytes.len(), 300_000);
+        assert!(bytes[..200_000].iter().all(|b| *b == 1));
+        assert!(bytes[200_000..].iter().all(|b| *b == 2));
+        assert_eq!(run(true).err(), Some("TTS_SAMPLE_LIMIT"));
+        let result = assemble_reply(local(), "你好", None, &op, |_, _, push| {
+            op.cancel();
+            assert!(push(&[0, 0]).is_err());
+            Ok((1, 0))
+        });
+        assert_eq!(result.err(), Some(WorkbenchError::Cancelled.as_str_name()));
+    }
 }

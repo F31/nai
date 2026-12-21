@@ -135,6 +135,16 @@ fn actual_private_host_prepare_only_shutdown() {
 #[test]
 #[ignore = "explicit real GPU/local TTS/device; max four model requests including prepare cancellation"]
 fn actual_private_host_prepare_play_stop_shutdown() {
+    verify_local_stop(2200, false);
+}
+
+#[test]
+#[ignore = "real Windows GPU, local TTS and audio output, up to four requests"]
+fn actual_private_host_midplay_stop() {
+    verify_local_stop(4800, true);
+}
+
+fn verify_local_stop(delay_ms: u64, require_progress: bool) {
     let runtime = PathBuf::from(std::env::var_os("NAI_LIVE_RUNTIME").expect("runtime"));
     let profile = PathBuf::from(std::env::var_os("NAI_LIVE_PROFILE").expect("profile"));
     let artifacts = PathBuf::from(std::env::var_os("NAI_LIVE_ARTIFACTS").expect("artifacts"));
@@ -160,11 +170,25 @@ fn actual_private_host_prepare_play_stop_shutdown() {
     assert!(completed.samples.unwrap() > 0);
     assert_eq!(prepared.worker_pid, completed.worker_pid);
     c.start("你好，这是数字人直播。".into()).unwrap();
-    wait(&c, Kind::Starting, 5);
-    std::thread::sleep(Duration::from_millis(2200));
+    let starting = wait(&c, Kind::Starting, 5);
+    std::thread::sleep(Duration::from_millis(delay_ms));
     c.stop();
     let stopped = wait(&c, Kind::Stopped, 8);
     c.shutdown_wait().unwrap();
+    if require_progress {
+        let dir = artifacts.join(format!("play-{}/sentence-1", starting.request_sequence));
+        let read = |name: &str| {
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(dir.join(name)).unwrap()).unwrap()
+        };
+        let failure = read("failure.json");
+        assert_eq!(failure["audio_code"], "WORKBENCH_ERROR_CANCELLED");
+        assert!(failure["last_played_sample"].as_u64().unwrap() > 0);
+        assert!(failure["shown_frames"].as_u64().unwrap() > 0);
+        let pixels = read("window-pixels.json");
+        let last = pixels["rows"].as_array().unwrap().last().unwrap();
+        assert_eq!(last["phase"], "safe_black");
+        assert_eq!(last["nonblack_samples"], 0);
+    }
     std::fs::create_dir_all(&artifacts).unwrap();
     serde_json::to_writer_pretty(std::fs::File::create_new(artifacts.join("native-summary.json")).unwrap(),&serde_json::json!({"scope":"real_host_private_ipc_gpu_tts_device","prepare_cancelled":true,"completed_samples":completed.played_samples,"worker_pid":completed.worker_pid,"stop_kind":stopped.kind,"shutdown":true,"model_requests_max":4})).unwrap();
 }

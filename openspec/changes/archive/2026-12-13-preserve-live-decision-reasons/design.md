@@ -1,0 +1,1 @@
+Prefer mode-specific routing instructions and a final field checklist. Keep original strict deserialization and fail closed. Map bounded error categories to UI labels without logging content. Derive expiry independently for clarification, retaining its terminal disposition across mode changes.

@@ -222,7 +222,16 @@ impl Comment {
     }
 }
 
+const QUESTION_WINDOW: Duration = Duration::from_secs(10);
+
+fn question_key(text: &str) -> Option<&str> {
+    let trimmed = text.trim_end_matches(['?', '？']);
+    let key = trimmed.trim_end();
+    (trimmed.len() < text.len() && key.chars().any(char::is_alphanumeric)).then_some(key)
+}
+
 struct Recent {
+    question_scope: Option<(String, u32)>,
     event: Comment,
     received: Instant,
     received_at_ms: Option<u64>,
@@ -246,6 +255,7 @@ pub(super) struct InboxRow {
     #[serde(flatten)]
     pub event: Comment,
     received_at_ms: Option<u64>,
+    expired: bool,
     state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     display: Option<StreamDisplay>,
@@ -264,6 +274,9 @@ pub(super) struct StreamStats {
     pub settled_gifts: u64,
     pub dropped: u64,
     pub dropped_chat: u64,
+    pub repeated_chat: u64,
+    pub grouped_chat: u64,
+    pub displaced_chat: u64,
     pub dropped_social: u64,
     pub filtered: u64,
     pub live_updates: u64,
@@ -317,6 +330,8 @@ impl RoomState {
 #[derive(Default)]
 struct Inbox {
     pending: VecDeque<Comment>,
+    smart_words: Option<Vec<String>>,
+    reviewing: Option<u32>,
     recent: VecDeque<Recent>,
     seen: VecDeque<Comment>,
     seen_social: VecDeque<(String, Instant)>,
@@ -405,13 +420,20 @@ impl Inbox {
         }
         let limit = if self.show_direct_comments { 200 } else { RECENT_LIMIT };
         if self.recent.len() >= limit {
-            self.recent.pop_front();
+            // Review and social selection read recent rows. Keep live queue entries
+            // reachable even if display-only traffic rotates the entire history.
+            // Both history limits are greater than LIMIT.
+            let oldest_free = self.recent.iter().position(|row| {
+                !self.pending.iter().any(|item| item.id == row.event.id)
+            }).unwrap_or(0);
+            self.recent.remove(oldest_free);
         }
         let received_at_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .ok()
             .and_then(|time| u64::try_from(time.as_millis()).ok());
         self.recent.push_back(Recent {
+            question_scope: None,
             event: event.clone(),
             received: now,
             received_at_ms,
@@ -421,6 +443,25 @@ impl Inbox {
         });
     }
 
+    // Only rank unreviewed comments. min_by_key preserves arrival order on ties.
+    fn review_head(&self, now: Instant) -> Option<(u32, usize)> {
+        let mut count = 0;
+        let row = self.recent.iter().filter(|row| {
+            row.disposition.is_none() && !row.submitted && row.event.social.is_none()
+                && row.event.expires > now
+        }).min_by_key(|row| {
+            count += 1;
+            if now.saturating_duration_since(row.received) >= QUESTION_WINDOW {
+                0
+            } else if row.event.content.contains(['?', '？']) {
+                1
+            } else {
+                2
+            }
+        })?;
+        Some((row.event.id, count))
+    }
+
     fn recent_rows(&mut self, now: Instant) -> Vec<InboxRow> {
         self.prune(now);
         self.recent
@@ -428,10 +469,12 @@ impl Inbox {
             .map(|row| InboxRow {
                 event: row.event.clone(),
                 received_at_ms: row.received_at_ms,
+                expired: row.event.expires <= now,
                 display: row.display.clone(),
-                state: if row.event.expires <= now
-                    && (matches!(row.disposition, Some("candidate" | "queued_review" | "needs_clarification"))
-                        || (row.disposition.is_none() && row.event.social.is_some()))
+                state: if row.event.expires <= now && matches!(row.disposition, Some("candidate" | "queued_review")) {
+                    "review_expired"
+                } else if row.event.expires <= now
+                    && row.disposition.is_none() && row.event.social.is_some()
                 {
                     "expired"
                 } else if let Some(state) = row.disposition {
@@ -483,6 +526,10 @@ impl Inbox {
     }
 
     fn enqueue(&mut self, payload: Payload, now: Instant) -> &'static str {
+        self.enqueue_chat(payload, now, None)
+    }
+
+    fn enqueue_chat(&mut self, payload: Payload, now: Instant, stream: Option<(&str, u32)>) -> &'static str {
         self.prune(now);
         let content = payload.content.trim();
         let nick = payload.nick.trim();
@@ -522,14 +569,50 @@ impl Inbox {
         }) {
             return "duplicate";
         }
-        if self.pending.len() >= LIMIT || self.seen.len() >= LIMIT * 4 {
+        let question = self.smart_words.as_ref()
+            .filter(|words| self.show_direct_comments && !words.iter().any(|w| content.contains(w)))
+            .and_then(|_| question_key(content));
+        if let (Some(key), Some((room, generation))) = (question, stream)
+            && self.recent.iter().rev().take_while(|r| now.saturating_duration_since(r.received) < QUESTION_WINDOW)
+                .any(|r| {
+                    r.question_scope.as_ref().is_some_and(|(name, gen_id)| name == room && *gen_id == generation)
+                        && !r.submitted && r.event.expires > now
+                        && matches!(r.disposition, None | Some("candidate" | "queued_review"))
+                        && question_key(&r.event.content) == Some(key)
+                        && self.pending.iter().any(|item| item.id == r.event.id)
+                })
+        {
+            return "grouped";
+        }
+        if self.seen.len() >= LIMIT * 4 {
             return "full";
         }
+        let victim = if self.pending.len() >= LIMIT {
+            if question.is_none() {
+                return "full";
+            }
+            let Some(index) = self.recent.iter().rposition(|row| {
+                row.disposition.is_none() && !row.submitted && row.event.social.is_none()
+                    && self.reviewing != Some(row.event.id)
+                    && now.saturating_duration_since(row.received) < QUESTION_WINDOW
+                    && !row.event.content.contains(['?', '？'])
+                    && self.pending.iter().any(|item| item.id == row.event.id)
+            }) else { return "full" };
+            Some(index)
+        } else {
+            None
+        };
         let Ok(id) =
             NEXT_ID.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
         else {
             return "full";
         };
+        if let Some(index) = victim {
+            let row = &mut self.recent[index];
+            row.disposition = Some("chat_displaced");
+            self.pending.retain(|item| item.id != row.event.id);
+            self.stats.displaced_chat = self.stats.displaced_chat.saturating_add(1);
+        }
         if self.allow_social
             && let Some(scope) = scope
         {
@@ -548,6 +631,9 @@ impl Inbox {
         };
         self.observe_viewer(&mut comment, now);
         self.record(&comment, now);
+        if question.is_some() && let Some(row) = self.recent.back_mut() {
+            row.question_scope = stream.map(|(room, generation)| (room.to_owned(), generation));
+        }
         self.pending.push_back(comment.clone());
         self.seen.push_back(comment);
         "queued"
@@ -900,6 +986,19 @@ impl Bridge {
 
     pub fn clear_for_mode_change(&self) -> Result<(), &'static str> {
         let mut inbox = self.inbox.lock().map_err(|_| "STATE_FAILED")?;
+        if inbox.show_direct_comments {
+            // Preserve stream diagnostics and deduplication across a policy
+            // change, but never route old events under the new policy.
+            inbox.pending.clear();
+            let now = Instant::now();
+            for row in &mut inbox.recent {
+                row.event.expires = now;
+                if matches!(row.disposition, None | Some("candidate" | "queued_review")) {
+                    row.disposition = Some("expired");
+                }
+            }
+            return Ok(());
+        }
         *inbox = Inbox {
             allow_social: inbox.allow_social,
             show_direct_comments: inbox.show_direct_comments,
@@ -908,13 +1007,15 @@ impl Bridge {
         Ok(())
     }
 
-    pub fn next_for_review(&self, now: Instant) -> Result<Option<u32>, &'static str> {
+    pub fn review_head(&self, now: Instant) -> Result<Option<(u32, usize)>, &'static str> {
         let mut inbox = self.inbox.lock().map_err(|_| "STATE_FAILED")?;
         inbox.prune(now);
-        Ok(inbox.recent.iter().find(|row| {
-            row.disposition.is_none() && !row.submitted && row.event.social.is_none()
-                && row.event.expires > now
-        }).map(|row| row.event.id))
+        Ok(inbox.review_head(now))
+    }
+
+    #[cfg(test)]
+    pub fn next_for_review(&self, now: Instant) -> Result<Option<u32>, &'static str> {
+        Ok(self.review_head(now)?.map(|(id, _)| id))
     }
 
     pub fn next_gifts(
@@ -1038,6 +1139,39 @@ impl Bridge {
             return Ok(Vec::new());
         }
         Ok(likes.iter().map(|row| row.event.id).collect())
+    }
+
+    pub fn received_at(&self, id: u32) -> Option<Instant> {
+        self.inbox.lock().ok()?.recent.iter()
+            .find(|row| row.event.id == id).map(|row| row.received)
+    }
+
+    pub fn smart_admission(&self, words: Option<&[String]>) {
+        if !self.direct { return; }
+        if let Ok(mut inbox) = self.inbox.lock() {
+            inbox.smart_words = words.map(<[String]>::to_vec);
+            if words.is_none() {
+                inbox.reviewing = None;
+                for row in &mut inbox.recent {
+                    row.question_scope = None;
+                }
+            }
+        }
+    }
+
+    pub fn reserve_review(&self, id: u32, now: Instant) -> bool {
+        let Ok(mut inbox) = self.inbox.lock() else { return false };
+        if !inbox.pending.iter().any(|item| item.id == id && item.expires > now) {
+            return false;
+        }
+        inbox.reviewing = Some(id);
+        true
+    }
+
+    pub fn release_review(&self, id: u32) {
+        if let Ok(mut inbox) = self.inbox.lock() && inbox.reviewing == Some(id) {
+            inbox.reviewing = None;
+        }
     }
 
     pub fn disposition(&self, id: u32, state: &'static str) {
@@ -1190,16 +1324,9 @@ fn adopt_stream(
             for &byte in &block[..count] {
                 if byte == b'\n' {
                     if !discard {
-                        let Some(event) = adapter::Envelope::parse(&line)
-                            .ok()
-                            .filter(|event| event.check().is_ok())
-                        else {
-                            // Not a danmaku stream (impostor port or foreign line).
+                        if !consume_stream_line(inbox, &line, !validated) {
                             rejected = true;
                             break 'probe;
-                        };
-                        if let Ok(mut inbox) = inbox.lock() {
-                            receive_stream_event(&mut inbox, event, Instant::now());
                         }
                         validated = true;
                     }
@@ -1284,6 +1411,9 @@ enum Placement {
     Open,
     /// Add an informational list row; no pending/thanks entry.
     DisplayOnly,
+    ChatFull,
+    ChatRepeat,
+    ChatGrouped,
     /// Non-user events (LiveStatus) only update room state.
     Hidden,
 }
@@ -1348,7 +1478,7 @@ fn route_stream_event(
                 inbox.stats.filtered = inbox.stats.filtered.saturating_add(1);
                 return Placement::DisplayOnly;
             };
-            let reason = inbox.enqueue(
+            let reason = inbox.enqueue_chat(
                 Payload {
                     platform: "抖音".into(),
                     content,
@@ -1359,13 +1489,22 @@ fn route_stream_event(
                     generation: None,
                 },
                 now,
+                event.room_scope(),
             );
             match reason {
                 "queued" => Placement::Open,
+                "grouped" => {
+                    inbox.stats.grouped_chat = inbox.stats.grouped_chat.saturating_add(1);
+                    Placement::ChatGrouped
+                }
                 "full" => {
                     inbox.stats.dropped = inbox.stats.dropped.saturating_add(1);
                     inbox.stats.dropped_chat = inbox.stats.dropped_chat.saturating_add(1);
-                    Placement::DisplayOnly
+                    Placement::ChatFull
+                }
+                "duplicate" => {
+                    inbox.stats.repeated_chat = inbox.stats.repeated_chat.saturating_add(1);
+                    Placement::ChatRepeat
                 }
                 _ => Placement::DisplayOnly,
             }
@@ -1518,7 +1657,7 @@ fn finish_display(
 ) {
     match placement {
         Placement::Hidden => return,
-        Placement::DisplayOnly => {
+        Placement::DisplayOnly | Placement::ChatFull | Placement::ChatRepeat | Placement::ChatGrouped => {
             let Ok(id) = NEXT_ID.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             else { return };
             let event = Comment {
@@ -1539,10 +1678,30 @@ fn finish_display(
     if let Some(row) = inbox.recent.back_mut() {
         row.received_at_ms = Some(stamp);
         row.display = Some(display);
-        if matches!(placement, Placement::DisplayOnly) {
-            row.disposition = Some("received");
+        match placement {
+            Placement::ChatFull => row.disposition = Some("chat_full"),
+            Placement::ChatGrouped => row.disposition = Some("chat_grouped"),
+            Placement::ChatRepeat => row.disposition = Some("chat_repeat"),
+            Placement::DisplayOnly => row.disposition = Some("received"),
+            Placement::Open | Placement::Hidden => {}
         }
     }
+}
+
+// Only the first envelope identifies the endpoint. A later bad line is
+// isolated regardless of how TCP splits the same sequence of bytes.
+fn consume_stream_line(inbox: &Mutex<Inbox>, line: &[u8], first: bool) -> bool {
+    let event = adapter::Envelope::parse(line).ok();
+    if first && !event.as_ref().is_some_and(|event| event.check().is_ok()) {
+        return false;
+    }
+    if let Ok(mut inbox) = inbox.lock() {
+        match event {
+            Some(event) => receive_stream_event(&mut inbox, event, Instant::now()),
+            None => inbox.stats.parse_errors = inbox.stats.parse_errors.saturating_add(1),
+        }
+    }
+    true
 }
 
 fn read_event_stream(
@@ -1564,16 +1723,7 @@ fn read_event_stream(
         for &byte in &block[..count] {
             if byte == b'\n' {
                 if !discard && !stop.load(Ordering::Acquire) {
-                    let event = adapter::Envelope::parse(&line).ok();
-                    if let Ok(mut inbox) = inbox.lock() {
-                        match event {
-                            Some(event) => receive_stream_event(&mut inbox, event, Instant::now()),
-                            // One bad line is dropped and counted; the read loop continues.
-                            None => {
-                                inbox.stats.parse_errors = inbox.stats.parse_errors.saturating_add(1)
-                            }
-                        }
-                    }
+                    consume_stream_line(inbox, &line, false);
                 }
                 line.clear();
                 discard = false;
@@ -1626,6 +1776,15 @@ fn subscription_accepts_fragmented_douyin_comments_only() {
             bridge.disposition(id, "needs_clarification");
             assert_eq!(bridge.next_for_review(Instant::now()).unwrap(), None);
             assert_eq!(bridge.recent(Instant::now()).unwrap()[2].state, "needs_clarification");
+            let parsed = bridge.stats().parsed;
+            bridge.clear_for_mode_change().unwrap();
+            let rows = bridge.recent(Instant::now()).unwrap();
+            assert_eq!(rows.len(), 3);
+            assert_eq!(rows[2].state, "needs_clarification");
+            assert!(rows[2].expired);
+            assert_eq!(bridge.stats().parsed, parsed);
+            assert!(bridge.list(Instant::now()).unwrap().is_empty());
+            assert_eq!(bridge.next_for_review(Instant::now()).unwrap(), None);
             break;
         }
         assert!(Instant::now() < deadline);
@@ -1668,7 +1827,8 @@ fn subscription_maps_all_kinds_and_thanks_only_settled_gifts() {
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         let rows = bridge.recent(Instant::now()).unwrap();
-        if rows.len() >= 4 {
+        // The last two envelopes update counters without adding display rows.
+        if rows.len() >= 4 && bridge.room().live == Some(true) {
             let enter = rows[0].display.clone().unwrap();
             assert_eq!(enter.kind, "EnterRoom");
             assert_eq!(enter.body, "进入直播间");
@@ -1854,11 +2014,13 @@ fn bad_json_line_is_skipped_without_breaking_the_stream() {
     let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let bridge = Bridge::connect_subscription(server.local_addr().unwrap(), true).unwrap();
     let (mut sender, _) = server.accept().unwrap();
-    writeln!(sender, "{}", serde_json::json!({"v":1,"id":"chat-before-bad","platform":"抖音","kind":"Chat",
+    let mut batch = Vec::new();
+    writeln!(batch, "{}", serde_json::json!({"v":1,"id":"chat-before-bad","platform":"抖音","kind":"Chat",
         "actor":{"nick":"viewer"},"data":{"content":"before-bad-line"}})).unwrap();
-    sender.write_all(b"{\"not\":\"an envelope\"}\n").unwrap();
-    writeln!(sender, "{}", serde_json::json!({"v":1,"id":"chat-after-bad","platform":"抖音","kind":"Chat",
+    batch.write_all(b"{\"not\":\"an envelope\"}\n").unwrap();
+    writeln!(batch, "{}", serde_json::json!({"v":1,"id":"chat-after-bad","platform":"抖音","kind":"Chat",
         "actor":{"nick":"viewer"},"data":{"content":"after-bad-line"}})).unwrap();
+    sender.write_all(&batch).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         let comments = bridge.list(Instant::now()).unwrap();
@@ -1979,6 +2141,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn review_priority_ages_without_renewing_expiry() {
+        let now = Instant::now();
+        let mut inbox = Inbox { allow_social: true, ..Inbox::default() };
+        for (offset, content) in [(0, "你好"), (1, "可以吗？"), (2, "why?")] {
+            let payload = Payload {
+                platform: "抖音".into(), content: content.into(), nick: String::new(),
+                kind: String::new(), uid: None, room: None, generation: None,
+            };
+            assert_eq!(inbox.enqueue(payload, now + Duration::from_secs(offset)), "queued");
+        }
+        let first = inbox.recent[0].event.id;
+        let second = inbox.recent[1].event.id;
+        assert_eq!(inbox.review_head(now + Duration::from_secs(9)), Some((second, 3)));
+        assert_eq!(inbox.review_head(now + Duration::from_secs(10)), Some((first, 3)));
+        inbox.recent[1].disposition = Some("queued_review");
+        inbox.recent[2].submitted = true;
+        assert_eq!(inbox.review_head(now + Duration::from_secs(10)), Some((first, 1)));
+        assert_eq!(inbox.review_head(now + TTL), None);
+        let rows = inbox.recent_rows(now + TTL + Duration::from_secs(2));
+        assert_eq!(rows[0].state, "expired");
+        assert_eq!(rows[1].state, "review_expired");
+        assert_eq!(rows[2].state, "submitted");
+
+    }
+
+    #[test]
     fn recent_rows_keep_expired_comments_without_renewing_review_deadline() {
         let now = Instant::now();
         let mut inbox = Inbox {
@@ -1999,6 +2187,14 @@ mod tests {
         let rows = inbox.recent_rows(now + TTL);
         assert_eq!(rows[0].state, "expired");
         assert!(inbox.pending.is_empty());
+        assert_eq!(inbox.enqueue(payload("二"), now + TTL), "queued");
+        inbox.recent[1].disposition = Some("needs_clarification");
+        assert!(!inbox.recent_rows(now + TTL)[1].expired);
+        let expired = inbox.recent_rows(now + TTL + TTL);
+        assert_eq!(expired.last().unwrap().state, "needs_clarification");
+        assert!(expired.last().unwrap().expired);
+        assert!(inbox.pending.is_empty());
+        let now = now + TTL + TTL;
         for index in 0..(RECENT_LIMIT + 3) {
             assert_eq!(
                 inbox.enqueue(
@@ -2393,6 +2589,182 @@ mod tests {
         let facts = bridge.gift_memory_facts(0).unwrap();
         assert_eq!(facts.len(), 1);
         assert_eq!(facts[0].1.len(), 64, "viewer key is a pseudonym hash");
+    }
+
+    fn ask(inbox: &mut Inbox, now: Instant, n: usize, content: &str, generation: u32) {
+        let envelope = event(serde_json::json!({
+            "v":1, "id":format!("ask-{n}"), "platform":"抖音", "kind":"Chat",
+            "room":{"id":"demo","generation":generation},
+            "actor":{"nick":"测试","uid":format!("viewer-{n}")}, "data":{"content":content}
+        }));
+        receive_stream_event(inbox, envelope, now);
+    }
+
+    #[test]
+    fn dense_stream_admits_questions_without_displacing_protected_rows() {
+        let now = Instant::now();
+        let mut inbox = social_inbox();
+        for i in 0..LIMIT {
+            ask(&mut inbox, now, i, &format!("闲聊{i}"), 1);
+        }
+        ask(&mut inbox, now, 20, "手动模式？", 1);
+        assert_eq!(inbox.stats.dropped_chat, 1);
+        inbox.smart_words = Some(vec!["拦截".into()]);
+        inbox.reviewing = Some(inbox.pending[15].id);
+        inbox.recent[14].disposition = Some("candidate");
+        inbox.recent[13].disposition = Some("queued_review");
+        ask(&mut inbox, now, 21, "拦截？", 1);
+        ask(&mut inbox, now, 22, "???", 1);
+        assert_eq!(inbox.stats.displaced_chat, 0);
+        ask(&mut inbox, now, 23, "还有货吗？", 1);
+        assert_eq!(inbox.recent[12].disposition, Some("chat_displaced"));
+        assert_eq!(inbox.review_head(now), Some((inbox.pending.back().unwrap().id, 14)));
+        assert_eq!(inbox.stats.displaced_chat, 1);
+        for i in 24..1024 {
+            ask(&mut inbox, now, i, "还有货吗?", 1);
+        }
+        assert_eq!(inbox.stats.grouped_chat, 1000);
+        assert_eq!(inbox.stats.displaced_chat, 1);
+        assert_eq!(inbox.pending.len(), LIMIT);
+        assert_eq!(inbox.recent.len(), 200);
+        ask(&mut inbox, now + QUESTION_WINDOW, 1024, "新问题？", 1);
+        assert_eq!(inbox.stats.dropped_chat, 4);
+        assert_eq!(inbox.stats.displaced_chat, 1);
+        assert!(inbox.pending.iter().all(|row| row.expires == now + TTL));
+    }
+
+    #[test]
+    fn question_grouping_requires_equivalent_pending_text_and_scope() {
+        let now = Instant::now();
+        let mut inbox = social_inbox();
+        inbox.smart_words = Some(Vec::new());
+        ask(&mut inbox, now, 1, "型号 10 有货吗？", 1);
+        ask(&mut inbox, now, 2, " 型号 10 有货吗 ?? ", 1);
+        assert_eq!(inbox.recent[1].disposition, Some("chat_grouped"));
+        ask(&mut inbox, now, 3, "型号 11 有货吗？", 1);
+        ask(&mut inbox, now, 4, "型号 10 没货吗？", 1);
+        ask(&mut inbox, now, 5, "型号 10 有货吗？", 2);
+        ask(&mut inbox, now + QUESTION_WINDOW, 6, "型号 10 有货吗？", 2);
+        assert_eq!(inbox.pending.len(), 5);
+        assert_eq!(inbox.stats.grouped_chat, 1);
+        inbox.recent[5].disposition = Some("needs_human");
+        ask(&mut inbox, now + QUESTION_WINDOW, 7, "型号 10 有货吗？", 2);
+        assert_eq!(inbox.pending.len(), 6);
+        assert_eq!(inbox.stats.grouped_chat, 1);
+    }
+
+    #[test]
+    fn full_question_queue_keeps_social_and_existing_questions() {
+        let now = Instant::now();
+        let mut inbox = social_inbox();
+        inbox.smart_words = Some(Vec::new());
+        for i in 0..LIMIT - 1 {
+            ask(&mut inbox, now, i, &format!("问题{i}？"), 1);
+        }
+        receive_stream_event(&mut inbox, event(serde_json::json!({
+            "v":1,"id":"join-1","platform":"抖音","kind":"EnterRoom",
+            "room":{"id":"demo","generation":1},"actor":{"nick":"新访客","uid":"other"},"data":{}
+        })), now);
+        assert!(inbox.pending.back().unwrap().social.is_some());
+        ask(&mut inbox, now, 100, "后来问题？", 1);
+        assert_eq!(inbox.stats.displaced_chat, 0);
+        assert_eq!(inbox.stats.dropped_chat, 1);
+        assert!(inbox.pending.back().unwrap().social.is_some());
+    }
+
+    #[test]
+    fn dense_stream_rejects_invalid_probe_but_isolates_later_bad_lines() {
+        let inbox = Mutex::new(social_inbox());
+        let bad = br#"{"not":"an envelope"}"#;
+        assert!(!consume_stream_line(&inbox, bad, true));
+        assert!(consume_stream_line(&inbox, bad, false));
+        assert_eq!(inbox.lock().unwrap().stats.parse_errors, 1);
+    }
+
+    #[test]
+    fn dense_stream_loopback_keeps_reading_after_capacity() {
+        let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let bridge = Bridge::connect_subscription(server.local_addr().unwrap(), true).unwrap();
+        let (mut sender, _) = server.accept().unwrap();
+        sender.set_write_timeout(Some(Duration::from_secs(3))).unwrap();
+        let mut bytes = Vec::new();
+        for n in 0..6000 {
+            writeln!(bytes, "{}", serde_json::json!({
+                "v":1,"id":format!("burst-{n}"),"platform":"抖音","kind":"Chat",
+                "actor":{"nick":"测试"},"data":{"content":format!("评论 {n}")}
+            })).unwrap();
+        }
+        let start = Instant::now();
+        sender.write_all(&bytes).unwrap();
+        while bridge.stats().parsed < 6000 {
+            assert!(start.elapsed() < Duration::from_secs(15));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let stats = bridge.stats();
+        assert_eq!(stats.parse_errors, 0);
+        assert_eq!(stats.dropped_chat, 6000 - LIMIT as u64);
+        let now = Instant::now();
+        let head = bridge.review_head(now).unwrap().unwrap();
+        assert_eq!(head.1, LIMIT);
+        bridge.take(head.0, now).unwrap();
+        writeln!(sender, "{}", serde_json::json!({
+            "v":1,"id":"after-burst","platform":"抖音","kind":"Chat",
+            "actor":{"nick":"测试"},"data":{"content":"恢复了吗？"}
+        })).unwrap();
+        while bridge.stats().parsed < 6001 {
+            assert!(start.elapsed() < Duration::from_secs(16));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let now = Instant::now();
+        let pending = bridge.list(now).unwrap();
+        assert_eq!(pending.len(), LIMIT);
+        assert_eq!(pending.last().unwrap().content, "恢复了吗？");
+        assert_eq!(bridge.recent(now).unwrap().len(), 200);
+        assert_eq!(bridge.review_head(now).unwrap().unwrap().1, LIMIT);
+        eprintln!("loopback lines=6001 dropped={} wall_ms={}", stats.dropped_chat, start.elapsed().as_millis());
+    }
+
+    #[test]
+    fn dense_stream_preserves_eligible_rows_and_recovers() {
+        let mut inbox = social_inbox();
+        let start = Instant::now();
+        let mut now = start;
+        let cycles = 12;
+        for cycle in 0..cycles {
+            let chat = |id: usize, content: String| event(serde_json::json!({
+                "v":1,"platform":"抖音","kind":"Chat","id":format!("cycle-{cycle}-{id}"),
+                "actor":{"nick":"观众","uid":"test-user"},"data":{"content":content}
+            }));
+            let before = inbox.stats;
+            for n in 0..1000 {
+                let content = if n == 1 { "第二条？".to_owned() } else { format!("评论 {n}") };
+                receive_stream_event(&mut inbox, chat(n, content), now);
+                if n == 0 {
+                    receive_stream_event(&mut inbox, chat(0, "评论 0".into()), now);
+                    receive_stream_event(&mut inbox, chat(1000, "评论 0".into()), now);
+                    assert_eq!(inbox.recent.back().unwrap().disposition, Some("chat_repeat"));
+                }
+            }
+            assert_eq!(inbox.stats.lines - before.lines, 1002);
+            assert_eq!(inbox.stats.parsed - before.parsed, 1002);
+            assert_eq!(inbox.stats.duplicate_ids - before.duplicate_ids, 1);
+            assert_eq!(inbox.stats.dropped_chat - before.dropped_chat, 984);
+            assert_eq!(inbox.stats.repeated_chat - before.repeated_chat, 1);
+            assert_eq!(inbox.recent.back().unwrap().disposition, Some("chat_full"));
+            assert_eq!(inbox.pending.len(), LIMIT);
+            assert_eq!(inbox.recent.len(), 200);
+            assert!(inbox.seen_ids.len() <= SEEN_ID_LIMIT);
+            let first = inbox.pending[0].id;
+            let question = inbox.pending[1].id;
+            assert_eq!(inbox.review_head(now), Some((question, LIMIT)));
+            assert_eq!(inbox.review_head(now + Duration::from_secs(10)), Some((first, LIMIT)));
+            now += TTL;
+            inbox.prune(now);
+            assert!(inbox.pending.is_empty());
+            assert_eq!(inbox.review_head(now), None);
+        }
+        eprintln!("dense cycles={cycles} lines={} duplicate_ids={} dropped_chat={} wall_ms={}",
+            inbox.stats.lines, inbox.stats.duplicate_ids, inbox.stats.dropped_chat, start.elapsed().as_millis());
     }
 
     #[test]

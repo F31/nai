@@ -1,0 +1,1 @@
+Use normal grid flow with a bounded scrolling table. Keep controls reachable using page scroll. Debug-only opt-in diagnostics correlate monotonic event IDs, model outcomes and played samples, without messages, account IDs or credentials.

@@ -25,6 +25,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Shared by profile admission and playback. A partial frame needs a whole slot.
+pub(crate) fn prefill_budget(width: u32, height: u32, samples: u64) -> Option<(u64, usize)> {
+    let bytes = (u64::from(width) * u64::from(height)).checked_mul(4)?;
+    let capacity = (256_u64 * 1024 * 1024).checked_div(bytes)?.min(96);
+    (samples > 0 && samples.div_ceil(960) <= capacity).then_some((bytes, capacity as usize))
+}
+
+
 const DEVICE_PCM_BLOCK_SAMPLES: usize = 4800;
 const DEVICE_PCM_BLOCK_BYTES: usize = DEVICE_PCM_BLOCK_SAMPLES * 2;
 
@@ -719,16 +727,10 @@ impl PreparedSession {
         }
         let config = self.config.clone();
         std::fs::create_dir_all(dir)?;
-        let pixel_bytes = u64::from(config.width) * u64::from(config.height) * 4;
+        let (pixel_bytes, capacity) = prefill_budget(config.width, config.height, prefill)
+            .ok_or("prefill pixel budget")?;
         let mut pixel_witness =
             crate::v561_window_witness::Witness::new(dir.join("window-pixels.json"));
-        if pixel_bytes == 0 {
-            return Err("geometry".into());
-        }
-        let capacity = (268435456 / pixel_bytes).min(96) as usize;
-        if capacity == 0 || prefill.div_ceil(960) > capacity as u64 {
-            return Err("prefill pixel budget".into());
-        }
         let epoch = match &input {
             InputSource::Prepared(clip) => clip.epoch,
             _ => self.next.checked_add(1).ok_or("identity exhausted")?,
@@ -951,6 +953,7 @@ impl PreparedSession {
             owner
         });
         let mut shown = 0u64;
+        let mut last_played_sample = None;
         let mut selected_count = 0u64;
         let mut last_submitted = None;
         let mut pixels_ready = false;
@@ -1016,7 +1019,11 @@ impl PreparedSession {
                         {
                             observed_origin = s.copy_verified_origin();
                         }
-                        if let Some(frame) = s.present(clock).map_err(|_| "clock rejected")? {
+                        let presented = s.present(clock).map_err(|_| "clock rejected")?;
+                        if let Some(sample) = clock.played_sample {
+                            last_played_sample = Some(sample);
+                        }
+                        if let Some(frame) = presented {
                             if selected != frame.metadata.sequence {
                                 if diagnostic || manual {
                                     window.set_title("nai · 同源流式音画验收：正在播放");
@@ -1192,6 +1199,7 @@ impl PreparedSession {
                 &serde_json::json!({"loop_code":loop_code,
                     "audio_code":audio.as_ref().err().map(|e|e.as_str_name()),
                     "shown_frames":shown,"epoch":epoch,
+                    "last_played_sample":last_played_sample,
                     "standby_visible":false,
                     "generation_progress":cached_observer.as_ref().map(|o|o.metrics())}),
             )?;

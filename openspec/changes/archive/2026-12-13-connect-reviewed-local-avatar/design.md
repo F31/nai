@@ -1,0 +1,3 @@
+Use the installed Diffusers low CPU memory loader for the Lite denoiser only, scoped and restored on failure. FP32 source 6107542048 bytes, BF16 target about 2.84 GiB. The theoretical removable host weight footprint is bounded by the 5.69 GiB source; mmap residency means actual savings can be much lower. No inference speedup expected. Compare isolated worker peak RSS/private bytes, not only free RAM. Below 5 percent is noise.
+
+Video mixed review is explicit, bound to a currently prepared local playback round, epoch and request sequence. Keep one decision and one outstanding reply. Reuse the existing reviewed ticket path, revoke on stop or policy changes. Only a matching answer device receipt may count as played. No voice fallback when the video route is unavailable.

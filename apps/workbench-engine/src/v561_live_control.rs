@@ -237,6 +237,8 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
     if tts.max_samples > 144000
         || p.prefill_samples > tts.max_samples
         || !prefill_covers_first_block(p.prefill_samples, avatar.frame_num)
+        || crate::v561_stream_output::prefill_budget(avatar.width, avatar.height, p.prefill_samples)
+            .is_none()
     {
         return Err(());
     }
@@ -1305,6 +1307,20 @@ mod tests {
         assert!(!profile.recording_ended());
         std::fs::write(dir.path().join("stop.receipt"), b"recording stopped").unwrap();
         assert!(profile.recording_ended());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn prefill_must_fit_frame_and_pixel_limits() {
+        use crate::v561_stream_output::prefill_budget;
+        assert_eq!(prefill_budget(512, 512, 48_000), Some((1_048_576, 96)));
+        assert!(prefill_budget(512, 512, 92_160).is_some());
+        assert!(prefill_budget(512, 512, 92_161).is_none());
+        assert!(prefill_budget(512, 512, 96_000).is_none());
+        assert_eq!(prefill_budget(1024, 1024, 64 * 960), Some((4_194_304, 64)));
+        assert!(prefill_budget(1024, 1024, 64 * 960 + 1).is_none());
+        assert!(prefill_budget(0, 512, 1).is_none());
+        assert!(prefill_budget(u32::MAX, u32::MAX, 1).is_none());
     }
 
     #[cfg(windows)]

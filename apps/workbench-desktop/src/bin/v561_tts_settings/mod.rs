@@ -124,6 +124,18 @@ impl Draft {
         }))
     }
 
+    pub fn session_config(&self, voice_only: bool) -> Result<serde_json::Value, &'static str> {
+        let mut config = self.config()?;
+        if voice_only && matches!(self.provider, Some(nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(_))) {
+            config["deadline_ms"] = 45_000.into();
+            config["max_samples"] = 480_000.into();
+            config["lookahead"] = serde_json::json!({
+                "max_sentence_samples": 240_000, "max_sentences": 8
+            });
+        }
+        Ok(config)
+    }
+
     pub fn health(&self) -> Result<(), &'static str> {
         self.config()?;
         match self.provider.as_ref().ok_or("TTS_CONFIG_INCOMPLETE")? {
@@ -224,6 +236,11 @@ mod tests {
             catalog.active().unwrap().provider,
             Some(nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(_))
         ));
+        let local = catalog.active().unwrap();
+        assert_eq!(local.session_config(false).unwrap(), local.config().unwrap());
+        let voice = local.session_config(true).unwrap();
+        assert_eq!(voice["max_samples"], 480000);
+        assert_eq!(voice["lookahead"]["max_sentence_samples"], 240000);
         let qwen = serde_json::from_value(serde_json::json!({
             "endpoint": "http://127.0.0.1:8000/v1",
             "provider": {"qwen": {"model": "qwen3-tts", "voice": "vivian", "language": "chinese"}}
@@ -240,6 +257,8 @@ mod tests {
             reopened.active().unwrap().provider,
             Some(nai_llm_openai::cosyvoice::ProviderSpec::Qwen(_))
         ));
+        let hosted = reopened.active().unwrap();
+        assert_eq!(hosted.session_config(true).unwrap(), hosted.config().unwrap());
         assert_eq!(reopened.models.len(), 2);
     }
 }

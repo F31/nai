@@ -109,12 +109,11 @@ details.card > *:not(summary) { margin-top: 12px; }
 .inbox-head h2 { margin: 0; }
 .compliance-baseline { background: #f3f6f5; border: 1px solid #dde5e2; border-radius: 8px; padding: 10px 12px; font-size: .92rem; line-height: 1.6; white-space: pre-wrap; }
 
-/* 弹幕卡高度跟随左列：宽屏下内容绝对定位，不参与 grid 行高计算，表格内部滚动 */
-@media (min-width: 901px) {
-.inbox-card { position: relative; overflow: hidden; min-height: 26rem; }
-    .inbox-fill { position: absolute; inset: 26px; display: flex; flex-direction: column; overflow: hidden; }
-    .inbox-fill .live-event-list { flex: 1 1 auto; min-height: 6rem; overflow: auto; }
-}
-@media (max-width: 900px) {
-    .inbox-card .live-event-list { max-height: 24rem; }
-}
+/* Keep controls in normal flow even when the script column is short. */
+.inbox-card, .inbox-fill { min-width: 0; }
+.inbox-fill { display: flex; flex-direction: column; gap: 8px; }
+.inbox-fill > p { margin: 0; }
+.inbox-fill > .actions { flex-wrap: wrap; }
+.inbox-fill .live-event-list { height: clamp(14rem, 35vh, 30rem); flex: none; }
+.inbox-fill .live-event-list table { min-width: 46rem; }
+.inbox-fill .live-event-list th { position: sticky; top: 0; background: #f3f6f5; }

@@ -38,6 +38,7 @@ enum Action {
 pub struct AutomaticReplyTicket {
     deadline: Instant,
     revoked: Arc<AtomicBool>,
+    played: Arc<AtomicBool>,
     round: u64,
 }
 
@@ -46,12 +47,29 @@ impl AutomaticReplyTicket {
         Self {
             deadline,
             revoked: Arc::new(AtomicBool::new(false)),
+            played: Arc::new(AtomicBool::new(false)),
             round,
         }
     }
 
     pub fn revoke(&self) {
         self.revoked.store(true, Ordering::Release);
+    }
+
+    /// Latch only the answer receipt. Narration completion may replace the
+    /// controller view before the next inbox tick.
+    fn observe_answer(&self, sequence: u64, event: &Event) {
+        if event.request_sequence == sequence
+            && event.code == "REPLY_ANSWER_PLAYED"
+            && event.kind == Kind::Starting as i32
+            && event.samples.is_some_and(|n| n > 0 && event.played_samples == Some(n))
+        {
+            self.played.store(true, Ordering::Release);
+        }
+    }
+
+    pub fn answer_played(&self) -> bool {
+        self.played.load(Ordering::Acquire)
     }
 
     fn remaining_ms(&self, now: Instant) -> Option<u32> {
@@ -594,6 +612,12 @@ fn supervise(
                 match events.try_recv() {
                     Ok(Ok(event)) => {
                         if event.request_sequence >= expected {
+                            if let Some((sequence, ticket)) = &active_automatic {
+                                ticket.observe_answer(*sequence, &event);
+                                if ticket.answer_played() {
+                                    active_automatic = None;
+                                }
+                            }
                             if !event.busy {
                                 if matches!(
                                     Kind::try_from(event.kind),
@@ -659,6 +683,26 @@ fn supervise(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn answer_receipt_requires_matching_sequence_and_all_samples() {
+        let ticket = AutomaticReplyTicket::new(Instant::now() + Duration::from_secs(5), 1);
+        let mut event = Event {
+            request_sequence: 8, kind: Kind::Starting as i32, code: "REPLY_ANSWER_PLAYED".into(),
+            samples: Some(120), played_samples: Some(119), ..Default::default()
+        };
+        ticket.observe_answer(8, &event);
+        assert!(!ticket.answer_played());
+        event.played_samples = Some(120);
+        ticket.observe_answer(9, &event);
+        assert!(!ticket.answer_played());
+        event.code = "REPLY_COMPLETED".into();
+        ticket.observe_answer(8, &event);
+        assert!(!ticket.answer_played());
+        event.code = "REPLY_ANSWER_PLAYED".into();
+        ticket.clone().observe_answer(8, &event);
+        assert!(ticket.answer_played());
+    }
+
     #[test]
     fn revoked_queued_ticket_has_no_budget_and_wire_revocation_keeps_reply_identity() {
         let now = Instant::now();

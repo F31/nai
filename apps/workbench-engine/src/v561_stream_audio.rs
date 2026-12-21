@@ -297,7 +297,7 @@ pub(crate) fn play_audition_pcm(
     epoch: u64,
     playback_started: &(dyn Fn(u64, u64) + Sync),
 ) -> Result<Report, Error> {
-    if bytes.is_empty() || bytes.len() > 288000 || !bytes.len().is_multiple_of(2) {
+    if bytes.is_empty() || bytes.len() > 960_000 || !bytes.len().is_multiple_of(2) {
         return Err(Error::InvalidArgument);
     }
     let mut options = Options::default();

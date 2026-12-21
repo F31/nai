@@ -5,6 +5,7 @@ import { Event as AuditionEvent, Kind as AuditionKind } from '../../../packages/
 import timedReplayExample from '../../../tests/v561/fixtures/douyin-timed-replay.json';
 import './v561-voice.css';
 type Native = {
+    event?: {listen(name: string, handler: () => void): Promise<() => void>};
     core: {
         invoke<T>(name: string, args?: Record<string, unknown>): Promise<T>;
     };
@@ -921,13 +922,14 @@ function ReplyRulesDrawer({prefs, close, onSaved}: {prefs?: ConversationPreferen
 }
 
 export function LiveInbox({canAsk}: {canAsk: boolean}) {
-    type Inbox = {address?: string; direct?: boolean; listening: boolean; stream_connected?: boolean; stream_reconnecting?: boolean; last_stream_event_ms?: number; stream_port?: number; voice_mode: boolean; conversation?: boolean; mixed?: boolean; smart_review?: boolean; auto_speak?: boolean; auto_gifts?: boolean; auto_welcome?: boolean; auto_follow?: boolean; auto_like?: boolean; queued_reviews?: number; review_queue_full?: boolean; narration?: {position?: number; total: number; failure?: string}; voice?: {busy: boolean; completed: boolean; code: string}; room_live?: boolean | null; room_name?: string | null;
-        stream_stats?: {lines: number; parsed: number; connects: number; parse_errors: number; duplicate_ids: number; stale_generation: number; viewer_duplicate: number; raw_gifts: number; settled_gifts: number; dropped: number; filtered: number; live_updates: number};
+    type Inbox = {address?: string; direct?: boolean; listening: boolean; stream_connected?: boolean; stream_reconnecting?: boolean; last_stream_event_ms?: number; stream_port?: number; voice_mode: boolean; avatar_auto?: boolean; conversation?: boolean; mixed?: boolean; smart_review?: boolean; auto_speak?: boolean; auto_gifts?: boolean; auto_welcome?: boolean; auto_follow?: boolean; auto_like?: boolean; queued_reviews?: number; review_queue_full?: boolean; narration?: {position?: number; total: number; failure?: string}; voice?: {busy: boolean; completed: boolean; code: string}; room_live?: boolean | null; room_name?: string | null;
+        last_timing?: {event_id: number; pending_ms: number | null; review_ms: number; queue_ms: number; tts_pcm_ms: number | null; device_ms: number | null; terminal_ms: number | null} | null;
+        stream_stats?: {lines: number; parsed: number; connects: number; parse_errors: number; duplicate_ids: number; stale_generation: number; viewer_duplicate: number; raw_gifts: number; settled_gifts: number; dropped: number; dropped_chat: number; dropped_social: number; repeated_chat: number; grouped_chat: number; displaced_chat: number; filtered: number; live_updates: number};
         stream_caps?: {chat: boolean; gift: boolean; gift_raw: boolean; enter: boolean; follow: boolean; like: boolean; subscribe: boolean; super_chat: boolean};
         comments: {
         id: number; nick: string; content: string; kind?: 'join' | 'gift' | 'follow' | 'like'; gift_item?: string; gift_num?: number; gift_value?: number; gift_group?: string; count?: number;
         display?: {platform: string; kind: string; nick?: string; uid?: string; body: string};
-        received_at_ms: number | null; state: 'pending' | 'submitted' | 'expired' | 'received' | 'candidate' | 'queued_review' | 'needs_clarification' | 'needs_human' | 'speaking' | 'answered' | 'skipped' | 'thanked' | 'welcomed' | 'no_material';
+        received_at_ms: number | null; expired: boolean; state: 'avatar_submitted' | 'avatar_unconfirmed' | 'chat_grouped' | 'chat_displaced' | 'chat_full' | 'chat_repeat' | 'invalid_json' | 'invalid_fields' | 'invalid_text' | 'invalid_reference' | 'invalid_response' | 'reply_blocked' | 'pending' | 'submitted' | 'expired' | 'review_expired' | 'rule_blocked' | 'received' | 'candidate' | 'queued_review' | 'needs_clarification' | 'needs_human' | 'speaking' | 'answered' | 'model_answered' | 'human_fallback' | 'model_fallback' | 'playback_stopped' | 'playback_failed' | 'skipped' | 'thanked' | 'welcomed' | 'no_material';
         previous_activity?: {comments: number; joins: number; gifts: number; gift_units: number};
     }[]; review?: {id: number; comment_id: number; revision: number; answer: string; semantic_question?: string; gift?: boolean; welcome?: boolean; follow?: boolean; like?: boolean; conversation?: boolean}};
     type InboxWithPreferences = Inbox & {conversation_preferences?: ConversationPreferences};
@@ -937,10 +939,12 @@ export function LiveInbox({canAsk}: {canAsk: boolean}) {
     const [error, setError] = useState('');
     const [submitted, setSubmitted] = useState(false);
     const [rulesOpen, setRulesOpen] = useState(false);
+    const [syncError, setSyncError] = useState(false);
+    const [pushFailed, setPushFailed] = useState(false);
     const request = useRef(0);
     const actionSequence = useRef(0);
     type Action = 'start' | 'start_voice' | 'start_chat' | 'start_mixed' | 'stop' | 'preview' | 'preview_gift' | 'preview_welcome' | 'preview_follow' | 'preview_like' | 'confirm' |
-        'enable_smart' | 'disable_smart' | 'enable_auto_speak' | 'disable_auto_speak' | 'enable_auto_gifts' | 'disable_auto_gifts' | 'enable_auto_welcome' | 'disable_auto_welcome' |
+        'enable_avatar' | 'enable_smart' | 'disable_smart' | 'enable_auto_speak' | 'disable_auto_speak' | 'enable_auto_gifts' | 'disable_auto_gifts' | 'enable_auto_welcome' | 'disable_auto_welcome' |
         'enable_auto_follow' | 'disable_auto_follow' | 'enable_auto_likes' | 'disable_auto_likes';
     async function read(action: Action | 'tick', id?: number) {
         const host = native;
@@ -950,6 +954,7 @@ export function LiveInbox({canAsk}: {canAsk: boolean}) {
             const next = await host.core.invoke<InboxWithPreferences>('v561_live_inbox', {action, id});
             if (sequence !== request.current) return;
             if (action !== 'tick') request.current++;
+            setSyncError(false);
             setInbox(next);
             if (action === 'start_voice' || action === 'start_chat' || action === 'start_mixed' || action === 'stop') {
                 setModeDraft(undefined);
@@ -957,15 +962,59 @@ export function LiveInbox({canAsk}: {canAsk: boolean}) {
             if (action !== 'tick') setError('');
             if (action === 'confirm') setSubmitted(true);
         } catch (reason) {
-            if (sequence !== request.current || action === 'tick') return;
+            if (sequence !== request.current) return;
+            if (action === 'tick') {
+                setSyncError(true);
+                return;
+            }
             setError(reason === 'LIVE_VOICE_ACTIVE' ? '请先关闭纯语音接收并等待设备停止。' : reason === 'LIVE_REVIEW_STALE' ? '候选已失效，请重新预览。' : message(reason));
         }
     }
     useEffect(() => {
         if (!native) return;
-        void read('tick');
-        const timer = window.setInterval(() => void read('tick'), 1000);
-        return () => window.clearInterval(timer);
+        let disposed = false;
+        let reading = false;
+        let dirty = false;
+        let unlisten: (() => void) | undefined;
+        async function refresh() {
+            if (disposed || document.hidden) return;
+            if (reading) {
+                dirty = true;
+                return;
+            }
+            reading = true;
+            const watchdog = window.setTimeout(() => {
+                if (!disposed) setSyncError(true);
+            }, 4000);
+            try {
+                await read('tick');
+            } finally {
+                window.clearTimeout(watchdog);
+                reading = false;
+                if (dirty && !disposed) {
+                    dirty = false;
+                    void refresh();
+                }
+            }
+        }
+        if (native.event) {
+            void native.event.listen('nai-inbox-dirty', refresh).then(stop => {
+                if (disposed) stop();
+                else unlisten = stop;
+            }).catch(() => { if (!disposed) setPushFailed(true); });
+        } else setPushFailed(true);
+        window.addEventListener('focus', refresh);
+        document.addEventListener('visibilitychange', refresh);
+        void refresh();
+        const timer = window.setInterval(refresh, 3000);
+        return () => {
+            disposed = true;
+            request.current++;
+            window.clearInterval(timer);
+            window.removeEventListener('focus', refresh);
+            document.removeEventListener('visibilitychange', refresh);
+            unlisten?.();
+        };
     }, []);
     async function perform(action: Action, id?: number) {
         const current = ++actionSequence.current;
@@ -981,6 +1030,7 @@ export function LiveInbox({canAsk}: {canAsk: boolean}) {
         : inbox.voice.code === 'SOFTWARE_STOPPED' ? '语音任务已停止'
         : inbox.voice.busy ? '正在合成或播报'
         : inbox.voice.code === 'COMPLETED' ? '未收到完整设备回执'
+        : ['TTS_SAMPLE_LIMIT', 'TTS_SEALED_BUFFER_LIMIT'].includes(inbox.voice.code) ? '本次语音超过播放上限，未播报。请缩短回复。'
         : message(inbox.voice.code));
     const activeMode = inbox.mixed ? 'mixed' : inbox.conversation ? 'chat' : 'business';
     const mode = modeDraft ?? (inbox.voice_mode ? activeMode : inbox.conversation_preferences?.mode ?? 'business');
@@ -1007,9 +1057,23 @@ export function LiveInbox({canAsk}: {canAsk: boolean}) {
                 : inbox.comments.length ? `本机监听中 · ${inbox.comments.length} 条近期事件` : 'HTTP 接收中 · 等待 danmaku 转发'
             : '接收未开启'} · {inbox.voice_mode
                 ? inbox.smart_review && inbox.auto_speak ? '纯语音 · 自动回复中' : '纯语音 · 审核后播'
-                : canAsk ? '可审核 FAQ' : '等待讲解进入可插问状态'}</p>
+                : inbox.avatar_auto ? '音画 · 本轮自动回复中' : canAsk ? '可审核 FAQ' : '等待讲解进入可插问状态'}</p>
+        {syncError && <p role="alert" className="error">列表同步异常，当前显示上次快照。正在恢复同步。</p>}
+        {pushFailed && <p role="status">实时通知不可用，已切换为每 3 秒刷新。</p>}
+        {inbox.listening && inbox.last_timing && <details className="hint">
+            <summary>最近一次智能播报耗时 · #{inbox.last_timing.event_id}（毫秒）</summary>
+            <p>待审 {inbox.last_timing.pending_ms ?? '未知'} · 审核 {inbox.last_timing.review_ms} · 待播 {inbox.last_timing.queue_ms}</p>
+            <p>语音请求至首段音频 {inbox.last_timing.tts_pcm_ms ?? '未知'} · 合成开始至设备首播 {inbox.last_timing.device_ms ?? '未知'} · 合成开始至结束 {inbox.last_timing.terminal_ms ?? '未知'}</p>
+        </details>}
+        {inbox.listening && <p className="hint">待处理评论 {inbox.comments.filter(row => row.state === 'pending').length} · 待播队列 {inbox.queued_reviews ?? 0}</p>}
         {inbox.direct && !!inbox.last_stream_event_ms &&
             <p>最近收到事件 {new Date(inbox.last_stream_event_ms).toLocaleTimeString('zh-CN', {hour12: false})}</p>}
+        {inbox.listening && inbox.direct && !inbox.voice_mode && <div>
+            <button disabled={!native || pending || (!inbox.avatar_auto && !canAsk)}
+                onClick={() => void perform(inbox.avatar_auto ? 'disable_smart' : 'enable_avatar')}>
+                {inbox.avatar_auto ? '停止音画自动回复' : '开启本轮音画自动回复'}</button>
+            <p className="hint">本机讲解开始后可开启。新评论将交给已配置的模型审核，结合 FAQ 和闲聊规则插播回答。本轮结束自动关闭，不切换到纯语音。</p>
+        </div>}
         {inbox.voice_mode && <p>{inbox.mixed
             ? '混合模式先查精确 FAQ，再由已配置文本模型区分闲聊或业务问题。'
             : inbox.conversation
@@ -1031,14 +1095,14 @@ export function LiveInbox({canAsk}: {canAsk: boolean}) {
                 onChange={event => void perform(event.target.checked ? 'enable_auto_likes' : 'disable_auto_likes')}/> 点赞攒够或超时后致谢</label>
         </div>}
         {inbox.voice_mode && inbox.smart_review && !!inbox.auto_speak &&
-            <p className="hint">智能处理与自动播报已开启：新评论按回复规则自动处理，无需逐条审批；「等待自动回复」只是排队（约 5 秒一条、候选最多 4 条），列表用于监督，异常评论会以「需澄清 / 需人工」标出。</p>}
+            <p className="hint">智能处理与自动播报已开启：新评论按回复规则自动处理，无需逐条审批；优先处理带问号的评论，等待满 10 秒后按先后处理。审核间隔随负载调整（空闲积压 2 秒、通常 5 秒、待播积压 8 秒），列表用于监督，异常评论会以「需澄清 / 需人工」标出。</p>}
         {inbox.voice_mode && inbox.listening && !inbox.smart_review &&
             <p className="hint">当前为人工逐条审核。评论较多时建议开启「智能处理新评论」与「自动播报」，只处理被标记的例外。</p>}
         {inbox.voice_mode && inbox.listening && inbox.direct && <p className="hint">直连事件流按 danmaku v1 契约消费：礼物只对 settled 结算事件致谢，连击过程只更新列表；关注/进房/点赞按窗口限流致谢。</p>}
-        {inbox.direct && inbox.stream_stats && <p className="hint">事件流 · 解析 {inbox.stream_stats.parsed} · 去重 {inbox.stream_stats.duplicate_ids} · 旧代次 {inbox.stream_stats.stale_generation} · 原始礼物 {inbox.stream_stats.raw_gifts} · 结算礼物 {inbox.stream_stats.settled_gifts}{inbox.stream_stats.dropped ? ` · 队列丢弃 ${inbox.stream_stats.dropped}` : ''}{inbox.stream_stats.parse_errors ? ` · 坏行 ${inbox.stream_stats.parse_errors}` : ''}</p>}
+        {inbox.direct && inbox.smart_review && <p className="hint">10 秒内同场的相同待处理提问合并审核。收件队列满时，带问号的提问可替换等待不足 10 秒的普通待审评论。</p>}
+        {inbox.direct && inbox.stream_stats && <p className="hint">事件流 · 累计接收 {inbox.stream_stats.lines} · 解析 {inbox.stream_stats.parsed} · 重连 {Math.max(0, inbox.stream_stats.connects - 1)} · 重复事件 {inbox.stream_stats.duplicate_ids} · 重复评论 {inbox.stream_stats.repeated_chat} · 合并提问 {inbox.stream_stats.grouped_chat} · 让位 {inbox.stream_stats.displaced_chat} · 旧代次 {inbox.stream_stats.stale_generation} · 原始礼物 {inbox.stream_stats.raw_gifts} · 结算礼物 {inbox.stream_stats.settled_gifts}{inbox.stream_stats.dropped ? ` · 队列丢弃 ${inbox.stream_stats.dropped}（评论 ${inbox.stream_stats.dropped_chat}，社交 ${inbox.stream_stats.dropped_social}）` : ''}{inbox.stream_stats.parse_errors ? ` · 坏行 ${inbox.stream_stats.parse_errors}` : ''}</p>}
         {inbox.room_live != null && <p role="status">{inbox.room_live ? `直播间开播中${inbox.room_name ? ` · ${inbox.room_name}` : ''}` : '直播间已下播'}</p>}
-        {!!inbox.queued_reviews && <p role="status">已排入自动回复 · {inbox.queued_reviews} 条</p>}
-        {inbox.review_queue_full && <p role="status">自动回复候选已满 4 条，新评论按到达顺序在有效期内处理。</p>}
+        {inbox.review_queue_full && <p role="status">自动回复候选已满 4 条，暂停新审核，队列腾出后继续处理有效评论。</p>}
         {voiceStatus && <p role="status">{voiceStatus}</p>}
         {inbox.narration && <div className="actions">
             <span role="status">{inbox.narration.failure
@@ -1047,7 +1111,7 @@ export function LiveInbox({canAsk}: {canAsk: boolean}) {
             <button disabled={!native || pending} onClick={() => void perform('stop')}>停止纯语音直播</button>
         </div>}
         {submitted && !inbox.voice_mode && <p role="status">已提交播报，播放结果见讲解状态。</p>}
-        {inbox.review && <div>
+        {inbox.review && !inbox.avatar_auto && <div>
             <p>评论 · {inbox.comments.find(comment => comment.id === inbox.review?.comment_id)?.content}</p>
             {inbox.review.semantic_question && <p>语义匹配 · {inbox.review.semantic_question}</p>}
             <p>{inbox.review.welcome ? '进房问候候选' : inbox.review.gift ? '礼物感谢候选' : inbox.review.follow ? '关注感谢候选' : inbox.review.like ? '点赞致谢候选' : inbox.review.conversation ? '闲聊候选' : '已确认 FAQ（修订 ' + inbox.review.revision + '）'} · {inbox.review.answer}</p>
@@ -1082,15 +1146,20 @@ export function LiveInbox({canAsk}: {canAsk: boolean}) {
                                 comment.previous_activity.gifts && `送礼 ${comment.previous_activity.gifts} 笔（${comment.previous_activity.gift_units} 件）`,
                             ].filter(Boolean).join('、')}</small>}
                         </td>
-                        <td>{{pending: inbox.smart_review ? '等待自动回复' : '待审核', submitted: '已提交', expired: '已过期',
+                        <td>{{avatar_submitted: '音画已提交', avatar_unconfirmed: '音画未确认完播', pending: inbox.smart_review ? (inbox.review_queue_full ? '等待队列空位' : '等待智能审核') : '待审核', submitted: '已提交', expired: '已过期', review_expired: '待播超时', rule_blocked: '屏蔽词拦截',
                             received: (comment.kind === 'gift' && inbox.auto_gifts)
                                 || (comment.kind === 'follow' && inbox.auto_follow)
                                 || (comment.kind === 'like' && inbox.auto_like)
                                 || (comment.kind === 'join' && inbox.auto_welcome) ? '等待空闲' : '已接收',
                             candidate: inbox.smart_review && inbox.auto_speak ? '即将播报' : '待确认播报',
                             queued_review: inbox.smart_review ? '已排入自动回复' : '已审核 · 排队中',
+                            chat_grouped: '相同提问 · 已合并', chat_displaced: '已让位给提问',
+                            chat_full: '队列已满 · 未入队', chat_repeat: '重复评论 · 未入队', invalid_json: '模型 JSON 无效', invalid_fields: '模型字段异常', invalid_text: '模型回复文本无效',
+                            invalid_reference: '业务引用无效', invalid_response: '模型响应异常', reply_blocked: '回复规则拦截',
                             needs_clarification: '需澄清', needs_human: '需人工',
-                            speaking: '正在处理语音', answered: '已回答', skipped: '已跳过', thanked: '已感谢', welcomed: '已问候', no_material: '无资料'}[comment.state]}</td>
+                            speaking: '正在处理语音', answered: 'FAQ 已回答', model_answered: '模型已回答',
+                            human_fallback: '需人工 · 已播兜底', model_fallback: '模型异常 · 已播兜底',
+                            playback_stopped: '播报已停止', playback_failed: '播报失败', skipped: '模型跳过', thanked: '已感谢', welcomed: '已问候', no_material: '无资料'}[comment.state]}{comment.state === 'needs_clarification' && comment.expired && ' · 已过期'}</td>
                         <td>{comment.state === 'pending' && !inbox.conversation && !inbox.smart_review && <button disabled={!native || pending || !canReview}
                             onClick={() => void perform('preview', comment.id)}>预览 FAQ</button>}
                             {comment.kind === 'gift' && comment.state === 'received' && inbox.voice_mode &&

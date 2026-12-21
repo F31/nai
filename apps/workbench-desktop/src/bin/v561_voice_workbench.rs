@@ -1087,6 +1087,28 @@ fn bridge_log(live: &Live) -> Option<PathBuf> {
         .map(|dir| dir.join("danmaku-bridge.log"))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct AvatarBinding {
+    round: u64,
+    epoch: u64,
+    sequence: u64,
+}
+
+impl AvatarBinding {
+    fn capture(round: u64, view: &Event) -> Option<Self> {
+        (round != 0 && view.content_prepared && faq_playing(view)).then_some(Self {
+            round, epoch: view.epoch, sequence: view.request_sequence,
+        })
+    }
+}
+
+struct AvatarReply {
+    id: u32,
+    origin: ReplyOrigin,
+    answer: Option<String>,
+    expires: std::time::Instant,
+}
+
 #[derive(Default)]
 struct LiveInbox {
     narration: Option<Narration>,
@@ -1099,6 +1121,9 @@ struct LiveInbox {
     gift_memory_watermark: u32,
     stream_generation: u32,
     active: Option<nai_workbench_host::v561_live::AutomaticReplyTicket>,
+    avatar_round: Option<u64>,
+    avatar_binding: Option<AvatarBinding>,
+    avatar_reply: Option<AvatarReply>,
     review_sequence: u32,
     semantic: Option<(u32, nai_runtime_core::foundation::Operation)>,
     voice_mode: bool,
@@ -1107,18 +1132,16 @@ struct LiveInbox {
     auto_speak: bool,
     smart_epoch: u64,
     smart_inflight: Option<u32>,
-    next_smart_review: Option<std::time::Instant>,
-    spoken_event: Option<u32>,
+    last_smart_review: Option<std::time::Instant>,
+    spoken_event: Option<(u32, ReplyOrigin)>,
+    active_timing: Option<ReplyTiming>,
+    last_timing: Option<ReplyTiming>,
     automatic_voice: bool,
     conversation: bool,
     mixed: bool,
     recent_chat: std::collections::VecDeque<String>,
     spoken_chat: Option<String>,
     gift_policy: Option<v561_gift_thanks::Policy>,
-    spoken_gift: bool,
-    spoken_welcome: bool,
-    spoken_follow: bool,
-    spoken_like: bool,
     spoken_social_members: Vec<u32>,
     auto_gifts: bool,
     auto_welcome: bool,
@@ -1173,6 +1196,7 @@ fn narration_ready(inbox: &LiveInbox, trial_opened: bool) -> bool {
     };
     narration.failure.is_none()
         && !trial_opened
+        && inbox.spoken_event.is_none()
         && !inbox.voice_busy()
         && inbox.review.is_none()
         && inbox.semantic.is_none()
@@ -1345,6 +1369,8 @@ impl LiveInbox {
         else { return };
         if generation != self.stream_generation {
             self.stream_generation = generation;
+            self.active_timing = None;
+            self.last_timing = None;
             self.disable_smart_review();
             self.review = None;
             self.cancel_semantic();
@@ -1390,6 +1416,9 @@ impl LiveInbox {
             self.recent_chat.clear();
             self.spoken_chat = None;
         }
+        if self.smart_review && let Some(bridge) = &self.bridge {
+            bridge.smart_admission(Some(&prefs.blocked_words));
+        }
         self.conversation_preferences = Some(prefs);
         Ok(())
     }
@@ -1426,7 +1455,16 @@ impl LiveInbox {
         Ok(())
     }
 
-    fn enqueue_smart_review(&mut self, review: LiveReview, now: std::time::Instant) {
+    fn enqueue_smart_review(&mut self, mut review: LiveReview, now: std::time::Instant) {
+        if let Some(binding) = self.avatar_binding {
+            review.voice_only = false;
+            review.epoch = binding.epoch;
+            review.round = binding.round;
+            review.request_sequence = binding.sequence;
+        }
+        if self.smart_inflight == Some(review.comment_id) {
+            review.review_window = self.last_smart_review.map(|start| (start, now));
+        }
         if let Some(bridge) = &self.bridge {
             bridge.disposition(review.comment_id, "queued_review");
         }
@@ -1527,14 +1565,12 @@ impl LiveInbox {
             ticket.revoke();
         }
         self.spoken_event = None;
+        self.active_timing = None;
+        self.last_timing = None;
         self.conversation = false;
         self.mixed = false;
         self.recent_chat.clear();
         self.spoken_chat = None;
-        self.spoken_gift = false;
-        self.spoken_welcome = false;
-        self.spoken_follow = false;
-        self.spoken_like = false;
         self.spoken_social_members.clear();
     }
 
@@ -1569,14 +1605,49 @@ impl LiveInbox {
         }
     }
 
+    fn settle_avatar(&mut self, cancel: bool) {
+        let Some(reply) = self.avatar_reply.as_ref() else { return };
+        let played = self.active.as_ref().is_some_and(|ticket| ticket.answer_played());
+        if !played && !cancel && std::time::Instant::now() < reply.expires {
+            return;
+        }
+        let reply = self.avatar_reply.take().unwrap();
+        if let Some(ticket) = self.active.take() {
+            ticket.revoke();
+        }
+        if let Some(bridge) = &self.bridge {
+            bridge.disposition(reply.id, if played {
+                reply.origin.completed_label()
+            } else {
+                "avatar_unconfirmed"
+            });
+        }
+        if played && let Some(answer) = reply.answer {
+            if self.recent_chat.len() == 4 {
+                self.recent_chat.pop_front();
+            }
+            self.recent_chat.push_back(answer);
+        }
+    }
+
     fn disable_smart_review(&mut self) {
+        if self.avatar_round.take().is_some() {
+            self.settle_avatar(true);
+            self.avatar_binding = None;
+            self.conversation = false;
+            self.mixed = false;
+            self.recent_chat.clear();
+        }
+        if let Some(bridge) = &self.bridge {
+            bridge.smart_admission(None);
+        }
         if self.smart_inflight.take().is_some() {
             self.cancel_semantic();
         }
         self.smart_review = false;
         self.auto_speak = false;
         self.smart_epoch = self.smart_epoch.wrapping_add(1);
-        self.next_smart_review = None;
+        self.last_smart_review = None;
         let front = if self.review.as_ref().is_some_and(|review| review.smart_managed) {
             self.review.take()
         } else {
@@ -1606,31 +1677,30 @@ impl LiveInbox {
     }
 
     fn settle_voice(&mut self) {
-        let (Some(id), Some(voice)) = (self.spoken_event, self.voice.as_ref()) else {
+        let (Some((id, origin)), Some(voice)) = (self.spoken_event, self.voice.as_ref()) else {
             return;
         };
-        let receipt = LiveVoiceView::from(voice.status());
+        let status = voice.status();
+        let receipt = LiveVoiceView::from(status.clone());
         if !receipt.busy {
+            #[cfg(debug_assertions)]
+            trace_voice(id, format_args!("completed={} samples={:?} played={:?} code={}", receipt.completed, status.samples, status.played_samples, receipt.code));
             if let Some(bridge) = &self.bridge {
-                let status = if !receipt.completed {
-                    "needs_human"
-                } else if self.spoken_gift || self.spoken_follow || self.spoken_like {
-                    "thanked"
-                } else if self.spoken_welcome {
-                    "welcomed"
-                } else {
-                    "answered"
-                };
+                let status = origin.result(&receipt);
                 for id in std::iter::once(id).chain(self.spoken_social_members.iter().copied()) {
                     bridge.disposition(id, status);
                 }
             }
+            if let Some(mut timing) = self.active_timing.take() {
+                timing.tts_pcm_ms = status.timing.and_then(|t| t.tts_first_pcm_ms);
+                timing.device_ms = status.timing.and_then(|t| t.device_first_observed_ms);
+                timing.terminal_ms = status.timing.and_then(|t| t.terminal_ms);
+                #[cfg(debug_assertions)]
+                trace_voice(id, format_args!("stages={timing:?}"));
+                self.last_timing = Some(timing);
+            }
             self.spoken_event = None;
             self.automatic_voice = false;
-            self.spoken_gift = false;
-            self.spoken_welcome = false;
-            self.spoken_follow = false;
-            self.spoken_like = false;
             self.automatic_welcome_in_flight = false;
             self.automatic_follow_in_flight = false;
             self.automatic_like_in_flight = false;
@@ -1646,8 +1716,72 @@ impl LiveInbox {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReplyOrigin {
+    Faq,
+    Model,
+    HumanFallback,
+    ModelFallback,
+    Thanks,
+    Welcome,
+}
+
+impl ReplyOrigin {
+    fn result(self, receipt: &LiveVoiceView) -> &'static str {
+        if !receipt.completed {
+            return match receipt.code.as_str() {
+                "SOFTWARE_STOPPED" | "CANCELLED" => "playback_stopped",
+                _ => "playback_failed",
+            };
+        }
+        self.completed_label()
+    }
+
+    fn completed_label(self) -> &'static str {
+        match self {
+            Self::Faq => "answered",
+            Self::Model => "model_answered",
+            Self::HumanFallback => "human_fallback",
+            Self::ModelFallback => "model_fallback",
+            Self::Thanks => "thanked",
+            Self::Welcome => "welcomed",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+struct ReplyTiming {
+    event_id: u32,
+    pending_ms: Option<u64>,
+    review_ms: u64,
+    queue_ms: u64,
+    // Child offsets have different time origins. Never sum them.
+    tts_pcm_ms: Option<u64>,
+    device_ms: Option<u64>,
+    terminal_ms: Option<u64>,
+}
+
+impl ReplyTiming {
+    fn new(event_id: u32, received: Option<std::time::Instant>,
+        (start, ready): (std::time::Instant, std::time::Instant), dispatch: std::time::Instant) -> Self {
+        Self {
+            event_id,
+            pending_ms: received.and_then(|at| start.checked_duration_since(at)).map(|d| d.as_millis() as u64),
+            review_ms: ready.saturating_duration_since(start).as_millis() as u64,
+            queue_ms: dispatch.saturating_duration_since(ready).as_millis() as u64,
+            tts_pcm_ms: None,
+            device_ms: None,
+            terminal_ms: None,
+        }
+    }
+}
+
 #[derive(Clone, serde::Serialize)]
 struct LiveReview {
+    #[serde(skip)]
+    review_window: Option<(std::time::Instant, std::time::Instant)>,
+    #[serde(skip)]
+    origin: ReplyOrigin,
     id: u32,
     comment_id: u32,
     revision: u32,
@@ -1710,6 +1844,7 @@ enum LiveInboxAction {
     PreviewFollow,
     PreviewLike,
     Confirm,
+    EnableAvatar,
     EnableSmart,
     DisableSmart,
     EnableAutoSpeak,
@@ -1737,7 +1872,9 @@ struct LiveInboxView {
     comments: Vec<v561_danmaku_bridge::InboxRow>,
     review: Option<LiveReview>,
     voice_mode: bool,
+    avatar_auto: bool,
     voice: Option<LiveVoiceView>,
+    last_timing: Option<ReplyTiming>,
     smart_review: bool,
     auto_speak: bool,
     conversation: bool,
@@ -1786,8 +1923,95 @@ impl From<nai_contracts::v561_audition::Event> for LiveVoiceView {
     }
 }
 
+#[derive(Default)]
+struct InboxClock {
+    pending: std::sync::atomic::AtomicBool,
+    stopped: std::sync::atomic::AtomicBool,
+}
+
+impl InboxClock {
+    // Keep at most one unacknowledged event, even during WebView suspension.
+    fn notify(&self, send: impl FnOnce() -> bool) {
+        use std::sync::atomic::Ordering;
+        if !self.pending.swap(true, Ordering::AcqRel) && !send() {
+            self.pending.store(false, Ordering::Release);
+        }
+    }
+}
+
+async fn advance_inbox(live: &Live) {
+    if let Ok(mut inbox) = live.live_inbox.lock() {
+        inbox.refresh_stream_generation();
+        let _ = inbox.load_conversation_preferences(live);
+        if inbox.refresh_gift_memory(live).is_err() {
+            inbox.gift_memory = None;
+        }
+    }
+    if !advance_auto_social(live) {
+        advance_smart_review(live).await;
+    }
+    let _ = advance_narration(live);
+}
+
+fn wait_for_review(
+    completion: &std::sync::mpsc::Receiver<()>,
+    stopped: &std::sync::atomic::AtomicBool,
+    mut pump: impl FnMut(),
+) {
+    use std::sync::{atomic::Ordering, mpsc::RecvTimeoutError};
+    let step = std::time::Duration::from_millis(200);
+    loop {
+        let result = completion.recv_timeout(step);
+        if stopped.load(Ordering::Acquire) {
+            return;
+        }
+        match result {
+            Ok(()) => break,
+            Err(RecvTimeoutError::Timeout) => pump(),
+            Err(RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                return;
+            }
+        }
+    }
+    // Immediate handoff, then service ready work during the normal one-second cooldown.
+    for _ in 0..5 {
+        if stopped.load(Ordering::Acquire) {
+            return;
+        }
+        pump();
+        std::thread::sleep(step);
+    }
+}
+
+fn run_inbox_clock(app: tauri::AppHandle) {
+    use tauri::{Emitter, Manager};
+    use std::sync::atomic::Ordering;
+    let clock = app.state::<InboxClock>();
+    let live = app.state::<Live>();
+    while !clock.stopped.load(Ordering::Acquire) {
+        let active = live.live_inbox.lock().is_ok_and(|i| {
+            i.bridge.is_some() || i.narration.is_some() || i.voice_busy()
+        });
+        if active {
+            clock.notify(|| app.emit_to("v561-voice", "nai-inbox-dirty", ()).is_ok());
+            // One review cycle at a time. Never hold the inbox lock while waiting.
+            let worker = app.clone();
+            let (done, completion) = std::sync::mpsc::sync_channel(1);
+            tauri::async_runtime::spawn(async move {
+                advance_inbox(&worker.state::<Live>()).await;
+                let _ = done.try_send(());
+            });
+            wait_for_review(&completion, &clock.stopped, || pump_ready_voice(&live));
+            continue;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+}
+
 #[tauri::command]
 async fn v561_live_inbox(
+    clock: tauri::State<'_, InboxClock>,
     live: tauri::State<'_, Live>,
     action: LiveInboxAction,
     id: Option<u32>,
@@ -1823,17 +2047,7 @@ async fn v561_live_inbox(
         return live_inbox_view(&inbox, std::time::Instant::now());
     }
     if matches!(action, LiveInboxAction::Tick) {
-        if let Ok(mut inbox) = live.live_inbox.lock() {
-            inbox.refresh_stream_generation();
-            let _ = inbox.load_conversation_preferences(&live);
-            if inbox.refresh_gift_memory(&live).is_err() {
-                inbox.gift_memory = None;
-            }
-        }
-        if !advance_auto_social(&live) {
-            advance_smart_review(&live).await;
-        }
-        let _ = advance_narration(&live);
+        clock.pending.store(false, std::sync::atomic::Ordering::Release);
     }
     let result = live_inbox_action(&live, action, id, address.as_deref());
     if matches!(action, LiveInboxAction::Preview)
@@ -2042,6 +2256,7 @@ async fn review_live_semantic(live: &Live, event_id: u32, smart_epoch: Option<u6
         .ok_or("FAQ_NO_MATCH")?;
     let answer = faq.answer(&matched.question, "", &confirmed_faq::Memory::default())?;
     let candidate = LiveReview {
+        review_window: None,
         id: sequence,
         comment_id: event.id,
         revision,
@@ -2052,6 +2267,7 @@ async fn review_live_semantic(live: &Live, event_id: u32, smart_epoch: Option<u6
         request_sequence: 0,
         voice_only: true,
         semantic_question: Some(matched.question),
+        origin: ReplyOrigin::Faq,
         conversation: false,
         gift: false,
         welcome: false,
@@ -2066,6 +2282,16 @@ async fn review_live_semantic(live: &Live, event_id: u32, smart_epoch: Option<u6
         inbox.review = Some(candidate);
     }
     live_inbox_view(&inbox, Instant::now())
+}
+
+// Local acceptance only. Never include viewer data, model output or credentials.
+#[cfg(debug_assertions)]
+fn trace_voice(event_id: u32, stage: std::fmt::Arguments<'_>) {
+    if std::env::var_os("NAI_TRACE_VOICE").as_deref() == Some(std::ffi::OsStr::new("1")) {
+        use std::io::Write;
+        let ms = v561_viewer_memory::wall_time_ms().unwrap_or_default();
+        let _ = writeln!(std::io::stderr(), "voice-check {ms} event={event_id} {stage}");
+    }
 }
 
 async fn review_live_chat(live: &Live, event_id: u32, epoch: u64) -> Result<(), String> {
@@ -2091,7 +2317,7 @@ async fn review_live_chat(live: &Live, event_id: u32, epoch: u64) -> Result<(), 
         let business = if inbox.mixed {
             selected.faq.as_ref().ok().and_then(|faq| {
                 faq.revision.map(|revision| {
-                    (revision, faq.candidates().into_iter().map(|(question, _)| question).collect::<Vec<_>>())
+                    (revision, faq.candidates().into_iter().take(semantic::CHAT_QUESTION_LIMIT).map(|(question, _)| question).collect::<Vec<_>>())
                 })
             })
         } else {
@@ -2107,6 +2333,8 @@ async fn review_live_chat(live: &Live, event_id: u32, epoch: u64) -> Result<(), 
     let worker = operation.clone();
     let content = event.content.clone();
     let questions = business.as_ref().map(|(_, questions)| questions.clone());
+    #[cfg(debug_assertions)]
+    trace_voice(event_id, format_args!("chat=start"));
     let output = tauri::async_runtime::spawn_blocking(move || semantic::chat(config, content, context, persona, rules, questions, worker)).await;
     let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
     inbox.finish_semantic(sequence)?;
@@ -2116,18 +2344,28 @@ async fn review_live_chat(live: &Live, event_id: u32, epoch: u64) -> Result<(), 
     {
         return Err("LIVE_REVIEW_STALE".into());
     }
-    let (answer, revision, semantic_question, conversation) = match output.map_err(|_| "LLM_REQUEST_FAILED")?? {
+    #[cfg(debug_assertions)]
+    trace_voice(event_id, format_args!("chat={}", match &output {
+        Ok(Ok(ChatDecision::Reply { .. })) => "reply",
+        Ok(Ok(ChatDecision::Skip {})) => "skip",
+        Ok(Ok(ChatDecision::Business { .. })) => "business",
+        Ok(Ok(ChatDecision::Clarify {})) => "clarify",
+        Ok(Ok(ChatDecision::Human {})) => "human",
+        Ok(Err(code)) => code,
+        Err(_) => "worker_failed",
+    }));
+    let (answer, revision, semantic_question, origin) = match output.map_err(|_| "LLM_REQUEST_FAILED")?? {
         ChatDecision::Reply { text } => {
             if !prefs.reply_permitted(&text) {
                 return Err("REPLY_RULE_BLOCKED".into());
             }
-            (text, 0, None, true)
+            (text, 0, None, ReplyOrigin::Model)
         }
         ChatDecision::Skip {} => return Err("CHAT_SKIP".into()),
         ChatDecision::Clarify {} => return Err("FAQ_CLARIFY".into()),
         ChatDecision::Human {} => {
             if prefs.speak_refusal {
-                (prefs.refusal_text(), 0, None, true)
+                (prefs.refusal_text(), 0, None, ReplyOrigin::HumanFallback)
             } else {
                 return Err("CHAT_NEEDS_HUMAN".into());
             }
@@ -2142,13 +2380,15 @@ async fn review_live_chat(live: &Live, event_id: u32, epoch: u64) -> Result<(), 
                 return Err("LIVE_REVIEW_STALE".into());
             }
             let answer = faq.answer(question, "", &confirmed_faq::Memory::default())?;
-            (answer.text, revision, Some(question.clone()), false)
+            (answer.text, revision, Some(question.clone()), ReplyOrigin::Faq)
         }
     };
     let candidate = LiveReview {
+        review_window: None,
         id: sequence, comment_id: event.id, revision, answer, event, round: 0,
         epoch: 0, request_sequence: 0, voice_only: true, semantic_question,
-        conversation,
+        origin,
+        conversation: origin != ReplyOrigin::Faq,
         gift: false,
         welcome: false,
         follow: false,
@@ -2160,45 +2400,107 @@ async fn review_live_chat(live: &Live, event_id: u32, epoch: u64) -> Result<(), 
     Ok(())
 }
 
+fn review_spacing(pending: usize, waiting: usize, speaking: bool) -> std::time::Duration {
+    std::time::Duration::from_secs(match waiting {
+        0 if pending >= 2 && !speaking => 2,
+        0 | 1 => 5,
+        _ => 8,
+    })
+}
+
+fn dispatch_review(live: &Live, inbox: &mut LiveInbox, now: std::time::Instant) {
+    inbox.promote_review(now);
+    // A device may finish between settle_voice and this check. Preserve its
+    // receipt until settlement releases the event slot.
+    if inbox.auto_speak && inbox.spoken_event.is_none() && !inbox.voice_busy()
+        && let Some((id, comment_id)) = inbox.review.as_ref()
+            .filter(|candidate| candidate.smart_managed)
+            .map(|candidate| (candidate.id, candidate.comment_id))
+    {
+        match review_live_comment(live, inbox, LiveInboxAction::Confirm, id, now, false) {
+            Ok(()) => inbox.automatic_voice = inbox.voice_mode,
+            Err(reason) if reason == "BUSY" => {}
+            Err(_) => {
+                inbox.review = None;
+                if let Some(bridge) = &inbox.bridge {
+                    bridge.disposition(comment_id, "needs_human");
+                }
+            }
+        }
+        inbox.promote_review(now);
+    }
+}
+
+fn pump_ready_voice(live: &Live) {
+    let Ok(trial) = live.trial.try_lock() else { return };
+    let Ok(mut inbox) = live.live_inbox.try_lock() else { return };
+    if trial.opened || !inbox.smart_review || !inbox.auto_speak {
+        return;
+    }
+    inbox.refresh_stream_generation();
+    inbox.settle_voice();
+    if inbox.smart_review && inbox.auto_speak && ready_for_review(live, &mut inbox) {
+        dispatch_review(live, &mut inbox, std::time::Instant::now());
+    }
+}
+
+fn ready_for_review(live: &Live, inbox: &mut LiveInbox) -> bool {
+    if inbox.voice_mode {
+        return true;
+    }
+    let Some(round) = inbox.avatar_round else { return false };
+    inbox.settle_avatar(false);
+    let Ok(output) = controller(live) else {
+        inbox.disable_smart_review();
+        return false;
+    };
+    if output.local_playback_round() != round {
+        inbox.disable_smart_review();
+        return false;
+    }
+    if inbox.avatar_reply.is_some() || inbox.smart_inflight.is_some() {
+        return false;
+    }
+    let Some(binding) = AvatarBinding::capture(round, &output.status()) else { return false };
+    if let Some(review) = &inbox.review
+        && !review.matches(review.id, binding.epoch, binding.sequence, round, std::time::Instant::now())
+    {
+        if let Some(bridge) = &inbox.bridge {
+            bridge.disposition(review.comment_id, "review_expired");
+        }
+        inbox.review = None;
+    }
+    inbox.avatar_binding = Some(binding);
+    true
+}
+
 async fn advance_smart_review(live: &Live) {
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     let (event_id, epoch, mixed, exact) = {
         let Ok(trial) = live.trial.try_lock() else { return };
         let Ok(mut inbox) = live.live_inbox.lock() else { return };
         let now = Instant::now();
         inbox.settle_voice();
-        if trial.opened || !inbox.voice_mode || !inbox.smart_review {
+        if trial.opened || !inbox.smart_review || !ready_for_review(live, &mut inbox) {
             return;
         }
-        inbox.promote_review(now);
-        if inbox.auto_speak && !inbox.voice_busy()
-            && let Some((id, comment_id)) = inbox.review.as_ref()
-                .filter(|candidate| candidate.smart_managed)
-                .map(|candidate| (candidate.id, candidate.comment_id))
-        {
-            match review_live_comment(live, &mut inbox, LiveInboxAction::Confirm, id, now, false) {
-                Ok(()) => inbox.automatic_voice = true,
-                Err(reason) if reason == "BUSY" => {}
-                Err(_) => {
-                    inbox.review = None;
-                    if let Some(bridge) = &inbox.bridge {
-                        bridge.disposition(comment_id, "needs_human");
-                    }
-                }
-            }
-            inbox.promote_review(now);
-        }
-        if inbox.queued_reviews.len() >= LIVE_REVIEW_QUEUE_LIMIT
+        dispatch_review(live, &mut inbox, now);
+        if (!inbox.voice_mode && (inbox.review.is_some() || inbox.avatar_reply.is_some()))
+            || inbox.queued_reviews.len() >= LIVE_REVIEW_QUEUE_LIMIT
             || inbox.semantic.is_some() || inbox.smart_inflight.is_some()
-            || inbox.next_smart_review.is_some_and(|allowed| allowed > now)
         {
             return;
         }
-        let Some(event_id) = inbox.bridge.as_ref()
+        let Some((event_id, pending)) = inbox.bridge.as_ref()
             .filter(|bridge| bridge.running())
-            .and_then(|bridge| bridge.next_for_review(now).ok().flatten())
+            .and_then(|bridge| bridge.review_head(now).ok().flatten())
         else { return };
+        let waiting = inbox.queued_reviews.len() + usize::from(inbox.review.is_some());
+        let spacing = review_spacing(pending, waiting, inbox.voice_busy());
+        if inbox.last_smart_review.is_some_and(|start| now.saturating_duration_since(start) < spacing) {
+            return;
+        }
         if let Some(words) = inbox
             .conversation_preferences
             .as_ref()
@@ -2213,13 +2515,17 @@ async fn advance_smart_review(live: &Live) {
                 .is_some_and(|event| words.iter().any(|word| event.content.contains(word)));
             if hit {
                 if let Some(bridge) = &inbox.bridge {
-                    bridge.disposition(event_id, "skipped");
+                    bridge.disposition(event_id, "rule_blocked");
                 }
                 return;
             }
         }
+        // Admission runs on the stream reader. Recheck ownership under its lock.
+        if !inbox.bridge.as_ref().is_some_and(|bridge| bridge.reserve_review(event_id, now)) {
+            return;
+        }
         inbox.smart_inflight = Some(event_id);
-        inbox.next_smart_review = Some(now + Duration::from_secs(5));
+        inbox.last_smart_review = Some(now);
         let exact = (!inbox.conversation || inbox.mixed)
             .then(|| review_live_comment(live, &mut inbox, LiveInboxAction::Preview, event_id, now, true));
         (event_id, inbox.smart_epoch, inbox.mixed, exact)
@@ -2235,26 +2541,34 @@ async fn advance_smart_review(live: &Live) {
     if inbox.smart_epoch != epoch || inbox.smart_inflight != Some(event_id) {
         return;
     }
-    inbox.smart_inflight = None;
     // An unavailable or failing LLM must not park the comment as "needs human":
     // speak the operator-configured refusal/fallback line instead.
-    if matches!(&decision, Err(reason) if matches!(reason.as_str(),
+    let staged = matches!(&decision, Err(reason) if matches!(reason.as_str(),
         "LLM_NOT_CONFIGURED" | "LLM_REQUEST_FAILED" | "LLM_TIMEOUT" | "LLM_INPUT_TOO_LARGE"))
-        && stage_llm_fallback(&mut inbox, event_id, Instant::now())
-    {
-        return;
+        && stage_llm_fallback(&mut inbox, event_id, Instant::now());
+    if let Some(bridge) = &inbox.bridge {
+        if !staged && let Some(outcome) = decision.err().as_deref().and_then(review_failure_state) {
+            bridge.disposition(event_id, outcome);
+        }
+        bridge.release_review(event_id);
     }
-    let outcome = match decision {
-        Err(reason) if matches!(reason.as_str(), "FAQ_NO_MATCH" | "FAQ_CLARIFY") => Some("needs_clarification"),
-        Err(reason) if reason == "CHAT_SKIP" => Some("skipped"),
-        Err(reason) if reason == "CHAT_NO_MATERIAL" => Some("no_material"),
-        Err(reason) if matches!(reason.as_str(), "BRIDGE_COMMENT_STALE" | "LIVE_REVIEW_STALE" | "BUSY") => None,
-        Err(_) => Some("needs_human"),
-        Ok(()) => None,
-    };
-    if let (Some(bridge), Some(outcome)) = (&inbox.bridge, outcome) {
-        bridge.disposition(event_id, outcome);
-    }
+    inbox.smart_inflight = None;
+}
+
+fn review_failure_state(reason: &str) -> Option<&'static str> {
+    Some(match reason {
+        "FAQ_NO_MATCH" | "FAQ_CLARIFY" => "needs_clarification",
+        "CHAT_SKIP" => "skipped",
+        "CHAT_NO_MATERIAL" => "no_material",
+        "CHAT_INVALID_JSON" => "invalid_json",
+        "CHAT_INVALID_FIELDS" => "invalid_fields",
+        "CHAT_INVALID_TEXT" => "invalid_text",
+        "CHAT_BUSINESS_DISABLED" | "CHAT_INVALID_REFERENCE" => "invalid_reference",
+        "CHAT_INVALID_RESPONSE" | "CHAT_EMPTY_CONTENT" | "LLM_ANSWER_TRUNCATED" => "invalid_response",
+        "REPLY_RULE_BLOCKED" => "reply_blocked",
+        "BRIDGE_COMMENT_STALE" | "LIVE_REVIEW_STALE" | "BUSY" => return None,
+        _ => "needs_human",
+    })
 }
 
 /// Stage the configured refusal line as an auto-speakable candidate when the
@@ -2275,6 +2589,7 @@ fn stage_llm_fallback(inbox: &mut LiveInbox, event_id: u32, now: std::time::Inst
     let Some(sequence) = inbox.review_sequence.checked_add(1) else { return false };
     inbox.review_sequence = sequence;
     let candidate = LiveReview {
+        review_window: None,
         id: sequence,
         comment_id: event_id,
         revision: 0,
@@ -2285,6 +2600,7 @@ fn stage_llm_fallback(inbox: &mut LiveInbox, event_id: u32, now: std::time::Inst
         request_sequence: 0,
         voice_only: true,
         semantic_question: None,
+        origin: ReplyOrigin::ModelFallback,
         conversation: true,
         gift: false,
         welcome: false,
@@ -2392,6 +2708,29 @@ fn live_inbox_action(
             inbox.settle_voice();
             let _ = inbox.load_conversation_preferences(live);
         }
+        LiveInboxAction::EnableAvatar => {
+            if trial.opened || inbox.voice_mode || inbox.voice_busy() || inbox.narration.is_some()
+                || inbox.review.is_some() || inbox.semantic.is_some() || inbox.smart_review
+            {
+                return Err("BUSY".into());
+            }
+            let output = controller(live)?;
+            let binding = AvatarBinding::capture(output.local_playback_round(), &output.status())
+                .ok_or("REPLY_NOT_AVAILABLE")?;
+            inbox.load_conversation_preferences(live)?;
+            let bridge = inbox.bridge.as_ref().filter(|b| b.direct() && b.running())
+                .ok_or("BRIDGE_DISABLED")?;
+            bridge.clear_for_mode_change()?;
+            if let Some(prefs) = &inbox.conversation_preferences {
+                bridge.smart_admission(Some(&prefs.blocked_words));
+            }
+            inbox.avatar_round = Some(binding.round);
+            inbox.avatar_binding = Some(binding);
+            inbox.conversation = true;
+            inbox.mixed = true;
+            inbox.smart_review = true;
+            inbox.auto_speak = true;
+        }
         LiveInboxAction::EnableSmart | LiveInboxAction::EnableAutoSpeak => {
             if trial.opened || !inbox.voice_mode || !inbox.bridge.as_ref().is_some_and(|bridge| bridge.running()) {
                 return Err("BRIDGE_DISABLED".into());
@@ -2402,11 +2741,24 @@ fn live_inbox_action(
                 }
                 inbox.auto_speak = true;
             } else {
+                if inbox.semantic.is_some() && !inbox.smart_review {
+                    return Err("BUSY".into());
+                }
+                inbox.load_conversation_preferences(live)?;
+                if let (Some(bridge), Some(prefs)) = (&inbox.bridge, &inbox.conversation_preferences) {
+                    if let Some(review) = &inbox.review {
+                        bridge.disposition(review.comment_id, "candidate");
+                    }
+                    bridge.smart_admission(Some(&prefs.blocked_words));
+                }
                 inbox.smart_review = true;
             }
         }
         LiveInboxAction::DisableSmart => inbox.disable_smart_review(),
         LiveInboxAction::DisableAutoSpeak => {
+            if inbox.avatar_round.is_some() {
+                inbox.disable_smart_review();
+            }
             inbox.auto_speak = false;
             if inbox.automatic_voice {
                 if let Some(voice) = inbox.voice.as_ref().filter(|voice| voice.status().busy) {
@@ -2494,6 +2846,8 @@ fn live_inbox_view(inbox: &LiveInbox, now: std::time::Instant) -> Result<LiveInb
             .filter(|candidate| active.is_some() && candidate.event.expires > now)
             .cloned(),
         voice_mode: inbox.voice_mode,
+        last_timing: inbox.last_timing,
+        avatar_auto: inbox.avatar_round.is_some(),
         voice: inbox.voice.as_ref().map(|voice| voice.status().into()),
         smart_review: inbox.smart_review,
         auto_speak: inbox.auto_speak,
@@ -2559,8 +2913,10 @@ fn review_live_comment(
         let answer = social_group_answer(inbox, id, &[], action, now)?;
         inbox.review_sequence = inbox.review_sequence.checked_add(1).ok_or("STATE_FAILED")?;
         inbox.review = Some(LiveReview {
+            review_window: None,
             id: inbox.review_sequence, comment_id: id, revision: 0, answer, event,
             round, epoch, request_sequence, voice_only: true, semantic_question: None,
+            origin: if matches!(action, LiveInboxAction::PreviewWelcome) { ReplyOrigin::Welcome } else { ReplyOrigin::Thanks },
             conversation: inbox.conversation,
             gift: matches!(action, LiveInboxAction::PreviewGift),
             welcome: matches!(action, LiveInboxAction::PreviewWelcome),
@@ -2592,6 +2948,7 @@ fn review_live_comment(
         let answer = faq.answer(&event.content, "", &memory)?;
         inbox.review_sequence = inbox.review_sequence.checked_add(1).ok_or("STATE_FAILED")?;
         let candidate = LiveReview {
+            review_window: None,
             id: inbox.review_sequence,
             comment_id: event.id,
             revision,
@@ -2602,6 +2959,7 @@ fn review_live_comment(
             request_sequence,
             voice_only: inbox.voice_mode,
             semantic_question: None,
+            origin: ReplyOrigin::Faq,
             conversation: false,
             gift: false,
             welcome: false,
@@ -2664,7 +3022,11 @@ fn review_live_comment(
             {
                 return Err("LIVE_REVIEW_STALE".into());
             }
+            let dispatch = std::time::Instant::now();
             voice.start(answer.clone())?;
+            inbox.active_timing = candidate.review_window.map(|window| {
+                ReplyTiming::new(candidate.event.id, bridge.received_at(candidate.event.id), window, dispatch)
+            });
             inbox.voice = Some(voice);
             inbox.spoken_chat = (candidate.conversation
                 && !candidate.gift
@@ -2672,12 +3034,8 @@ fn review_live_comment(
                 && !candidate.follow
                 && !candidate.like)
                 .then_some(answer);
-            inbox.spoken_gift = candidate.gift;
-            inbox.spoken_welcome = candidate.welcome;
-            inbox.spoken_follow = candidate.follow;
-            inbox.spoken_like = candidate.like;
             inbox.spoken_social_members = candidate.social_members.clone();
-            inbox.spoken_event = Some(candidate.event.id);
+            inbox.spoken_event = Some((candidate.event.id, candidate.origin));
             bridge.disposition(candidate.event.id, "speaking");
             for &id in &candidate.social_members {
                 bridge.disposition(id, "speaking");
@@ -2689,12 +3047,26 @@ fn review_live_comment(
                 candidate.event.expires,
                 round,
             );
+            if candidate.smart_managed && (inbox.avatar_round != Some(round) || !inbox.auto_speak
+                || inbox.avatar_reply.is_some() || !inbox.smart_review)
+            {
+                return Err("LIVE_REVIEW_STALE".into());
+            }
             controller.reviewed_reply(
                 question,
-                answer,
+                answer.clone(),
                 ticket.clone(),
                 candidate.request_sequence,
             )?;
+            if candidate.smart_managed {
+                inbox.avatar_reply = Some(AvatarReply {
+                    id: candidate.comment_id,
+                    origin: candidate.origin,
+                    answer: candidate.conversation.then_some(answer),
+                    expires: candidate.event.expires,
+                });
+                bridge.disposition(candidate.comment_id, "avatar_submitted");
+            }
             inbox.active = Some(ticket);
         }
         let event_id = candidate.event.id;
@@ -2707,7 +3079,155 @@ fn review_live_comment(
 
 #[cfg(test)]
 mod live_inbox_tests {
+    #[test]
+    fn avatar_requires_prepared_round_and_binds_review_to_request() {
+        let mut view = Event {
+            busy: true, epoch: 4, request_sequence: 9,
+            code: "PLAYING_PREPARED".into(), ..Default::default()
+        };
+        assert!(AvatarBinding::capture(3, &view).is_none());
+        view.content_prepared = true;
+        assert!(AvatarBinding::capture(0, &view).is_none());
+        let mut inbox = LiveInbox {
+            avatar_round: Some(3),
+            avatar_binding: AvatarBinding::capture(3, &view),
+            smart_review: true, auto_speak: true, mixed: true, conversation: true,
+            ..Default::default()
+        };
+        let now = std::time::Instant::now();
+        inbox.enqueue_smart_review(LiveReview {
+            review_window: None,
+            id: 1,
+            comment_id: 1,
+            revision: 1,
+            answer: "答复".into(),
+            event: v561_danmaku_bridge::Comment::pending(1),
+            round: 0,
+            epoch: 0,
+            request_sequence: 0,
+            voice_only: true,
+            semantic_question: None,
+            origin: ReplyOrigin::Faq,
+            conversation: false,
+            gift: false,
+            welcome: false,
+            follow: false,
+            like: false,
+            social_members: Vec::new(),
+            smart_managed: true,
+        }, now);
+        let review = inbox.review.as_ref().unwrap();
+        assert!(!review.voice_only && review.matches(1, 4, 9, 3, now));
+        assert!(!review.matches(1, 4, 10, 3, now));
+        assert!(!review.matches(1, 4, 9, 5, now));
+        inbox.disable_smart_review();
+        assert!(inbox.review.is_none() && inbox.avatar_binding.is_none());
+        assert!(!inbox.auto_speak && !inbox.voice_mode && !inbox.mixed);
+    }
+
+    #[test]
+    fn malformed_decisions_never_look_like_human_referrals() {
+        for (code, label) in [
+            ("CHAT_INVALID_FIELDS", "invalid_fields"),
+            ("CHAT_INVALID_JSON", "invalid_json"),
+            ("CHAT_INVALID_TEXT", "invalid_text"),
+            ("CHAT_INVALID_REFERENCE", "invalid_reference"),
+            ("CHAT_EMPTY_CONTENT", "invalid_response"),
+            ("REPLY_RULE_BLOCKED", "reply_blocked"),
+            ("CHAT_NEEDS_HUMAN", "needs_human"),
+            ("FAQ_CLARIFY", "needs_clarification"),
+        ] {
+            assert_eq!(review_failure_state(code), Some(label));
+        }
+        assert_eq!(review_failure_state("LIVE_REVIEW_STALE"), None);
+    }
+
+    #[test]
+    fn review_wait_pumps_before_completion_and_stops_without_extra_dispatch() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let stopped = AtomicBool::new(false);
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let mut calls = 0;
+        wait_for_review(&rx, &stopped, || {
+            calls += 1;
+            if calls == 1 {
+                tx.try_send(()).unwrap();
+            } else {
+                stopped.store(true, Ordering::Release);
+            }
+        });
+        assert_eq!(calls, 2);
+        tx.try_send(()).unwrap();
+        wait_for_review(&rx, &stopped, || panic!("stopped clock dispatched"));
+    }
+
+    #[test]
+    fn timing_keeps_child_offsets_unknown_and_queue_separate() {
+        use std::time::{Instant, Duration};
+        let at = Instant::now();
+        let ms = Duration::from_millis;
+        let t = ReplyTiming::new(7, Some(at), (at + ms(10), at + ms(110)), at + ms(135));
+        assert_eq!((t.pending_ms, t.review_ms, t.queue_ms), (Some(10), 100, 25));
+        assert!(t.tts_pcm_ms.is_none() && t.device_ms.is_none() && t.terminal_ms.is_none());
+    }
+
+    #[test]
+    fn review_spacing_only_accelerates_an_idle_burst() {
+        assert_eq!(review_spacing(1, 0, false).as_secs(), 5);
+        assert_eq!(review_spacing(2, 0, false).as_secs(), 2);
+        assert_eq!(review_spacing(2, 0, true).as_secs(), 5);
+        assert_eq!(review_spacing(3, 1, false).as_secs(), 5);
+        assert_eq!(review_spacing(3, 2, false).as_secs(), 8);
+        assert_eq!(review_spacing(3, 4, true).as_secs(), 8);
+    }
+
+    #[test]
+    fn voice_results_require_completion_and_preserve_source() {
+        use ReplyOrigin::*;
+        for (origin, expected) in [
+            (Faq, "answered"), (Model, "model_answered"),
+            (HumanFallback, "human_fallback"), (ModelFallback, "model_fallback"),
+            (Thanks, "thanked"), (Welcome, "welcomed"),
+        ] {
+            let mut receipt = LiveVoiceView { busy: false, completed: true, code: "COMPLETED".into() };
+            assert_eq!(origin.result(&receipt), expected);
+            receipt.completed = false;
+            assert_eq!(origin.result(&receipt), "playback_failed");
+            for code in ["SOFTWARE_STOPPED", "CANCELLED"] {
+                receipt.code = code.into();
+                assert_eq!(origin.result(&receipt), "playback_stopped");
+            }
+        }
+    }
+
     use super::*;
+
+    #[test]
+    #[ignore = "one real configured LLM call; requires explicit acceptance data root"]
+    fn configured_chat_decision_once() {
+        let root = std::env::var_os("NAI_CHAT_ACCEPTANCE_ROOT").expect("explicit test root");
+        let data = open_data_root(Some(root.into())).unwrap();
+        let config = active_text_model(&data).unwrap().expect("configured model");
+        let op = nai_runtime_core::foundation::Operation::model_task(15000).unwrap();
+        let decision = confirmed_faq::semantic::chat(
+            config, "早安，主播".into(), vec![], String::new(), String::new(), None, op,
+        ).unwrap();
+        assert!(matches!(decision, confirmed_faq::semantic::ChatDecision::Reply { .. }));
+    }
+
+    #[test]
+    #[ignore = "one real configured LLM call for synthetic mixed-mode routing"]
+    fn configured_business_reference_once() {
+        let root = std::env::var_os("NAI_CHAT_ACCEPTANCE_ROOT").expect("explicit test root");
+        let data = open_data_root(Some(root.into())).unwrap();
+        let config = active_text_model(&data).unwrap().expect("configured model");
+        let op = nai_runtime_core::foundation::Operation::model_task(15000).unwrap();
+        let decision = confirmed_faq::semantic::chat(
+            config, "请问订单发出后怎么查看快递进度？".into(), vec![], String::new(), String::new(),
+            Some(vec!["如何选择衣服尺码？".into(), "发货后如何查询订单物流？".into()]), op,
+        ).unwrap();
+        assert!(matches!(decision, confirmed_faq::semantic::ChatDecision::Business { id: Some(1) }));
+    }
 
     #[test]
     fn imports_current_model_files_once_and_prefers_sqlite_after_reopen() {
@@ -2750,6 +3270,18 @@ mod live_inbox_tests {
         next.check().unwrap();
         assert_eq!(inbox.finish_semantic(2), Ok(()));
         assert!(inbox.semantic.is_none());
+    }
+
+    #[test]
+    fn inbox_notification_coalesces_and_recovers_from_send_failure() {
+        let clock = InboxClock::default();
+        clock.notify(|| false);
+        clock.notify(|| true);
+        assert!(clock.pending.load(std::sync::atomic::Ordering::Acquire));
+        clock.notify(|| panic!("duplicate signal while view suspended"));
+        clock.pending.store(false, std::sync::atomic::Ordering::Release);
+        clock.notify(|| true);
+        assert!(clock.pending.load(std::sync::atomic::Ordering::Acquire));
     }
 
     #[test]
@@ -2931,12 +3463,26 @@ mod live_inbox_tests {
         live.live_inbox.lock().unwrap().review = None;
         let enabled = live_inbox_action(&live, LiveInboxAction::EnableSmart, None, None).unwrap();
         assert!(enabled.smart_review && !enabled.auto_speak);
-        tauri::async_runtime::block_on(advance_smart_review(&live));
+        let snapshot = live_inbox_action(&live, LiveInboxAction::Tick, None, None).unwrap();
+        assert!(snapshot.review.is_none(), "snapshot must not run a decision");
+        tauri::async_runtime::block_on(advance_inbox(&live));
         let reviewed = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
         assert_eq!(reviewed.review.as_ref().unwrap().answer, "测试答复");
         assert_eq!(serde_json::to_value(&reviewed.comments).unwrap()[0]["state"], "candidate");
         assert!(reviewed.voice.is_none());
-        live.live_inbox.lock().unwrap().next_smart_review = None;
+        assert!(reviewed.review.as_ref().unwrap().review_window.is_some());
+        pump_ready_voice(&live);
+        {
+            let mut inbox = live.live_inbox.lock().unwrap();
+            assert!(inbox.review.is_some() && inbox.voice.is_none());
+            inbox.auto_speak = true;
+            inbox.spoken_event = Some((999, ReplyOrigin::Faq));
+            dispatch_review(&live, &mut inbox, std::time::Instant::now());
+            assert!(inbox.review.is_some() && inbox.voice.is_none());
+            inbox.spoken_event = None;
+            inbox.auto_speak = false;
+        }
+        live.live_inbox.lock().unwrap().last_smart_review = None;
         tauri::async_runtime::block_on(advance_smart_review(&live));
         let reviewed = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
         assert_eq!(reviewed.queued_reviews, 1);
@@ -2951,6 +3497,7 @@ mod live_inbox_tests {
         let event = connected.comments[0].event.clone();
         let now = std::time::Instant::now();
         let candidate = LiveReview {
+            review_window: None,
             id: 1,
             comment_id: event.id,
             revision: 1,
@@ -2961,6 +3508,7 @@ mod live_inbox_tests {
             request_sequence: 4,
             voice_only: false,
             semantic_question: None,
+            origin: ReplyOrigin::Faq,
             conversation: false,
             gift: false,
             welcome: false,
@@ -2999,7 +3547,7 @@ mod live_inbox_tests {
                 "platform": "抖音", "content": "直播页样例", "uid": format!("queue-{index}"),
             });
             assert_eq!(send(&comment.to_string())["queued"], true);
-            live.live_inbox.lock().unwrap().next_smart_review = None;
+            live.live_inbox.lock().unwrap().last_smart_review = None;
             tauri::async_runtime::block_on(advance_smart_review(&live));
         }
         let full = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
@@ -3012,7 +3560,7 @@ mod live_inbox_tests {
         assert!(!freed.review_queue_full);
         assert_eq!(freed.queued_reviews, LIVE_REVIEW_QUEUE_LIMIT - 1);
         assert_eq!(freed.review.unwrap().comment_id, full.comments[1].event.id);
-        live.live_inbox.lock().unwrap().next_smart_review = None;
+        live.live_inbox.lock().unwrap().last_smart_review = None;
         tauri::async_runtime::block_on(advance_smart_review(&live));
         assert!(live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap().review_queue_full);
         let stopped = live_inbox_action(&live, LiveInboxAction::Stop, None, None).unwrap();
@@ -3098,6 +3646,7 @@ mod live_inbox_tests {
         assert!(!narration_ready(&inbox, false));
         inbox.smart_inflight = None;
         inbox.queued_reviews.push_back(LiveReview {
+            review_window: None,
             id: 1,
             comment_id: 1,
             revision: 1,
@@ -3108,6 +3657,7 @@ mod live_inbox_tests {
             request_sequence: 0,
             voice_only: true,
             semantic_question: None,
+            origin: ReplyOrigin::Faq,
             conversation: false,
             gift: false,
             welcome: false,
@@ -3184,6 +3734,7 @@ mod live_inbox_tests {
         };
         assert!(stage_llm_fallback(&mut inbox, 9, std::time::Instant::now()));
         let review = inbox.review.expect("fallback staged");
+        assert_eq!(review.origin, ReplyOrigin::ModelFallback);
         assert_eq!(review.comment_id, 9);
         assert!(review.conversation && review.smart_managed);
         assert_eq!(review.answer, DEFAULT_REFUSAL);
@@ -3351,7 +3902,8 @@ fn load(live: &Live, profile: PathBuf) -> Result<(), String> {
     if let Some(saved) = settings {
         let catalog = v561_tts_settings::Catalog::from_value(saved)?;
         let draft = catalog.active().ok_or("TTS_CONFIG_INVALID")?;
-        let speech = v561_tts_settings::staged(&cache, &draft.config()?)?;
+        let voice_only = values.get("avatar_config").is_none_or(serde_json::Value::is_null);
+        let speech = v561_tts_settings::staged(&cache, &draft.session_config(voice_only)?)?;
         let object = values.as_object_mut().ok_or("CONFIG_INVALID")?;
         object.insert("tts_config".into(), serde_json::json!(speech.path()));
         profile_files.push(speech);
@@ -3619,10 +4171,11 @@ fn default_config_for_portrait(
             write_json(
                 &tts,
                 &serde_json::json!({
-                    "endpoint": "http://127.0.0.1:50000/v1",
+                    "endpoint": "http://127.0.0.1:8080/v1",
                     "provider": {"audiocpp": {"model": "cosyvoice3", "voice": "", "language": "chinese"}},
-                    "deadline_ms": 30000,
-                    "max_samples": MAX_SAMPLES
+                    "deadline_ms": 45000,
+                    "max_samples": 480000,
+                    "lookahead": {"max_sentence_samples": 240000, "max_sentences": 8}
                 }),
             )?;
         }
@@ -4163,6 +4716,13 @@ fn main() {
     }
     tauri::Builder::default()
         .manage(live)
+        .manage(InboxClock::default())
+        .setup(|app| {
+            let handle = app.handle().clone();
+            std::thread::Builder::new().name("nai-inbox".into())
+                .spawn(move || run_inbox_clock(handle))?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             v561_live_status,
             v561_trial_enter,
@@ -4202,6 +4762,7 @@ fn main() {
                 event,
                 tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
             ) {
+                app.state::<InboxClock>().stopped.store(true, std::sync::atomic::Ordering::Release);
                 let live = app.state::<Live>();
                 if let Ok(c) = controller(&live) {
                     c.stop();
