@@ -11,13 +11,15 @@
 
 | 前置 | 判据 | 当前实测 |
 | --- | --- | --- |
-| audiocpp CosyVoice3 服务 | `GET http://127.0.0.1:50000/health` → `status:ok`、`backend:cuda`；`GET /v1/audio/voices` → `["zhizi-ref"]` | 2026-12-11 复核通过（PID 772391，已连续运行） |
+| audiocpp CosyVoice3 服务 | `GET http://127.0.0.1:8080/health` → `status:ok`、`backend:cuda`；空 voice 请求 `POST /v1/audio/speech` 返回有效 WAV（`default_voice_preset` 生效）。`/v1/audio/voices` 当前返回 `[]` 属正常，不得据此判服务不可用；D4 注册具名音色后再按 D4 判据核对预设出现 | 2026-12-22 复核通过：systemd `audiocpp-cosyvoice3.service` 使用正式目录 `/opt/audiocpp/bin/audiocpp_server`（PID 874217）；Windows 侧空音色合成 HTTP 200 / 293804 字节 WAV / 8.55s |
 | danmaku 采集器 | 进程存活、`logs/.event_port` 指向的端口在监听（本机实测曾为 8797）、房间**实际开播且弹窗可见内容流动** | 需操作员确认；run03/04/06 阻塞即因窗口内无真实评论 |
 | Windows 工作台 | `nai-v561-voice-workbench.exe` 为当前构建（step16 冒烟已 CI 验证）；开播页可见「本场状态」语音/画面/OBS 三徽标 | 已构建 |
 | 音频设备 | 本机默认播放设备可用、非独占占用；试听可直接出声 | 需操作员确认 |
 | 测试评论同步 | 操作员能在约定窗口内**同时**操作工作台与房间，按步骤发出指定测试评论 | 需操作员排期；这是 run06 的唯一缺口 |
 
 > 关键历史教训：`v561-tts-audiocpp-backend` 的 run-02 收件/审核已过、run-06 子进程拓扑（生产同款 `nai-v561-audition-control.exe` + `nai-v561-stream-audio-output.exe`）与 600s 阶段窗口均已就绪，事件流窗口内有 840 条事件——**唯独没有操作员测试评论**。所以点验前务必先确认「房间开播 + 操作员就位」，否则Again会是一次空窗超时。
+
+> **2026-12-22 勘误（服务端口与音色判据）**：上表初版写 `50000/health` 与 `voices=["zhizi-ref"]`，那是 12-11 当时的运行面。12-12 起 `audiocpp-cosyvoice3.service` 迁至端口 8080（依据 `2026-12-12-flashhead-round4.md`、`2026-12-12-flashhead-round5.md`、`2026-12-13-segmented-voice-replies.md`），由 `default_voice_preset` 提供默认音色，`/v1/audio/voices` 为空表；12-12～12-16 全部真实房间、音画与 30 分钟抽测均基于 8080。50000 只有正式静态配置 `/opt/audiocpp/config/cosyvoice3.json`（含 `zhizi-ref` 预设），当前未启动。本次同时把 systemd 二进制从旧构建目录切到 SHA256 一致的 `/opt/audiocpp/bin/audiocpp_server`（防缓存清理），端口与配置不变。本勘误只订正执行判据，不修改任何 change/ACC 状态。
 
 ---
 
