@@ -13,7 +13,7 @@
 | --- | --- | --- |
 | audiocpp CosyVoice3 服务 | `GET http://127.0.0.1:8080/health` → `status:ok`、`backend:cuda`；空 voice 请求 `POST /v1/audio/speech` 返回有效 WAV（`default_voice_preset` 生效）。`/v1/audio/voices` 当前返回 `[]` 属正常，不得据此判服务不可用；D4 注册具名音色后再按 D4 判据核对预设出现 | 2026-12-22 复核通过：systemd `audiocpp-cosyvoice3.service` 使用正式目录 `/opt/audiocpp/bin/audiocpp_server`（PID 874217）；Windows 侧空音色合成 HTTP 200 / 293804 字节 WAV / 8.55s |
 | danmaku 采集器 | 进程存活、`logs/.event_port` 指向的端口在监听（本机实测曾为 8797）、房间**实际开播且弹窗可见内容流动** | 需操作员确认；run03/04/06 阻塞即因窗口内无真实评论 |
-| Windows 工作台 | `nai-v561-voice-workbench.exe` 为当前构建（step16 冒烟已 CI 验证）；开播页可见「本场状态」语音/画面/OBS 三徽标 | 已构建 |
+| Windows 工作台 | `target-windows/build/debug/nai-v561-voice-workbench.exe` 为当前 HEAD 构建（`--smoke` 与 PE GUI 子系统校验通过）；开播页可见「本场状态」语音/画面/OBS 三徽标 | 2026-12-23 复核并补构建：此前默认路径 exe 缺失，仅剩 12-13 及更早的隔离副本（均早于 HEAD）；已从 `apps/workbench-desktop` 重建并冒烟通过（`WORKBENCH_VOICE_SMOKE_READY`，subsystem=2） |
 | 音频设备 | 本机默认播放设备可用、非独占占用；试听可直接出声 | 需操作员确认 |
 | 测试评论同步 | 操作员能在约定窗口内**同时**操作工作台与房间，按步骤发出指定测试评论 | 需操作员排期；这是 run06 的唯一缺口 |
 
@@ -29,7 +29,7 @@
 
 对应 change：`v561-tts-audiocpp-backend`，task 6。前置：全局前置全部满足。
 
-1. 启动验收执行器 `real_same_room_voice_receipt_and_stop`（沿用 12-06/12-08 执行器），使用隔离的 Windows 验收数据根，确认根目录**预先创建**（run01 曾因未预创建在写 `tts.json` 处 `NotFound` 中止）。
+1. 启动验收执行器 `real_same_room_voice_receipt_and_stop`（沿用 12-06/12-08 执行器），使用隔离的 Windows 验收数据根，确认根目录**预先创建**（run01 曾因未预创建在写 `tts.json` 处 `NotFound` 中止）。开跑前门禁输出 `RESULT: READY` 时会同时打印含 `--ignored --exact real_same_room_voice_receipt_and_stop --nocapture` 的确切命令，直接复制执行即可，无需另查代码。
 2. 执行器进入等待第一条测试评论窗口（600s）。操作员在房间发出**第一条约定测试问题**。
 3. 观测：收件入表 → FAQ 精确命中 → audiocpp 合成 → **设备真实完播回执**。核对回执完整（非零样本 + 播放结束确认）。
 4. 操作员发出**第二条约定测试问题**。在语音输出进行中（非零样本后）触发「停止」，记录停止耗时与清退结果。
