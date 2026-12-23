@@ -21,6 +21,8 @@
 
 > **2026-12-22 勘误（服务端口与音色判据）**：上表初版写 `50000/health` 与 `voices=["zhizi-ref"]`，那是 12-11 当时的运行面。12-12 起 `audiocpp-cosyvoice3.service` 迁至端口 8080（依据 `2026-12-12-flashhead-round4.md`、`2026-12-12-flashhead-round5.md`、`2026-12-13-segmented-voice-replies.md`），由 `default_voice_preset` 提供默认音色，`/v1/audio/voices` 为空表；12-12～12-16 全部真实房间、音画与 30 分钟抽测均基于 8080。50000 只有正式静态配置 `/opt/audiocpp/config/cosyvoice3.json`（含 `zhizi-ref` 预设），当前未启动。本次同时把 systemd 二进制从旧构建目录切到 SHA256 一致的 `/opt/audiocpp/bin/audiocpp_server`（防缓存清理），端口与配置不变。本勘误只订正执行判据，不修改任何 change/ACC 状态。
 
+> **开跑前门禁（2026-12-23）**：执行 `node scripts/check-real-device-readiness.mjs --seconds 15 --root <预创建的隔离数据根>`，只读核对 8080 TTS、danmaku 端口发现/顺延窗口与事件流有效信封、验收根是否存在。只有输出 `RESULT: READY` 且操作员已就位才启动 A 项执行器；`BLOCKED` 时按逐项缺口修复，避免无评论空窗。
+
 ---
 
 ## A. 同场纯语音验收（ACC-V561-TTS-01，优先级最高）
