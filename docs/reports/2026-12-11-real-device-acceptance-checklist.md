@@ -29,7 +29,7 @@
 
 对应 change：`v561-tts-audiocpp-backend`，task 6。前置：全局前置全部满足。
 
-1. 启动验收执行器 `real_same_room_voice_receipt_and_stop`（沿用 12-06/12-08 执行器），使用隔离的 Windows 验收数据根，确认根目录**预先创建**（run01 曾因未预创建在写 `tts.json` 处 `NotFound` 中止）。开跑前门禁输出 `RESULT: READY` 时会同时打印含 `--ignored --exact real_same_room_voice_receipt_and_stop --nocapture` 的确切命令，直接复制执行即可，无需另查代码。
+1. 启动验收执行器 `real_same_room_voice_receipt_and_stop`（沿用 12-06/12-08 执行器），使用隔离的 Windows 验收数据根，确认根目录**预先创建**（run01 曾因未预创建在写 `tts.json` 处 `NotFound` 中止）。开跑前门禁输出 `RESULT: READY` 时会同时打印含 `--ignored --exact v561_same_room_acceptance::real_same_room_voice_receipt_and_stop --nocapture` 的确切命令（`--exact` 必须带模块前缀，否则命中 `0 tests` 静默空跑），直接复制执行即可，无需另查代码；执行后须看到 `running 1 test` 与 `waiting_for_operator_comment` 才算真正启动。
 2. 执行器进入等待第一条测试评论窗口（600s）。操作员在房间发出**第一条约定测试问题**。
 3. 观测：收件入表 → FAQ 精确命中 → audiocpp 合成 → **设备真实完播回执**。核对回执完整（非零样本 + 播放结束确认）。
 4. 操作员发出**第二条约定测试问题**。在语音输出进行中（非零样本后）触发「停止」，记录停止耗时与清退结果。

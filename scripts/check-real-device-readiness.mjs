@@ -136,8 +136,9 @@ if (blocked) {
 }
 console.log('\nRESULT: READY（机器前置满足；仍需操作员就位后执行）');
 if (rootArg) {
-    console.log(`执行：cd apps/workbench-desktop && NAI_SAME_ROOM_ROOT="${rootArg}" cargo test --bin nai-v561-voice-workbench --locked -- --ignored --exact real_same_room_voice_receipt_and_stop --nocapture`);
+    console.log(`执行：cd apps/workbench-desktop && NAI_SAME_ROOM_ROOT="${rootArg}" cargo test --bin nai-v561-voice-workbench --locked -- --ignored --exact v561_same_room_acceptance::real_same_room_voice_receipt_and_stop --nocapture`);
+    console.log('执行后必须看到 "running 1 test" 与 waiting_for_operator_comment；若是 "0 tests" 则命令未命中测试，严禁视为已验收。');
 } else {
-    console.log('执行前请预创建隔离数据根并传入 NAI_SAME_ROOM_ROOT，然后运行 real_same_room_voice_receipt_and_stop。');
+    console.log('执行前请预创建隔离数据根并传入 NAI_SAME_ROOM_ROOT，然后运行 v561_same_room_acceptance::real_same_room_voice_receipt_and_stop（--exact 需带模块前缀）。');
 }
 process.exit(0);
