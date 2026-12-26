@@ -58,7 +58,17 @@ errors.IMPORT_FAILED = '导入失败。请检查文档是否可读、是否非�
 errors.TRIAL_ACTIVE = '请先退出私有试播，等待试听停止后再开始讲解。';
 errors.TRIAL_CLOSED = '本次私有试播已结束，请重新打开。';
 errors.TRIAL_AUDIO_UNAVAILABLE = '缺少本机试听程序，请使用含试听程序的运行组合。';
+errors.SAFETY_NO_RECEIPT = '安全指令未收到回执，状态未知，请重试。';
 export function message(value: unknown) { return errors[String(value)] ?? '操作未完成，请检查本机服务和音画配置。'; }
+function safetyInvoke<T>(promise: Promise<T>, timeoutMs = 2500): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(() => reject('SAFETY_NO_RECEIPT'), timeoutMs);
+        promise.then(
+            value => { clearTimeout(timer); resolve(value); },
+            reason => { clearTimeout(timer); reject(reason); },
+        );
+    });
+}
 errors.BRIDGE_BIND_FAILED = '无法开启本机接收桥，请检查配置的端口是否被占用。';
 errors.GIFT_POLICY_INVALID = '请检查重点礼物名称和互动话术中的占位符。';
 errors.GIFT_POLICY_IO = '无法读取互动致谢设置。';
@@ -940,6 +950,7 @@ export function LiveInbox({canAsk}: {canAsk: boolean}) {
     type Inbox = {address?: string; direct?: boolean; listening: boolean; stream_connected?: boolean; stream_reconnecting?: boolean; last_stream_event_ms?: number; stream_port?: number; voice_mode: boolean; avatar_auto?: boolean; conversation?: boolean; mixed?: boolean; smart_review?: boolean; auto_speak?: boolean; auto_gifts?: boolean; auto_welcome?: boolean; auto_follow?: boolean; auto_like?: boolean; queued_reviews?: number; review_queue_full?: boolean; narration?: {position?: number; total: number; failure?: string}; voice?: {busy: boolean; completed: boolean; code: string}; room_live?: boolean | null; room_name?: string | null;
         last_timing?: {event_id: number; pending_ms: number | null; review_ms: number; queue_ms: number; tts_pcm_ms: number | null; device_ms: number | null; terminal_ms: number | null} | null;
         visual_clock?: {round: number; epoch: number; request_sequence: number} | null;
+        muted?: boolean; takeover?: boolean;
         stream_stats?: {lines: number; parsed: number; connects: number; parse_errors: number; duplicate_ids: number; stale_generation: number; viewer_duplicate: number; raw_gifts: number; settled_gifts: number; dropped: number; dropped_chat: number; dropped_social: number; repeated_chat: number; grouped_chat: number; displaced_chat: number; filtered: number; live_updates: number};
         stream_caps?: {chat: boolean; gift: boolean; gift_raw: boolean; enter: boolean; follow: boolean; like: boolean; subscribe: boolean; super_chat: boolean};
         comments: {
@@ -2825,6 +2836,10 @@ export function Voice() {
     const [, setCheckingSetup] = useState(false);
     const [trial, setTrial] = useState<number>();
     const [participant, setParticipant] = useState('');
+    const [safetyState, setSafetyState] = useState<{muted: boolean; takeover: boolean; notice: string; alert: boolean; busy: boolean}>({
+        muted: false, takeover: false, notice: '', alert: false, busy: false,
+    });
+    const safetyActionRef = useRef<(action: 'mute' | 'takeover') => Promise<void>>(async () => {});
     async function enterTrial() {
         if (!native) return;
         try {
@@ -2894,6 +2909,17 @@ export function Voice() {
         polling.current = false;
     } }
     useEffect(() => { alive.current = true; void refresh(); void updateVisual({action: 'read'}); void checkSetup(); const timer = setInterval(() => void refresh(), 200); return () => { alive.current = false; clearInterval(timer); void native?.core.invoke('v561_live_stop').catch(() => { }); }; }, []);
+    useEffect(() => {
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (!event.altKey || event.repeat) return;
+            if (event.key.toLowerCase() !== 'm' && event.code !== 'KeyM') return;
+            event.preventDefault();
+            event.stopPropagation();
+            void safetyActionRef.current('mute');
+        };
+        window.addEventListener('keydown', onKeyDown, true);
+        return () => window.removeEventListener('keydown', onKeyDown, true);
+    }, []);
     async function act(name: string, args?: Record<string, unknown>) { if (!native)
         return;
         if (name !== 'v561_live_play_prepared' && name !== 'v561_live_ask') endLoop();
@@ -2910,6 +2936,52 @@ export function Voice() {
     finally {
         await refresh();
     } }
+    async function applySafety(action: 'mute' | 'takeover') {
+        const label = action === 'mute' ? '静音' : '接管';
+        if (!native) {
+            setSafetyState(prev => ({...prev, busy: false, alert: true, notice: `未收到${label}回执，状态未知。`}));
+            return;
+        }
+        setSafetyState(prev => ({...prev, busy: true, alert: false, notice: `正在执行${label}…`}));
+        try {
+            const receipt = await safetyInvoke(native.core.invoke<{muted: boolean; takeover: boolean}>('v561_live_safety', {action}));
+            setSafetyState({
+                muted: receipt.muted, takeover: receipt.takeover, busy: false, alert: false,
+                notice: action === 'mute'
+                    ? '已静音：输出已停止，自动播报暂停；恢复请重新开启自动回复。'
+                    : '已接管：自动播报暂停，由人工接管。',
+            });
+            await refresh();
+        } catch (reason) {
+            setSafetyState(prev => ({
+                ...prev, busy: false, alert: true,
+                notice: reason === 'SAFETY_NO_RECEIPT'
+                    ? `未收到${label}回执，状态未知，请重试或点击结束。`
+                    : `未收到${label}回执，状态未知（${message(reason)}）。`,
+            }));
+        }
+    }
+    async function applySafetyEnd() {
+        endLoop();
+        if (!native) {
+            setSafetyState(prev => ({...prev, busy: false, alert: true, notice: '未收到结束回执，状态未知。'}));
+            return;
+        }
+        setSafetyState(prev => ({...prev, busy: true, alert: false, notice: '正在结束…'}));
+        try {
+            await safetyInvoke(native.core.invoke('v561_live_stop'));
+            setSafetyState(prev => ({...prev, busy: false, alert: false, notice: '已结束本场输出与接收。'}));
+            await refresh();
+        } catch (reason) {
+            setSafetyState(prev => ({
+                ...prev, busy: false, alert: true,
+                notice: reason === 'SAFETY_NO_RECEIPT'
+                    ? '未收到结束回执，状态未知，请重试。'
+                    : `未收到结束回执，状态未知（${message(reason)}）。`,
+            }));
+        }
+    }
+    safetyActionRef.current = applySafety;
     async function updateVisual(request: VisualRequest) {
         if (!native) return;
         setVisualBusy(true);
@@ -3008,6 +3080,21 @@ export function Voice() {
             {([['live', '直播'], ['settings', '设置']] as const).map(([id, label]) =>
                 <button key={id} aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}>{label}</button>)}
         </nav>
+        <div className="safety-bar" role="group" aria-label="安全控制">
+            <strong>安全键</strong>
+            <button disabled={!native || safetyState.busy} title="立即静音（键盘 Alt+M）"
+                onClick={() => void applySafety('mute')}>静音</button>
+            <button disabled={!native || safetyState.busy}
+                onClick={() => void applySafety('takeover')}>接管</button>
+            <button className="stop" disabled={!native || safetyState.busy}
+                onClick={() => void applySafetyEnd()}>结束</button>
+            {(safetyState.muted || safetyState.takeover) && <span className="safety-chip">
+                {safetyState.muted ? '已静音' : ''}{safetyState.muted && safetyState.takeover ? ' · ' : ''}{safetyState.takeover ? '已接管' : ''}</span>}
+            <span className={safetyState.alert ? 'safety-status safety-alert' : 'safety-status'}
+                role={safetyState.alert ? 'alert' : 'status'}>
+                {safetyState.notice || '所有页面常驻；键盘 Alt+M 可随时静音。'}
+            </span>
+        </div>
         {settings && <WorkbenchSettings video={videoPanel}/>}
         <div className="live-stack" hidden={settings}>
         <section className="card live-status" aria-label="本场状态">

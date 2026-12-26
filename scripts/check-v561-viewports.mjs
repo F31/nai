@@ -44,11 +44,28 @@ const measureExpression = `(() => {
   const safetyPattern = ${SAFETY};
   const vw = window.innerWidth, vh = window.innerHeight;
   const de = document.documentElement;
+  const clipped = el => {
+    const r = el.getBoundingClientRect();
+    if (getComputedStyle(el).position === 'fixed') {
+      return {left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height};
+    }
+    let left = r.left, top = r.top, right = r.right, bottom = r.bottom;
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (p === document.body) continue;
+      const ps = getComputedStyle(p);
+      if (ps.overflowX !== 'visible' || ps.overflowY !== 'visible') {
+        const pr = p.getBoundingClientRect();
+        left = Math.max(left, pr.left); top = Math.max(top, pr.top);
+        right = Math.min(right, pr.right); bottom = Math.min(bottom, pr.bottom);
+      }
+    }
+    return {left, top, right, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top)};
+  };
   const visible = el => {
     const details = el.closest('details');
     if (details && !details.open && !el.closest('summary')) return false;
     if (el.closest('[hidden]')) return false;
-    const r = el.getBoundingClientRect();
+    const r = clipped(el);
     const cs = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && cs.contentVisibility !== 'hidden';
   };
@@ -57,7 +74,7 @@ const measureExpression = `(() => {
   const horizontalOffscreen = [];
   const occluded = [];
   for (const el of interactive) {
-    const r = el.getBoundingClientRect();
+    const r = clipped(el);
     if (r.right > vw + 1 || r.left < -1) {
       horizontalOffscreen.push({tag: el.tagName.toLowerCase(), text: describe(el), left: Math.round(r.left), right: Math.round(r.right)});
       continue;
@@ -70,7 +87,7 @@ const measureExpression = `(() => {
       occluded.push({tag: el.tagName.toLowerCase(), text: describe(el), cover: top.tagName.toLowerCase() + (top.className ? '.' + String(top.className).split(' ')[0] : '')});
     }
   }
-  const buttons = [...document.querySelectorAll('button')].filter(visible).map(b => ({text: describe(b), disabled: b.disabled, inViewport: (() => { const r = b.getBoundingClientRect(); return r.left >= -1 && r.right <= vw + 1 && r.top >= -1 && r.bottom <= vh + 1; })()}));
+  const buttons = [...document.querySelectorAll('button')].filter(visible).map(b => ({text: describe(b), disabled: b.disabled, inViewport: (() => { const r = clipped(b); return r.left >= -1 && r.right <= vw + 1 && r.top >= -1 && r.bottom <= vh + 1; })()}));
   const safety = buttons.filter(b => safetyPattern.test(b.text));
   const nav = document.querySelector('.live-navigation');
   const navStyle = nav ? getComputedStyle(nav) : null;
@@ -328,7 +345,20 @@ async function runBrowser(results) {
     const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
     try {
       const exceptions = await runOnCdp(cdp, `http://127.0.0.1:${httpPort}/v561-voice.html`, 'browser', results);
-      return {host: 'browser', status: 'completed', browserVersion: version, exceptions};
+      await cdp.evaluate(`(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', {key: 'm', code: 'KeyM', altKey: true, bubbles: true, cancelable: true}));
+        return true;
+      })()`);
+      await sleep(350);
+      const keyboardMute = await cdp.evaluate(`(() => {
+        const alert = [...document.querySelectorAll('[role="alert"]')].find(el => {
+          const text = el.textContent || '';
+          return text.includes('静音') && text.includes('未收到');
+        });
+        return {triggered: !!alert, text: alert ? alert.textContent.trim().slice(0, 80) : null};
+      })()`);
+      console.log(`[browser] keyboard Alt+M unknown-receipt: ${keyboardMute.triggered ? 'ok' : 'FAIL'} ${keyboardMute.text || ''}`);
+      return {host: 'browser', status: keyboardMute.triggered ? 'completed' : 'failed', browserVersion: version, exceptions, keyboardMute};
     } finally {
       cdp.close();
     }

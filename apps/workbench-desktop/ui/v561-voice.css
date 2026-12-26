@@ -7,8 +7,10 @@
 .settings-content h1 { margin: 0 0 14px; }
 .settings-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .settings-content .card + .card { margin-top: 12px; }
+@media (max-width: 850px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+}
 @media (max-width: 600px) {
-  .settings-layout { grid-template-columns: 1fr; gap: 16px; }
   .settings-menu { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .settings-content fieldset.card { min-width: 0; margin: 0 0 12px; }
@@ -19,6 +21,7 @@
 main { max-width: none; min-height: 100dvh; display: flex; flex-direction: column; padding-inline: clamp(20px, 3vw, 48px); }
 main > footer { margin-top: auto; padding-top: 20px; }
 .settings-layout { flex: 1; grid-template-columns: clamp(160px, 17vw, 240px) minmax(0, 1fr); }
+@media (max-width: 850px) { .settings-layout { grid-template-columns: minmax(0, 1fr); } }
 .settings-content { min-width: 0; }
 .settings-content .actions { flex-wrap: wrap; }
 .settings-content input:not([type="radio"]):not([type="checkbox"]), .settings-content select {
@@ -43,10 +46,16 @@ main > footer { margin-top: auto; padding-top: 20px; }
 .drawer-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .drawer-head h2 { margin: 0; }
 .drawer .voice-library-card { border: none; box-shadow: none; padding: 0; margin: 0; }
-@media (max-width: 600px) { .settings-layout { grid-template-columns: minmax(0, 1fr); } }
 .portrait-preview { display: block; width: 96px; height: 96px; border-radius: 10px; object-fit: cover; margin-block: 12px; }
 .live-navigation { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 18px; }
 .live-navigation button[aria-current="page"] { background: #e0f3ef; border-color: #9ccec3; color: #075c53; font-weight: 600; }
+.safety-bar { position: sticky; top: 0; z-index: 35; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; padding: 8px 10px; background: #fff; border: 1px solid #dce5eb; border-radius: 12px; box-shadow: 0 4px 14px #18344812; }
+.safety-bar strong { font-size: 13px; color: #526478; }
+.safety-bar button { padding: 8px 14px; font-weight: 600; }
+.safety-bar button.stop { background: #fff6f5; border-color: #e6b9b4; color: #9e3128; }
+.safety-bar .safety-chip { padding: 4px 10px; border-radius: 999px; background: #fdeceb; color: #9e3128; font-size: 13px; font-weight: 600; }
+.safety-bar .safety-status { flex: 1 1 12rem; min-width: 0; font-size: 13px; color: #617083; overflow-wrap: anywhere; }
+.safety-bar .safety-alert { color: #9e3128; font-weight: 600; }
 .trial-controls { position: sticky; top: 0; background: #fff; padding: 8px 0; flex-wrap: wrap; z-index: 1; }
 .trial-timeline { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; }
 .trial-timeline dd { margin: 0; }
@@ -89,7 +98,21 @@ main > footer { margin-top: auto; padding-top: 20px; }
 
 .live-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .live-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; align-items: stretch; }
-@media (max-width: 900px) { .live-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 850px) {
+  .live-grid { grid-template-columns: minmax(0, 1fr); }
+  main:has(> .live-navigation) {
+    height: calc(100dvh - 56px - env(safe-area-inset-bottom));
+    min-height: 0; overflow-y: auto; padding-bottom: 20px;
+  }
+  .live-navigation {
+    position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 40;
+    height: calc(56px + env(safe-area-inset-bottom));
+    margin: 0; padding: 6px 16px calc(6px + env(safe-area-inset-bottom));
+    background: #fff; border-top: 1px solid #dce5eb; box-shadow: 0 -4px 14px #18344814;
+    align-items: center;
+  }
+  .live-navigation button { flex: 1 1 0; }
+}
 .live-status { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding-block: 16px; }
 .live-status .chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .live-status .chip { padding: 6px 12px; border-radius: 999px; background: #f0f4f7; color: #526478; font-size: 13px; font-weight: 600; }

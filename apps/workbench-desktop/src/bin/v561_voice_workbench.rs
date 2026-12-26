@@ -1948,6 +1948,35 @@ impl LiveInbox {
         self.voice.as_ref().is_some_and(|voice| voice.status().busy)
     }
 
+    /// 独立安全动作：静音与接管各自只置对应标志，均立即撤权并停止当前出声。
+    fn apply_safety(&mut self, action: LiveSafetyAction) -> LiveSafetyReceipt {
+        match action {
+            LiveSafetyAction::Mute => {
+                self.director.set_muted(true);
+                self.cancel_semantic();
+                self.automatic_voice = false;
+            }
+            LiveSafetyAction::Takeover => {
+                self.director.set_takeover(true);
+                self.auto_speak = false;
+                self.cancel_semantic();
+                self.automatic_voice = false;
+            }
+        }
+        if let Some(voice) = self.voice.as_ref().filter(|voice| voice.status().busy) {
+            voice.stop();
+        }
+        self.safety_receipt()
+    }
+
+    fn safety_receipt(&self) -> LiveSafetyReceipt {
+        LiveSafetyReceipt {
+            muted: self.director.muted(),
+            takeover: self.director.takeover(),
+            epoch: self.director.epoch(),
+        }
+    }
+
     fn close(&mut self) {
         // Revoke every outstanding permit and invalidate stale generation results.
         self.director.bump_epoch();
@@ -2300,6 +2329,20 @@ impl LiveReview {
 
 #[derive(Clone, Copy, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
+enum LiveSafetyAction {
+    Mute,
+    Takeover,
+}
+
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+struct LiveSafetyReceipt {
+    muted: bool,
+    takeover: bool,
+    epoch: u64,
+}
+
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 enum LiveInboxAction {
     Start,
     StartVoice,
@@ -2356,6 +2399,8 @@ struct LiveInboxView {
     review_queue_full: bool,
     last_played_sample: Option<u64>,
     visual_clock: Option<VisualClock>,
+    muted: bool,
+    takeover: bool,
     conversation_preferences: Option<ConversationPreferences>,
     gift_policy: Option<v561_gift_thanks::Policy>,
     auto_gifts: bool,
@@ -3356,6 +3401,8 @@ fn live_inbox_view(inbox: &LiveInbox, now: std::time::Instant) -> Result<LiveInb
         review_queue_full: !inbox.director.spoken_admission_open(inbox.queued_reviews.len()),
         last_played_sample: inbox.director.last_played_sample(),
         visual_clock: inbox.director.bound_visual(),
+        muted: inbox.director.muted(),
+        takeover: inbox.director.takeover(),
         conversation_preferences: inbox.conversation_preferences.clone(),
         gift_policy: inbox.gift_policy.clone(),
         auto_gifts: inbox.auto_gifts,
@@ -3843,6 +3890,35 @@ mod live_inbox_tests {
         assert!(LiveVoiceView::from(event.clone()).completed);
         event.busy = true;
         assert!(!LiveVoiceView::from(event).completed);
+    }
+
+    #[test]
+    fn safety_mute_and_takeover_are_independent_and_revoke_active_permit() {
+        use super::*;
+        let mut inbox = LiveInbox::default();
+        let request = request_director_permit(&mut inbox, DirectorTask::Reply, false).unwrap();
+        let permit = inbox.director.commit_grant(director_now(), request).unwrap();
+        assert_eq!(
+            inbox.director.active_permit().map(|active| active.id),
+            Some(permit.id)
+        );
+        let receipt = inbox.apply_safety(LiveSafetyAction::Mute);
+        assert_eq!((receipt.muted, receipt.takeover), (true, false));
+        assert!(inbox.director.active_permit().is_none());
+        assert!(matches!(
+            inbox.director.can_grant(director_now(), request),
+            Err(DirectorError::Muted)
+        ));
+        let receipt = inbox.apply_safety(LiveSafetyAction::Takeover);
+        assert_eq!((receipt.muted, receipt.takeover), (true, true));
+
+        let mut takeover = LiveInbox::default();
+        let receipt = takeover.apply_safety(LiveSafetyAction::Takeover);
+        assert_eq!((receipt.muted, receipt.takeover), (false, true));
+        assert_eq!(
+            request_director_permit(&mut takeover, DirectorTask::Reply, false),
+            Err("BUSY".into())
+        );
     }
 
     #[test]
@@ -5349,6 +5425,21 @@ fn v561_session_evidence(
 }
 
 #[tauri::command]
+fn v561_live_safety(
+    live: tauri::State<Live>,
+    action: LiveSafetyAction,
+) -> Result<LiveSafetyReceipt, String> {
+    let receipt = {
+        let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+        inbox.apply_safety(action)
+    };
+    if let Ok(c) = controller(&live) && c.status().busy {
+        c.stop();
+    }
+    Ok(receipt)
+}
+
+#[tauri::command]
 fn v561_live_stop(live: tauri::State<Live>) {
     if let Ok(mut inbox) = live.live_inbox.lock() {
         inbox.director.terminate();
@@ -6253,6 +6344,7 @@ fn main() {
             v561_chat_config,
             v561_confirmed_faq_catalog,
             v561_live_inbox,
+            v561_live_safety,
             v561_live_stop,
             v561_live_config,
             v561_live_default_config,

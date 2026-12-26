@@ -166,6 +166,14 @@ impl LiveDirector {
         self.unknown_position
     }
 
+    pub(crate) fn muted(&self) -> bool {
+        self.muted
+    }
+
+    pub(crate) fn takeover(&self) -> bool {
+        self.takeover
+    }
+
     pub(crate) fn main_protection_active(&self, now: Duration) -> bool {
         now < self.protection_until
     }
