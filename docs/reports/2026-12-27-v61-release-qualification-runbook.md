@@ -98,3 +98,10 @@
 - 上一轮 §2 判定的「非交互桌面 WebView2 导航/渲染无响应」根因是当前会话中 WebView2 渲染进程在默认沙箱下无法启动：在 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 追加 `--no-sandbox` 后页面正常导航到 `http://tauri.localhost/v561-voice.html` 且 CDP 可驱动（`--disable-gpu` 单独无效）。
 - 真实 WebView2 宿主（`Edg/159.0.4402.78`）9 视口 × 直播/设置 18 场景首轮 17/18，851×900 直播页「开始本机语音问答」按钮溢出被右侧卡片遮挡；已在 `ui/v561-voice.css` 补 `.live-grid .actions { flex-wrap: wrap; }` 并重建，复测浏览器 18/18 + WebView2 18/18 全过（`target-windows/tmp/v561-p8-webview2-fix/`，36 张 PNG + `results.json`）。
 - `qualify-autonomous-live` 1.2、2.3 已勾选；本会话运行命令为 `NAI_V561_WEBVIEW2_EXTRA_ARGS=--no-sandbox node scripts/check-v561-viewports.mjs --host both --out <目录>`。详见 [9.1 WebView2 记录](2026-12-27-v61-p8-9-1-webview2.md)。
+
+## 8. 更新（2026-12-27）：夜航 UI 按新原型重构后的口径
+
+- 旧 `ui/v561-voice.tsx` 两页工作台已退役为 `NightApp` 引导入口，界面改为原型深色主题 + 86px 六入口图标栏 + 16 页（见 [夜航 UI 重构记录](2026-12-27-v61-night-ui-refactor.md)）。§7 的 9 视口测量在退役前的两页布局上取得；重构后以同一命令复测 **36/36**（browser 18 + WebView2 18，溢出/越界/遮挡/异常 0，产物 `target-windows/tmp/v61-night-ui-both/`），测量结论继续有效。
+- 操作员运行 `NAI_V561_WEBVIEW2_EXTRA_ARGS=--no-sandbox node scripts/check-v561-viewports.mjs --host both --out <目录>` 不变；脚本内 `live` 页对应「场控 → 直播工作台」、`settings` 页对应「设置 → 直播平台」，布局选择器为 `.nightgrid`（原 `.live-grid`/`.live-navigation` 已删除）。
+- 新壳中已交付面板的整体迁入，未改变任何命令契约与安全许可；`build.rs`/`permissions/v561-voice.toml` 仅补开放已注册的 11 条命令（`allow-v561-voice-control` 31 条）。§4 剩余操作员任务清单与 34 ACC 状态不变。
+- 重构提交 `f43ee36` 的 CI run `52007426996` 双平台 `completed/success`（Ubuntu 20:55:50Z→21:06:57Z、Windows 20:55:50Z→21:23:33Z，各 22 步 `BAD []`，step 12「Workbench engineering scope」双平台 success），9.1 重构后复测 36/36 与 CI 同参门控均有真实读数。
