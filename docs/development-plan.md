@@ -1,3 +1,7 @@
+## 2026-12-26 P0/P1/P2 提交与 CI 完成态
+
+提交 `a075715`（68 文件 / +4619 −33）已推送；CI run `51912332636` 双平台 `completed/success`，40 位 `head_sha` 一致，完成态 2 次、窗口约 33.8 分钟，Windows step 12/14/15/16/17/18 与 Ubuntu step 12/13/17/18 按名字全绿。详见 [提交与 CI 回填](reports/2026-12-26-v61-commit-ci.md)。两个实施包仍因真机证据缺口保持活动，34 ACC 不变。
+
 ## 2026-12-26 P2 授权内容库与最小断点
 
 独立包 `add-narrative-library` 新增纯 Rust `v561_narrative_library.rs` 与 `LibraryStore` 依赖倒置端口，归一化正文内容身份、目录受限扫描、三种选材策略、轮次耗尽、CAS 状态与显式回滚；接上导演许可与设备 `Complete` 回执（Partial/Unknown 禁止自动续播），并补齐 UI04 配置面与授权库开播入口。clippy(-D warnings)、107 项桌面串行回归、隔离冒烟、前端检查/构建、schema、OpenSpec 199/0 通过，整条 workbench 门控仍停在本机 symlink 特权限制。30 分钟真实连续纯语音场待操作员执行。详见 [P2 实施记录](reports/2026-12-26-v61-p2-library.md)。
