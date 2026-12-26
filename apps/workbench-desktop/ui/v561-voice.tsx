@@ -59,6 +59,8 @@ errors.TRIAL_ACTIVE = '请先退出私有试播，等待试听停止后再开始
 errors.TRIAL_CLOSED = '本次私有试播已结束，请重新打开。';
 errors.TRIAL_AUDIO_UNAVAILABLE = '缺少本机试听程序，请使用含试听程序的运行组合。';
 errors.SAFETY_NO_RECEIPT = '安全指令未收到回执，状态未知，请重试。';
+errors.STORY_PLAYBACK_INCOMPLETE = '设备未完整播完本句，未记入已播历史。';
+errors.STORY_STALE_BRANCH = '分支版本已变更，旧预取与在途结果已作废。';
 export function message(value: unknown) { return errors[String(value)] ?? '操作未完成，请检查本机服务和音画配置。'; }
 function safetyInvoke<T>(promise: Promise<T>, timeoutMs = 2500): Promise<T> {
     return new Promise<T>((resolve, reject) => {
@@ -947,7 +949,7 @@ function ReplyRulesDrawer({prefs, close, onSaved}: {prefs?: ConversationPreferen
 }
 
 export function LiveInbox({canAsk}: {canAsk: boolean}) {
-    type Inbox = {address?: string; direct?: boolean; listening: boolean; stream_connected?: boolean; stream_reconnecting?: boolean; last_stream_event_ms?: number; stream_port?: number; voice_mode: boolean; avatar_auto?: boolean; conversation?: boolean; mixed?: boolean; smart_review?: boolean; auto_speak?: boolean; auto_gifts?: boolean; auto_welcome?: boolean; auto_follow?: boolean; auto_like?: boolean; queued_reviews?: number; review_queue_full?: boolean; narration?: {position?: number; total: number; failure?: string}; voice?: {busy: boolean; completed: boolean; code: string}; room_live?: boolean | null; room_name?: string | null;
+    type Inbox = {address?: string; direct?: boolean; listening: boolean; stream_connected?: boolean; stream_reconnecting?: boolean; last_stream_event_ms?: number; stream_port?: number; voice_mode: boolean; avatar_auto?: boolean; conversation?: boolean; mixed?: boolean; smart_review?: boolean; auto_speak?: boolean; auto_gifts?: boolean; auto_welcome?: boolean; auto_follow?: boolean; auto_like?: boolean; queued_reviews?: number; review_queue_full?: boolean; narration?: {position?: number; total: number; failure?: string; story?: boolean}; voice?: {busy: boolean; completed: boolean; code: string}; room_live?: boolean | null; room_name?: string | null;
         last_timing?: {event_id: number; pending_ms: number | null; review_ms: number; queue_ms: number; tts_pcm_ms: number | null; device_ms: number | null; terminal_ms: number | null} | null;
         visual_clock?: {round: number; epoch: number; request_sequence: number} | null;
         muted?: boolean; takeover?: boolean;
@@ -1135,7 +1137,9 @@ export function LiveInbox({canAsk}: {canAsk: boolean}) {
         {inbox.narration && <div className="actions">
             <span role="status">{inbox.narration.failure
                 ? `讲稿播报已终止：${message(inbox.narration.failure)}（未自动重试；停止后可重新开播）`
-                : `讲稿播报中 · ${inbox.narration.position ? `第 ${inbox.narration.position}/${inbox.narration.total} 句` : '准备首句'} · 循环 · 弹幕回复优先`}</span>
+                : inbox.narration.story
+                    ? `故事播报中 · ${inbox.narration.position ? `第 ${inbox.narration.position}/${inbox.narration.total} 句` : '准备首句'} · 播完自动记入已播历史`
+                    : `讲稿播报中 · ${inbox.narration.position ? `第 ${inbox.narration.position}/${inbox.narration.total} 句` : '准备首句'} · 循环 · 弹幕回复优先`}</span>
             <button disabled={!native || pending} onClick={() => void perform('stop')}>停止纯语音直播</button>
         </div>}
         {submitted && !inbox.voice_mode && <p role="status">已提交播报，播放结果见讲解状态。</p>}
@@ -2104,6 +2108,10 @@ export function StorySkillPanel() {
                 <button type="button" disabled={!native || busy || !view.prefetch}
                     onClick={() => view.prefetch && void apply({action: 'take-prefetch', branch_id: view.prefetch.branch_id, version: view.prefetch.version,
                         prefetch_epoch: prefetchEpoch})}>复检取出预取</button>
+                <button type="button" disabled={!native || busy || !view.prefetch || !response.permit_open}
+                    onClick={() => view.prefetch && void apply({action: 'play-paragraph', branch_id: view.prefetch.branch_id, version: view.prefetch.version})}>播报当前段（单一许可）</button>
+                <button type="button" disabled={!native || busy}
+                    onClick={() => void apply({action: 'status'})}>刷新创作状态</button>
                 <button type="button" disabled={!native || busy || !view.active_branch}
                     onClick={() => void apply({action: 'revoke-active'})}>撤销活跃分支</button>
                 <button type="button" disabled={!native || busy}

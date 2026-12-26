@@ -53,7 +53,8 @@ use v561_seven_domain_memory::{
     SevenDomainMemory,
 };
 use v561_storytelling_skill::{
-    Config as StoryConfig, FallbackDecision, StoryGenerator, StorySkill, StoryStore, VoteOutcome,
+    Config as StoryConfig, FallbackDecision, Prefetch as StoryPrefetch, StoryGenerator, StorySkill,
+    StoryStore, VoteOutcome,
 };
 use v561_unattended_safety::{
     CallKind as SafetyCallKind, CallStatus as SafetyCallStatus, FallbackAction, FaultKind,
@@ -1438,6 +1439,7 @@ struct LiveInbox {
     director: LiveDirector,
     director_request: u64,
     program_receipt: Option<PlaybackState>,
+    story_receipt: Option<(StoryCursor, PlaybackState)>,
     pending_candidate: Option<v561_narrative_library::Candidate>,
 }
 
@@ -1448,13 +1450,29 @@ struct ProgramCursor {
     round: u32,
 }
 
+/// 故事段落播放位置，绑定活跃分支版本与逐句审批通过的段落。
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct StoryCursor {
+    branch_id: String,
+    version: u64,
+    paragraph_index: usize,
+    sentence_index: usize,
+}
+
+/// 讲稿来源：普通文本循环、授权内容库候选或故事已审批段落。
+enum NarrationSource {
+    Plain,
+    Program(ProgramCursor),
+    Story(StoryCursor),
+}
+
 /// 纯语音直播的讲稿播报：按句循环，回复优先，失败即终止并如实记录。
 struct Narration {
     sentences: Vec<String>,
     next: usize,
     current: Option<usize>,
     failure: Option<String>,
-    program: Option<ProgramCursor>,
+    source: NarrationSource,
 }
 
 #[cfg(test)]
@@ -1561,7 +1579,7 @@ fn commit_program_receipt(live: &Live, inbox: &mut LiveInbox) -> Result<(), Stri
                 narration.sentences = candidate.sentences.clone();
                 narration.next = 0;
                 narration.current = None;
-                narration.program = Some(ProgramCursor {
+                narration.source = NarrationSource::Program(ProgramCursor {
                     content_id: candidate.content_id.clone(),
                     round: candidate.round,
                 });
@@ -1579,6 +1597,56 @@ fn commit_program_receipt(live: &Live, inbox: &mut LiveInbox) -> Result<(), Stri
     }
 }
 
+/// 故事段仅由设备 Complete 回执提交已播历史；部分/未知位置不提交并终止播报。
+fn commit_story_receipt(live: &Live, inbox: &mut LiveInbox) -> Result<(), String> {
+    let Some((cursor, state)) = inbox.story_receipt.take() else {
+        return Ok(());
+    };
+    let Ok(data) = live.data.as_ref() else {
+        return Ok(());
+    };
+    match state {
+        PlaybackState::Complete => {}
+        PlaybackState::Partial | PlaybackState::Unknown => {
+            if let Some(narration) = inbox.narration.as_mut() {
+                narration.failure = Some("STORY_PLAYBACK_INCOMPLETE".to_owned());
+            }
+            return Ok(());
+        }
+        PlaybackState::Playing | PlaybackState::Submitted => return Ok(()),
+    }
+    let committed = story_skill(data).and_then(|mut story| {
+        story
+            .commit_played(
+                &cursor.branch_id,
+                cursor.version,
+                cursor.paragraph_index,
+                cursor.sentence_index,
+                wall_clock_ms(),
+            )
+            .map_err(|code| code.to_owned())
+    });
+    if let Err(code) = committed {
+        if let Some(narration) = inbox.narration.as_mut() {
+            narration.failure = Some(code.clone());
+        }
+        return Err(code);
+    }
+    let paragraph_done = inbox.narration.as_ref().is_some_and(|narration| {
+        matches!(&narration.source, NarrationSource::Story(active) if active == &cursor)
+            && cursor.sentence_index + 1 >= narration.sentences.len()
+    });
+    if paragraph_done {
+        inbox.narration = None;
+    } else if let Some(narration) = inbox.narration.as_mut()
+        && let NarrationSource::Story(active) = &mut narration.source
+    {
+        active.sentence_index = cursor.sentence_index + 1;
+        narration.next = cursor.sentence_index + 1;
+    }
+    Ok(())
+}
+
 /// Speaks the next narration sentence through the single director permit.
 /// Queued reviews no longer starve the mainline indefinitely: bounded interaction
 /// protection decides when replies yield to narration.
@@ -1587,6 +1655,7 @@ fn advance_narration(live: &Live) -> Result<(), String> {
     let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
     inbox.settle_voice();
     commit_program_receipt(live, &mut inbox)?;
+    commit_story_receipt(live, &mut inbox)?;
     if !narration_ready(&inbox, trial.opened) {
         return Ok(());
     }
@@ -1633,6 +1702,9 @@ fn advance_narration(live: &Live) -> Result<(), String> {
                 return Ok(());
             }
             if let Some(narration) = inbox.narration.as_mut() {
+                if let NarrationSource::Story(cursor) = &mut narration.source {
+                    cursor.sentence_index = index;
+                }
                 narration.current = Some(index);
                 narration.next = (index + 1) % narration.sentences.len();
             }
@@ -1986,6 +2058,9 @@ impl LiveInbox {
         self.disable_auto_likes();
         self.disable_smart_review();
         self.narration = None;
+        self.program_receipt = None;
+        self.story_receipt = None;
+        self.pending_candidate = None;
         self.bridge = None;
         self.stream_generation = 0;
         self.review = None;
@@ -2160,12 +2235,18 @@ impl LiveInbox {
             Err(DirectorError::IncompleteSamples) => PlaybackState::Partial,
             Err(_) => PlaybackState::Unknown,
         };
-        if self
-            .narration
-            .as_ref()
-            .is_some_and(|narration| narration.program.is_some())
-        {
+        let story_cursor = self.narration.as_ref().and_then(|narration| match &narration.source {
+            NarrationSource::Story(cursor) => Some(cursor.clone()),
+            _ => None,
+        });
+        let is_program = self.narration.as_ref().is_some_and(|narration| {
+            matches!(narration.source, NarrationSource::Program(_))
+        });
+        if is_program {
             self.program_receipt = Some(settled);
+        }
+        if let Some(cursor) = story_cursor {
+            self.story_receipt = Some((cursor, settled));
         }
         Some(settled)
     }
@@ -2418,6 +2499,7 @@ struct NarrationView {
     position: Option<usize>,
     total: usize,
     failure: Option<String>,
+    story: bool,
     program: Option<ProgramView>,
 }
 
@@ -3371,10 +3453,14 @@ fn live_inbox_view(inbox: &LiveInbox, now: std::time::Instant) -> Result<LiveInb
             position: narration.current.map(|index| index + 1),
             total: narration.sentences.len(),
             failure: narration.failure.clone(),
-            program: narration.program.as_ref().map(|program| ProgramView {
-                content_id: program.content_id.clone(),
-                round: program.round,
-            }),
+            story: matches!(narration.source, NarrationSource::Story(_)),
+            program: match &narration.source {
+                NarrationSource::Program(program) => Some(ProgramView {
+                    content_id: program.content_id.clone(),
+                    round: program.round,
+                }),
+                _ => None,
+            },
         }),
         address: inbox.address.ok_or("BRIDGE_ADDRESS_IO")?.url(),
         listening: active.is_some(),
@@ -4256,7 +4342,7 @@ mod live_inbox_tests {
             next: 0,
             current: None,
             failure: None,
-            program: None,
+            source: NarrationSource::Plain,
         });
         assert!(narration_ready(&inbox, false));
         assert!(!narration_ready(&inbox, true));
@@ -4318,7 +4404,7 @@ mod live_inbox_tests {
             next: 0,
             current: None,
             failure: None,
-            program: None,
+            source: NarrationSource::Plain,
         });
         assert_eq!(
             begin_audio_live(&live, "大家好。".into()),
@@ -4423,7 +4509,7 @@ fn begin_audio_live(live: &Live, text: String) -> Result<(), String> {
     if sentences.is_empty() {
         return Err("TEXT_INVALID".into());
     }
-    begin_narration(live, sentences, None, None)
+    begin_narration(live, sentences, NarrationSource::Plain, None)
 }
 
 fn begin_program_live(live: &Live) -> Result<(), String> {
@@ -4436,50 +4522,83 @@ fn begin_program_live(live: &Live) -> Result<(), String> {
     begin_narration(
         live,
         candidate.sentences.clone(),
-        Some(cursor),
+        NarrationSource::Program(cursor),
         Some(candidate),
     )
+}
+
+/// 故事段复用讲稿播报槽与 `LiveDirector` 单一许可，与主线内容互斥。
+fn begin_story_live(live: &Live, prefetch: StoryPrefetch) -> Result<(), String> {
+    if prefetch.sentences.is_empty() {
+        return Err("STORY_POSITION_INVALID".into());
+    }
+    let cursor = StoryCursor {
+        branch_id: prefetch.branch_id,
+        version: prefetch.version,
+        paragraph_index: prefetch.paragraph_index,
+        sentence_index: 0,
+    };
+    begin_narration(
+        live,
+        prefetch.sentences,
+        NarrationSource::Story(cursor),
+        None,
+    )
+}
+
+/// 讲稿槽可启动判据：试音未进行、无在途讲稿/回复、设备不忙且 TTS 配置可用。
+fn narration_available(live: &Live) -> Result<(), String> {
+    let trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+    if trial.opened
+        || trial
+            .audio
+            .as_ref()
+            .is_some_and(|audio| audio.status().busy)
+    {
+        return Err("TRIAL_ACTIVE".into());
+    }
+    let inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+    if inbox.voice_mode || inbox.voice_busy() || inbox.narration.is_some() {
+        return Err("LIVE_VOICE_ACTIVE".into());
+    }
+    drop(inbox);
+    let guard = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+    let selected = guard.as_ref().ok_or("CONFIG_REQUIRED")?;
+    if selected
+        .controller
+        .as_ref()
+        .is_some_and(|controller| controller.status().busy)
+    {
+        return Err("BUSY".into());
+    }
+    // Fail fast on configuration-level errors; TTS service reachability
+    // is exercised by the first narration sentence and reported honestly.
+    voice_output(selected)?;
+    Ok(())
 }
 
 fn begin_narration(
     live: &Live,
     sentences: Vec<String>,
-    program: Option<ProgramCursor>,
+    source: NarrationSource,
     candidate: Option<v561_narrative_library::Candidate>,
 ) -> Result<(), String> {
+    narration_available(live)?;
     let mode = {
-        let trial = live.trial.try_lock().map_err(|_| "BUSY")?;
-        if trial.opened
-            || trial
-                .audio
-                .as_ref()
-                .is_some_and(|audio| audio.status().busy)
-        {
-            return Err("TRIAL_ACTIVE".into());
-        }
+        let _trial = live.trial.try_lock().map_err(|_| "BUSY")?;
         let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
         if inbox.voice_mode || inbox.voice_busy() || inbox.narration.is_some() {
             return Err("LIVE_VOICE_ACTIVE".into());
         }
-        let guard = live.controller.lock().map_err(|_| "STATE_FAILED")?;
-        let selected = guard.as_ref().ok_or("CONFIG_REQUIRED")?;
-        if selected
-            .controller
-            .as_ref()
-            .is_some_and(|controller| controller.status().busy)
-        {
-            return Err("BUSY".into());
-        }
-        // Fail fast on configuration-level errors; TTS service reachability
-        // is exercised by the first narration sentence and reported honestly.
-        voice_output(selected)?;
         inbox.narration = Some(Narration {
             sentences,
             next: 0,
             current: None,
             failure: None,
-            program,
+            source,
         });
+        inbox.program_receipt = None;
+        inbox.story_receipt = None;
         inbox.pending_candidate = candidate;
         let _ = inbox.load_conversation_preferences(live);
         inbox
@@ -4558,6 +4677,10 @@ enum StoryRequest {
         version: u64,
         #[serde(default)]
         prefetch_epoch: Option<u64>,
+    },
+    PlayParagraph {
+        branch_id: String,
+        version: u64,
     },
     CommitPlayed {
         branch_id: String,
@@ -4640,6 +4763,13 @@ fn v561_story_skill(
                 }
             }
             sentences = story.take_prefetch(&branch_id, version)?.map(|p| p.sentences);
+        }
+        StoryRequest::PlayParagraph { branch_id, version } => {
+            narration_available(&live)?;
+            let prefetch = story
+                .take_prefetch(&branch_id, version)?
+                .ok_or_else(|| "STORY_STALE_BRANCH".to_owned())?;
+            begin_story_live(&live, prefetch)?;
         }
         StoryRequest::CommitPlayed {
             branch_id,
@@ -6446,7 +6576,7 @@ mod p3_interaction_orchestration_tests {
                 next: 0,
                 current: None,
                 failure: None,
-                program: None,
+                source: NarrationSource::Plain,
             }),
             ..Default::default()
         };
@@ -6556,7 +6686,7 @@ mod p3_interaction_orchestration_tests {
                 next: 1,
                 current: Some(0),
                 failure: None,
-                program: None,
+                source: NarrationSource::Plain,
             }),
             ..Default::default()
         };
@@ -6606,5 +6736,209 @@ mod p3_interaction_orchestration_tests {
             played_samples: 100,
             expected_samples: 100,
         }
+    }
+}
+
+#[cfg(test)]
+mod story_playback_tests {
+    use super::*;
+
+    fn seeded_live() -> (tempfile::TempDir, Live) {
+        let root = tempfile::tempdir().unwrap();
+        let data = V561DataRoot::open(root.path()).unwrap();
+        let state = serde_json::json!({
+            "schema_version": 1,
+            "revision": 1,
+            "previous": null,
+            "config": {
+                "paragraph_min_secs": 20,
+                "paragraph_max_secs": 40,
+                "sentence_min_secs": 3,
+                "sentence_max_secs": 8,
+                "chars_per_second": 16
+            },
+            "topic": "夜航",
+            "version": 1,
+            "next_request_id": 0,
+            "active_branch": "b-1-1",
+            "branches": {
+                "b-1-1": {
+                    "id": "b-1-1",
+                    "version": 1,
+                    "origin": "topic",
+                    "outline": ["第一段"],
+                    "paragraphs": [{
+                        "index": 0,
+                        "sentences": ["第一句。", "第二句。"],
+                        "duration_secs": 20,
+                        "approved_at_ms": 10
+                    }],
+                    "revoked": false,
+                    "revoked_at_ms": null
+                }
+            },
+            "prefetch": null,
+            "in_flight": [],
+            "votes": [],
+            "vote_round": 0,
+            "vote_closes_at_ms": null,
+            "history": [],
+            "last_failure": null
+        });
+        assert!(
+            data.compare_workbench_setting(V561WorkbenchSetting::StorySkill, None, &state)
+                .unwrap()
+        );
+        let live = Live {
+            controller: Mutex::default(),
+            runtime: PathBuf::new(),
+            data: Ok(data),
+            importing: Arc::default(),
+            trial: Mutex::default(),
+            live_inbox: Mutex::default(),
+            error: Mutex::default(),
+            drill: Mutex::default(),
+            recording: Mutex::default(),
+        };
+        (root, live)
+    }
+
+    fn story_narration(sentence_index: usize) -> Narration {
+        Narration {
+            sentences: vec!["第一句。".into(), "第二句。".into()],
+            next: (sentence_index + 1) % 2,
+            current: Some(sentence_index),
+            failure: None,
+            source: NarrationSource::Story(StoryCursor {
+                branch_id: "b-1-1".into(),
+                version: 1,
+                paragraph_index: 0,
+                sentence_index,
+            }),
+        }
+    }
+
+    fn cursor(sentence_index: usize) -> StoryCursor {
+        StoryCursor {
+            branch_id: "b-1-1".into(),
+            version: 1,
+            paragraph_index: 0,
+            sentence_index,
+        }
+    }
+
+    fn story_inbox(receipt: Option<(StoryCursor, PlaybackState)>) -> LiveInbox {
+        LiveInbox {
+            narration: Some(story_narration(0)),
+            story_receipt: receipt,
+            ..Default::default()
+        }
+    }
+
+    fn history_len(live: &Live) -> usize {
+        story_skill(live.data.as_ref().unwrap())
+            .unwrap()
+            .view()
+            .history_len
+    }
+
+    #[test]
+    fn story_complete_receipt_commits_history_and_ends_after_last_sentence() {
+        let (_root, live) = seeded_live();
+        let mut inbox = story_inbox(Some((cursor(0), PlaybackState::Complete)));
+        commit_story_receipt(&live, &mut inbox).unwrap();
+        assert_eq!(history_len(&live), 1);
+        let narration = inbox.narration.as_ref().unwrap();
+        assert_eq!(narration.failure, None);
+        assert_eq!(narration.next, 1);
+        match &narration.source {
+            NarrationSource::Story(active) => assert_eq!(active.sentence_index, 1),
+            _ => panic!("expected story source"),
+        }
+
+        inbox.story_receipt = Some((cursor(1), PlaybackState::Complete));
+        commit_story_receipt(&live, &mut inbox).unwrap();
+        assert_eq!(history_len(&live), 2);
+        assert!(inbox.narration.is_none());
+    }
+
+    #[test]
+    fn story_partial_or_unknown_receipt_never_commits_history() {
+        let (_root, live) = seeded_live();
+        for state in [PlaybackState::Partial, PlaybackState::Unknown] {
+            let mut inbox = story_inbox(Some((cursor(0), state)));
+            commit_story_receipt(&live, &mut inbox).unwrap();
+            assert_eq!(history_len(&live), 0);
+            assert_eq!(
+                inbox.narration.as_ref().unwrap().failure.as_deref(),
+                Some("STORY_PLAYBACK_INCOMPLETE")
+            );
+            assert!(inbox.narration.is_some());
+        }
+    }
+
+    #[test]
+    fn story_stale_branch_receipt_is_rejected_without_history() {
+        let (_root, live) = seeded_live();
+        let stale = StoryCursor {
+            branch_id: "b-1-1".into(),
+            version: 2,
+            paragraph_index: 0,
+            sentence_index: 0,
+        };
+        let mut inbox = LiveInbox {
+            narration: Some(Narration {
+                sentences: vec!["第一句。".into()],
+                next: 0,
+                current: Some(0),
+                failure: None,
+                source: NarrationSource::Story(stale.clone()),
+            }),
+            story_receipt: Some((stale, PlaybackState::Complete)),
+            ..Default::default()
+        };
+        assert_eq!(
+            commit_story_receipt(&live, &mut inbox),
+            Err("STORY_STALE_BRANCH".into())
+        );
+        assert_eq!(history_len(&live), 0);
+        assert_eq!(
+            inbox.narration.as_ref().unwrap().failure.as_deref(),
+            Some("STORY_STALE_BRANCH")
+        );
+    }
+
+    #[test]
+    fn story_playback_excludes_mainline_narration() {
+        let (_root, live) = seeded_live();
+        live.live_inbox.lock().unwrap().narration = Some(story_narration(0));
+        assert_eq!(narration_available(&live), Err("LIVE_VOICE_ACTIVE".into()));
+        assert_eq!(
+            begin_audio_live(&live, "主线文本。".into()),
+            Err("LIVE_VOICE_ACTIVE".into())
+        );
+        let prefetch = StoryPrefetch {
+            branch_id: "b-1-1".into(),
+            version: 1,
+            paragraph_index: 0,
+            sentences: vec!["第一句。".into()],
+            duration_secs: 20,
+        };
+        assert_eq!(
+            begin_story_live(&live, prefetch),
+            Err("LIVE_VOICE_ACTIVE".into())
+        );
+        let empty = StoryPrefetch {
+            branch_id: "b-1-1".into(),
+            version: 1,
+            paragraph_index: 0,
+            sentences: Vec::new(),
+            duration_secs: 20,
+        };
+        live.live_inbox.lock().unwrap().narration = None;
+        assert_eq!(
+            begin_story_live(&live, empty),
+            Err("STORY_POSITION_INVALID".into())
+        );
     }
 }
