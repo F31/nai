@@ -1,3 +1,7 @@
+## 2026-12-27 V6.1 P8 9.1 WebView2 提交 CI 通过（acda5d8）
+
+提交 `acda5d8`（`fix(v61): unblock WebView2 viewport checks and wrap live action rows`，6 文件 +97 −5）已推送 `3b67706..acda5d8`，CI run `51998388161` 双平台 `completed/success`：`head_sha=acda5d86e90609016242dbf8ecca9a5dd6b97762`，Ubuntu `19:38:57Z→19:47:42Z`、Windows `19:38:56Z→20:13:00Z`，各 22 步全绿 `BAD []`；观测窗口 `19:39:04Z→20:17:08Z`（完成态 ≥2 次读取，约 38 分钟），期间 1 次匿名 API 配额缺失不据此判态。报告 §7 已回填。34 ACC 未变（2/1/31）。
+
 ## 2026-12-27 V6.1 P8 9.1 WebView2 宿主定位与视口通过
 
 定位非交互会话 WebView2 CDP 超时根因：渲染进程在默认沙箱下无法启动，`--no-sandbox`（经 `NAI_V561_WEBVIEW2_EXTRA_ARGS` 传给 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`）后页面正常导航到 `http://tauri.localhost/v561-voice.html`、CDP 可驱动；`--disable-gpu` 单独无效。脚本补导航后目标等待。真实 WebView2（`Edg/159.0.4402.78`）首轮 17/18，851×900 直播页「开始本机语音问答」按钮溢出被右侧卡片遮挡；`ui/v561-voice.css` 补 `.live-grid .actions { flex-wrap: wrap; }` 并重建后复测浏览器 18/18 + WebView2 18/18 全过（0 溢出/越界/遮挡、850/851 边界、125%/150% 缩放、安全键两页可见）。`qualify-autonomous-live` 1.2、2.3 已勾；9.2/9.3 长稳与 34 ACC 仍待操作员，34 ACC 仍 2/1/31，总规格任务按整包验收保持未勾。详见 [9.1 WebView2 记录](reports/2026-12-27-v61-p8-9-1-webview2.md)。
