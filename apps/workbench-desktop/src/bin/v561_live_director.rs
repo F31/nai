@@ -2,6 +2,7 @@
 //! playback receipts. No Tauri, WebView, audio device or model client dependency;
 //! the host supplies a monotonic clock and applies the effects after commit_grant.
 
+use crate::v561_avatar_stage::{AvatarStage, StageError, VisualClock};
 use std::collections::VecDeque;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -116,6 +117,8 @@ pub(crate) struct LiveDirector {
     last_reply_at: Option<Duration>,
     last_played_sample: Option<u64>,
     unknown_position: bool,
+    /// 音画任务与帧/设备时钟的一对一绑定；随撤权与终态一起释放。
+    stage: AvatarStage,
 }
 
 impl Default for LiveDirector {
@@ -139,6 +142,7 @@ impl LiveDirector {
             last_reply_at: None,
             last_played_sample: None,
             unknown_position: false,
+            stage: AvatarStage::default(),
         }
     }
 
@@ -167,7 +171,18 @@ impl LiveDirector {
     }
 
     fn revoke_active(&mut self) -> Option<Permit> {
-        self.active.take()
+        let permit = self.active.take();
+        if let Some(permit) = permit {
+            self.stage.release(permit.id);
+        }
+        permit
+    }
+
+    fn clear_active(&mut self, permit_id: u64) {
+        if self.active.is_some_and(|active| active.id == permit_id) {
+            self.active = None;
+        }
+        self.stage.release(permit_id);
     }
 
     /// Safety controls always outrank ordinary arbitration and revoke the permit first.
@@ -230,7 +245,7 @@ impl LiveDirector {
         {
             return Ok(());
         }
-        if self.active.is_some() {
+        if self.active.is_some() || self.stage.is_bound() {
             return Err(DirectorError::SlotBusy);
         }
         if self.unknown_position {
@@ -316,12 +331,12 @@ impl LiveDirector {
             PlaybackState::Submitted | PlaybackState::Playing => Ok(()),
             PlaybackState::Partial => {
                 self.last_played_sample = Some(receipt.played_samples);
-                self.active = None;
+                self.clear_active(active.id);
                 Ok(())
             }
             PlaybackState::Unknown => {
                 self.unknown_position = true;
-                self.active = None;
+                self.clear_active(active.id);
                 Ok(())
             }
             PlaybackState::Complete => {
@@ -329,14 +344,43 @@ impl LiveDirector {
                     || receipt.played_samples != receipt.expected_samples
                 {
                     self.last_played_sample = Some(receipt.played_samples);
-                    self.active = None;
+                    self.clear_active(active.id);
                     return Err(DirectorError::IncompleteSamples);
                 }
                 self.last_played_sample = Some(receipt.played_samples);
-                self.active = None;
+                self.clear_active(active.id);
                 Ok(())
             }
         }
+    }
+
+    /// Binds the committed permit to the frame/device clock of one AV task.
+    /// The binding only succeeds for the active permit's epoch; any revocation or
+    /// terminal receipt releases it so stale frames can never be accepted again.
+    pub(crate) fn bind_visual(
+        &mut self,
+        permit_id: u64,
+        clock: VisualClock,
+    ) -> Result<(), StageError> {
+        if self.muted || self.takeover || self.terminated {
+            return Err(StageError::StalePermit);
+        }
+        let Some(active) = self.active else {
+            return Err(StageError::NoPermit);
+        };
+        if active.id != permit_id || active.epoch != clock.epoch {
+            return Err(StageError::StalePermit);
+        }
+        self.stage.bind(permit_id, clock)
+    }
+
+    /// Whether a frame/audio sample from `clock` still belongs to the one active AV task.
+    pub(crate) fn accepts_visual(&self, clock: VisualClock) -> bool {
+        !self.muted && !self.takeover && !self.terminated && self.stage.accepts(self.epoch, clock)
+    }
+
+    pub(crate) fn bound_visual(&self) -> Option<VisualClock> {
+        self.stage.bound().map(|(_, clock)| clock)
     }
 
     /// Bounded spoken-review admission, shared by the inbox clock and director.
@@ -562,5 +606,126 @@ mod director_tests {
         assert_eq!(d.settle(short), Err(DirectorError::IncompleteSamples));
         assert_eq!(d.last_played_sample(), Some(90));
         assert!(d.active_permit().is_none());
+    }
+
+    fn visual(round: u64, epoch: u64, sequence: u64) -> VisualClock {
+        VisualClock {
+            round,
+            epoch,
+            request_sequence: sequence,
+        }
+    }
+
+    #[test]
+    fn visual_binding_requires_active_permit_and_matching_epoch() {
+        let mut d = LiveDirector::default();
+        let now = Duration::from_secs(1);
+        assert_eq!(d.bind_visual(1, visual(3, 1, 1)), Err(StageError::NoPermit));
+        let permit = d
+            .commit_grant(now, req(1, DirectorTask::Reply, now))
+            .unwrap();
+        assert_eq!(
+            d.bind_visual(permit.id + 1, visual(3, 1, 1)),
+            Err(StageError::StalePermit)
+        );
+        assert_eq!(
+            d.bind_visual(permit.id, visual(3, 2, 1)),
+            Err(StageError::StalePermit)
+        );
+        assert_eq!(
+            d.bind_visual(permit.id, visual(0, 1, 1)),
+            Err(StageError::InvalidVisual)
+        );
+        assert!(d.bind_visual(permit.id, visual(3, 1, 1)).is_ok());
+        // 同一许可同一时钟重复绑定幂等。
+        assert!(d.bind_visual(permit.id, visual(3, 1, 1)).is_ok());
+        assert_eq!(d.bound_visual(), Some(visual(3, 1, 1)));
+    }
+
+    #[test]
+    fn bound_visual_accepts_only_same_task_clock_and_blocks_second_permit() {
+        let mut d = LiveDirector::default();
+        let now = Duration::from_secs(1);
+        let permit = d
+            .commit_grant(now, req(1, DirectorTask::Reply, now))
+            .unwrap();
+        d.bind_visual(permit.id, visual(3, 1, 1)).unwrap();
+        assert!(d.accepts_visual(visual(3, 1, 1)));
+        assert!(!d.accepts_visual(visual(4, 1, 1)));
+        assert!(!d.accepts_visual(visual(3, 1, 2)));
+        assert!(!d.accepts_visual(visual(3, 2, 1)));
+        assert_eq!(
+            d.can_grant(now, req(2, DirectorTask::Reply, now)),
+            Err(DirectorError::SlotBusy)
+        );
+    }
+
+    #[test]
+    fn mute_takeover_terminate_and_epoch_release_visual_binding() {
+        let now = Duration::from_secs(1);
+        for control in 0..4 {
+            let mut d = LiveDirector::default();
+            let permit = d
+                .commit_grant(now, req(1, DirectorTask::Reply, now))
+                .unwrap();
+            d.bind_visual(permit.id, visual(3, 1, 1)).unwrap();
+            assert!(d.accepts_visual(visual(3, 1, 1)));
+            match control {
+                0 => d.set_muted(true),
+                1 => d.set_takeover(true),
+                2 => d.terminate(),
+                _ => {
+                    d.bump_epoch();
+                }
+            }
+            assert!(d.bound_visual().is_none(), "control {control}");
+            assert!(!d.accepts_visual(visual(3, 1, 1)), "control {control}");
+            assert!(!d.accepts_visual(visual(3, 2, 1)), "control {control}");
+        }
+    }
+
+    #[test]
+    fn terminal_receipts_release_binding_and_next_task_rebinds() {
+        let now = Duration::from_secs(1);
+        for state in [
+            PlaybackState::Partial,
+            PlaybackState::Unknown,
+            PlaybackState::Complete,
+        ] {
+            let mut d = LiveDirector::default();
+            let permit = d
+                .commit_grant(now, req(1, DirectorTask::Narration, now))
+                .unwrap();
+            d.bind_visual(permit.id, visual(3, 1, 1)).unwrap();
+            let receipt = PlaybackReceipt {
+                permit_id: permit.id,
+                epoch: permit.epoch,
+                state,
+                played_samples: if state == PlaybackState::Complete {
+                    100
+                } else {
+                    30
+                },
+                expected_samples: 100,
+            };
+            let _ = d.settle(receipt);
+            assert!(d.bound_visual().is_none(), "{state:?}");
+            assert!(!d.accepts_visual(visual(3, 1, 1)), "{state:?}");
+            let later = now + Duration::from_secs(1);
+            let next = d.commit_grant(later, req(2, DirectorTask::Narration, later));
+            match state {
+                PlaybackState::Unknown => {
+                    // 未知位置阻断自动续播，旧时钟与新时钟都不得出声。
+                    assert_eq!(next, Err(DirectorError::MainProtected));
+                    assert!(!d.accepts_visual(visual(4, 1, 2)));
+                }
+                _ => {
+                    let next = next.unwrap();
+                    d.bind_visual(next.id, visual(4, 1, 2)).unwrap();
+                    assert!(d.accepts_visual(visual(4, 1, 2)));
+                    assert!(!d.accepts_visual(visual(3, 1, 1)));
+                }
+            }
+        }
     }
 }

@@ -31,6 +31,12 @@ errors.ARGUMENTS_INVALID = '启动参数无效，请从工作台启动入口重�
 errors.MAPPING_READER_MISSING = '缺少画面读取脚本（scripts/avatar_mapping_reader.py），未生成配置。';
 errors.WAV2VEC_MISSING = '默认 wav2vec 模型缺失，未生成配置。';
 errors.PORTRAIT_MISSING = '默认授权肖像缺失，未生成配置。';
+errors.PORTRAIT_UNREADABLE = '无法读取肖像文件，请重新导入。';
+errors.PORTRAIT_CHANGED = '肖像文件与导入时不一致，请重新导入。';
+errors.PORTRAIT_INVALID = '请选择不超过 20 MiB 的 PNG 或 JPG 图片。';
+errors.PORTRAIT_LIBRARY_IO = '无法读取或保存本机肖像。';
+errors.PORTRAIT_CROP_INVALID = '裁剪比例需为 1.5 到 4.0 之间的数值。';
+errors.VIDEO_SETTINGS_IO = '无法读取或保存视频模型设置。';
 errors.WORKER_MISSING = '默认形象 worker 脚本缺失，未生成配置。';
 errors.WORKER_DEPS_MISSING = '默认 worker 依赖目录缺失，未生成配置。';
 errors.CONTRACTS_MISSING = '默认契约生成物缺失，未生成配置。';
@@ -933,6 +939,7 @@ function ReplyRulesDrawer({prefs, close, onSaved}: {prefs?: ConversationPreferen
 export function LiveInbox({canAsk}: {canAsk: boolean}) {
     type Inbox = {address?: string; direct?: boolean; listening: boolean; stream_connected?: boolean; stream_reconnecting?: boolean; last_stream_event_ms?: number; stream_port?: number; voice_mode: boolean; avatar_auto?: boolean; conversation?: boolean; mixed?: boolean; smart_review?: boolean; auto_speak?: boolean; auto_gifts?: boolean; auto_welcome?: boolean; auto_follow?: boolean; auto_like?: boolean; queued_reviews?: number; review_queue_full?: boolean; narration?: {position?: number; total: number; failure?: string}; voice?: {busy: boolean; completed: boolean; code: string}; room_live?: boolean | null; room_name?: string | null;
         last_timing?: {event_id: number; pending_ms: number | null; review_ms: number; queue_ms: number; tts_pcm_ms: number | null; device_ms: number | null; terminal_ms: number | null} | null;
+        visual_clock?: {round: number; epoch: number; request_sequence: number} | null;
         stream_stats?: {lines: number; parsed: number; connects: number; parse_errors: number; duplicate_ids: number; stale_generation: number; viewer_duplicate: number; raw_gifts: number; settled_gifts: number; dropped: number; dropped_chat: number; dropped_social: number; repeated_chat: number; grouped_chat: number; displaced_chat: number; filtered: number; live_updates: number};
         stream_caps?: {chat: boolean; gift: boolean; gift_raw: boolean; enter: boolean; follow: boolean; like: boolean; subscribe: boolean; super_chat: boolean};
         comments: {
@@ -1081,6 +1088,7 @@ export function LiveInbox({canAsk}: {canAsk: boolean}) {
             <button disabled={!native || pending || (!inbox.avatar_auto && !canAsk)}
                 onClick={() => void perform(inbox.avatar_auto ? 'disable_smart' : 'enable_avatar')}>
                 {inbox.avatar_auto ? '停止音画自动回复' : '开启本轮音画自动回复'}</button>
+            {inbox.visual_clock && <p role="status">音画任务已绑定 · 轮次 {inbox.visual_clock.round} · 代次 {inbox.visual_clock.epoch} · 请求 {inbox.visual_clock.request_sequence}</p>}
             <p className="hint">本机讲解开始后可开启。新评论将交给已配置的模型审核，结合 FAQ 和闲聊规则插播回答。本轮结束自动关闭，不切换到纯语音。</p>
         </div>}
         {inbox.voice_mode && <p>{inbox.mixed
@@ -2783,11 +2791,14 @@ type VisualView = {
     selected: string | null;
     preview: string | null;
     applied: boolean;
+    face_ratio: number;
+    blocker: string | null;
 };
 type VisualRequest = {action: 'read' | 'choose_model'}
     | {action: 'check' | 'apply'; model_dir: string | null}
     | {action: 'import_portrait'; authorized: boolean}
-    | {action: 'select_portrait'; id: string};
+    | {action: 'select_portrait'; id: string}
+    | {action: 'set_crop'; face_ratio: number};
 
 const visualErrors: Record<string, string> = {
     PORTRAIT_INVALID: '请选择不超过 20 MiB 的 PNG 或 JPG 图片。',
@@ -2809,6 +2820,7 @@ export function Voice() {
     const [visualNotice, setVisualNotice] = useState('');
     const [visualError, setVisualError] = useState(false);
     const [authorizedPortrait, setAuthorizedPortrait] = useState(false);
+    const [crop, setCrop] = useState(2);
     const [setupIssues, setSetupIssues] = useState<string[] | null>(null);
     const [, setCheckingSetup] = useState(false);
     const [trial, setTrial] = useState<number>();
@@ -2906,12 +2918,17 @@ export function Voice() {
         try {
             const result = await native.core.invoke<VisualView>('v561_live_default_config', {request});
             setVisual(result);
+            setCrop(result.face_ratio);
             if (request.action === 'import_portrait') setAuthorizedPortrait(false);
-            if (request.action === 'apply' && result.checks?.every(item => !item.error)) {
+            if (result.blocker) {
+                setVisualError(true);
+                setVisualNotice(`资源不足，已阻断：${visualErrors[result.blocker] ?? message(result.blocker)}`);
+            } else if (request.action === 'apply' && result.checks?.every(item => !item.error)) {
                 setVisualNotice(result.applied ? '视频模型已保存并应用。' : '视频模型已保存。到直播工作台选择肖像后即可装配会话。');
-            }
-            if (request.action === 'select_portrait') {
+            } else if (request.action === 'select_portrait') {
                 setVisualNotice(result.applied ? '已切换本场肖像。' : '本场肖像已选。请到视频模型页保存设置。');
+            } else if (request.action === 'set_crop') {
+                setVisualNotice(result.applied ? `裁剪比例已保存并应用到本场（${result.face_ratio.toFixed(1)}）。` : `裁剪比例已保存（${result.face_ratio.toFixed(1)}），资源不足时尚未应用。`);
             }
             if (result.applied) await refresh();
         } catch (reason) {
@@ -2973,6 +2990,12 @@ export function Voice() {
             onChange={event => setAuthorizedPortrait(event.target.checked)}/> 我拥有该肖像的使用权</label>
         <button disabled={!native || !authorizedPortrait || visualBusy || view.busy}
             onClick={() => void updateVisual({action: 'import_portrait', authorized: authorizedPortrait})}>导入肖像</button>
+        <label htmlFor="portrait-crop">裁剪比例（面部占比）：{crop.toFixed(1)}</label>
+        <input id="portrait-crop" type="range" min="1.5" max="4" step="0.1" value={crop}
+            disabled={!native || visualBusy || view.busy}
+            onChange={event => setCrop(Number(event.target.value))}/>
+        <button disabled={!native || visualBusy || view.busy || !visual || Math.abs(crop - visual.face_ratio) < 0.05}
+            onClick={() => void updateVisual({action: 'set_crop', face_ratio: crop})}>保存裁剪</button>
         {visualFeedback}
     </section>;
     const ttsChip = setupIssues === null ? ['', '检查中']

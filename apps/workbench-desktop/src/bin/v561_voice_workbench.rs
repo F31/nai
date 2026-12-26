@@ -16,6 +16,7 @@ use std::{
 #[path = "v561_faq/mod.rs"]
 mod confirmed_faq;
 mod v561_chat;
+mod v561_avatar_stage;
 mod v561_faq_catalog;
 mod v561_danmaku_bridge;
 mod v561_live_director;
@@ -36,6 +37,7 @@ mod v561_video_library;
 mod v561_voice_library;
 mod v561_visual_settings;
 
+use v561_avatar_stage::{CropSetting, VisualClock};
 use v561_live_director::{
     DirectorError, DirectorRequest, DirectorTask, LiveDirector, PlaybackReceipt, PlaybackState,
     director_now,
@@ -2353,6 +2355,7 @@ struct LiveInboxView {
     queued_reviews: usize,
     review_queue_full: bool,
     last_played_sample: Option<u64>,
+    visual_clock: Option<VisualClock>,
     conversation_preferences: Option<ConversationPreferences>,
     gift_policy: Option<v561_gift_thanks::Policy>,
     auto_gifts: bool,
@@ -3100,6 +3103,12 @@ fn live_inbox_action(
 ) -> Result<LiveInboxView, String> {
     // Serialize listening changes with the transition into private rehearsal.
     let trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+    // 场控启动音画自动回复前先做五项资源预检；任一不足显式阻断，不进入自动回复。
+    if matches!(action, LiveInboxAction::EnableAvatar)
+        && let Some(code) = v561_visual_settings::blocker(live)
+    {
+        return Err(code.to_owned());
+    }
     let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
     inbox.refresh_stream_generation();
     let now = std::time::Instant::now();
@@ -3346,6 +3355,7 @@ fn live_inbox_view(inbox: &LiveInbox, now: std::time::Instant) -> Result<LiveInb
         queued_reviews: inbox.queued_reviews.len(),
         review_queue_full: !inbox.director.spoken_admission_open(inbox.queued_reviews.len()),
         last_played_sample: inbox.director.last_played_sample(),
+        visual_clock: inbox.director.bound_visual(),
         conversation_preferences: inbox.conversation_preferences.clone(),
         gift_policy: inbox.gift_policy.clone(),
         auto_gifts: inbox.auto_gifts,
@@ -3560,6 +3570,18 @@ fn review_live_comment(
             {
                 return Err("LIVE_REVIEW_STALE".into());
             }
+            // 单任务驱动音画：绑定未释放时只接受当前任务的时钟，旧帧/旧时钟直接判过期。
+            let clock = VisualClock {
+                round: candidate.round,
+                epoch: candidate.epoch,
+                request_sequence: candidate.request_sequence,
+            };
+            if inbox.director.bound_visual().is_some() && !inbox.director.accepts_visual(clock) {
+                return Err("LIVE_REVIEW_STALE".into());
+            }
+            if clock.round == 0 {
+                return Err("VISUAL_ROUND_INVALID".into());
+            }
             let director = &mut inbox.director;
             let sequence = &mut inbox.director_request;
             let request = director_request(director, sequence, task, false)?;
@@ -3569,8 +3591,14 @@ fn review_live_comment(
                 ticket.clone(),
                 candidate.request_sequence,
             )?;
-            if inbox.director.commit_grant(director_now(), request).is_err() {
-                return Err("BUSY".into());
+            let permit = match inbox.director.commit_grant(director_now(), request) {
+                Ok(permit) => permit,
+                Err(_) => return Err("BUSY".into()),
+            };
+            if let Err(error) = inbox.director.bind_visual(permit.id, clock) {
+                // 绑定失败视作音画任务异常：立即撤权阻止旧帧继续播放。
+                inbox.director.set_muted(true);
+                return Err(error.code().into());
             }
             if candidate.smart_managed {
                 inbox.avatar_reply = Some(AvatarReply {
@@ -5614,7 +5642,7 @@ fn write_json(path: &Path, value: &serde_json::Value) -> Result<(), String> {
     fs::write(path, bytes).map_err(|_| "DEFAULT_WRITE_FAILED".into())
 }
 fn default_config(live: &Live, only_voice: bool) -> Result<PathBuf, String> {
-    default_config_for_portrait(live, only_voice, None, None)
+    default_config_for_portrait(live, only_voice, None, None, CropSetting::default())
 }
 
 fn default_config_for_portrait(
@@ -5622,6 +5650,7 @@ fn default_config_for_portrait(
     only_voice: bool,
     selected_portrait: Option<PathBuf>,
     selected_model: Option<PathBuf>,
+    crop: CropSetting,
 ) -> Result<PathBuf, String> {
     use sha2::{Digest, Sha256};
     // Geometry and sentence length are shared by the avatar config, the TTS
@@ -5737,7 +5766,7 @@ fn default_config_for_portrait(
             "height": FRAME_HEIGHT,
             "frame_num": FRAME_NUM,
             "seed": 42,
-            "face_ratio": 2.0,
+            "face_ratio": crop.face_ratio,
             "timeout_ms": 45000,
             "maintenance_timeout_ms": 240000,
             "warmup_samples": 48000,
