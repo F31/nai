@@ -145,6 +145,8 @@ pub enum V561WorkbenchSetting {
     VoiceServiceManage,
     NarrativeLibrary,
     StorySkill,
+    SevenDomainMemory,
+    PlaybackCheckpoint,
 }
 
 impl V561WorkbenchSetting {
@@ -169,6 +171,8 @@ impl V561WorkbenchSetting {
             Self::VoiceServiceManage => "workbench.speech_service_manage",
             Self::NarrativeLibrary => "workbench.narrative_library",
             Self::StorySkill => "workbench.story_skill",
+            Self::SevenDomainMemory => "workbench.seven_domain_memory",
+            Self::PlaybackCheckpoint => "workbench.playback_checkpoint",
         }
     }
 }

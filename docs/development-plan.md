@@ -1,10 +1,14 @@
+## 2026-12-26 P5 七域记忆与提交前断点
+
+独立包 `persist-story-and-viewer-memory` 新增纯 Rust `v561_seven_domain_memory.rs` 与 `v561_playback_checkpoint.rs`：七域隔离、观众三元组身份与无 UID 临时上下文、纠错遗忘与预取失效、已播事实只追加、`Complete` 续讲游标；D03 四类崩溃点注入、清退/部分位置/未知处置与 `(task_id, epoch)` 去重事务。宿主接入 CAS 设置、命令面与 UI04「记忆」面板；故事预取绑定记忆代次。clippy（含 `--tests`）、132 项桌面串行回归、隔离冒烟、前端检查/构建、schema、OpenSpec 202/0 通过；真实场次与真实重启崩溃验证待执行。详见 [P5 实施记录](reports/2026-12-26-v61-p5-memory.md)。
+
 ## 2026-12-26 P4 原创故事技能与点题投票
 
 独立包 `add-storytelling-skill` 新增纯 Rust `v561_storytelling_skill.rs`：大纲与逐段语义句守门、可靠 UID 改票（仅计最后一票、平票沿原分支）、版本化分支与旧预取/在途结果零出声、额度耗尽转授权备用或有界收尾且与事实库隔离。宿主接入已授权文本模型生成端口、CAS 设置与 `v561_story_skill` 命令面，UI04 增加「AI 创作」面板。clippy（含 `--tests`）、119 项桌面串行回归、隔离冒烟、前端检查/构建、schema、OpenSpec 201/0 通过；真实生成场次与故事段设备 `Complete` 自动归位待验证。详见 [P4 实施记录](reports/2026-12-26-v61-p4-storytelling.md)。
 
 ## 2026-12-26 P3 互动候选统一许可与回执归位
 
-独立包 `orchestrate-live-interaction` 将 `advance_auto_social`、`dispatch_review`、`advance_smart_review` 的出声申请归一到 `review_live_comment` 的单一 `Confirm` 闸门，由 `LiveDirector` 唯一裁决许可、主线保护与撤权；桥筛选/冷却/规则守门保持唯一落点。`settle_director` 归位五态，`settle_voice` 仅 `Complete` 记入处置与记忆。clippy（含 `--tests`）、112 项桌面串行回归、隔离冒烟、schema、OpenSpec 200/0 通过；30 分钟真实混合场待操作员执行。详见 [P3 实施记录](reports/2026-12-26-v61-p3-interaction.md)。
+独立包 `orchestrate-live-interaction` 将 `advance_auto_social`、`dispatch_review`、`advance_smart_review` 的出声申请归一到 `review_live_comment` 的单一 `Confirm` 闸门，由 `LiveDirector` 唯一裁决许可、主线保护与撤权；桥筛选/冷却/规则守门保持唯一落点。`settle_director` 归位五态，`settle_voice` 仅 `Complete` 记入处置与记忆。clippy（含 `--tests`）、112 项桌面串行回归、隔离冒烟、schema、OpenSpec 200/0 通过；30 分钟真实混合场待操作员执行。提交 `f1d4f0c` 已推送，CI run `51924796678` 双平台 `completed/success`（40 位 `head_sha` 一致、完成态 2 次）。详见 [P3 实施记录](reports/2026-12-26-v61-p3-interaction.md)。
 
 ## 2026-12-26 P0/P1/P2 提交与 CI 完成态
 

@@ -21,6 +21,8 @@ mod v561_danmaku_bridge;
 mod v561_live_director;
 mod v561_narrative_library;
 mod v561_storytelling_skill;
+mod v561_seven_domain_memory;
+mod v561_playback_checkpoint;
 mod v561_gift_thanks;
 mod v561_viewer_memory;
 #[cfg(test)]
@@ -38,6 +40,13 @@ use v561_live_director::{
 };
 use v561_narrative_library::{
     CatalogView, LibraryStore, NarrativeLibrary, Request as LibraryRequest,
+};
+use v561_playback_checkpoint::{
+    CheckpointState, CrashPoint, PlaybackCheckpoint, UnknownDisposition,
+};
+use v561_seven_domain_memory::{
+    MemoryDomain, MemoryScope, MemoryStore as SevenDomainMemoryStore, MemorySubject,
+    SevenDomainMemory,
 };
 use v561_storytelling_skill::{
     Config as StoryConfig, FallbackDecision, StoryGenerator, StorySkill, StoryStore, VoteOutcome,
@@ -187,6 +196,67 @@ fn narrative_library(
     data: &V561DataRoot,
 ) -> std::result::Result<NarrativeLibrary<SqliteLibraryStore<'_>>, String> {
     NarrativeLibrary::open(SqliteLibraryStore { data }).map_err(|code| code.to_owned())
+}
+
+struct SqliteSevenDomainMemoryStore<'a> {
+    data: &'a V561DataRoot,
+}
+
+impl SevenDomainMemoryStore for SqliteSevenDomainMemoryStore<'_> {
+    fn load(&self) -> std::result::Result<Option<serde_json::Value>, &'static str> {
+        self.data
+            .workbench_setting(V561WorkbenchSetting::SevenDomainMemory)
+            .map_err(|_| "MEMORY_IO")
+    }
+
+    fn save_if_revision(
+        &mut self,
+        expected: Option<&serde_json::Value>,
+        value: &serde_json::Value,
+    ) -> std::result::Result<serde_json::Value, &'static str> {
+        if !self
+            .data
+            .compare_workbench_setting(V561WorkbenchSetting::SevenDomainMemory, expected, value)
+            .map_err(|_| "MEMORY_IO")?
+        {
+            return Err("MEMORY_CONFLICT");
+        }
+        self.load()?.ok_or("MEMORY_IO")
+    }
+}
+
+fn seven_domain_memory(
+    data: &V561DataRoot,
+) -> std::result::Result<SevenDomainMemory<SqliteSevenDomainMemoryStore<'_>>, String> {
+    SevenDomainMemory::open(SqliteSevenDomainMemoryStore { data }).map_err(|code| code.to_owned())
+}
+
+fn playback_checkpoint(data: &V561DataRoot) -> std::result::Result<PlaybackCheckpoint, String> {
+    let stored = data
+        .workbench_setting(V561WorkbenchSetting::PlaybackCheckpoint)
+        .map_err(|_| "CHECKPOINT_IO".to_owned())?;
+    PlaybackCheckpoint::open(stored).map_err(|code| code.to_owned())
+}
+
+fn save_playback_checkpoint(
+    data: &V561DataRoot,
+    checkpoint: &PlaybackCheckpoint,
+) -> std::result::Result<(), String> {
+    let expected = data
+        .workbench_setting(V561WorkbenchSetting::PlaybackCheckpoint)
+        .map_err(|_| "CHECKPOINT_IO".to_owned())?;
+    let value = checkpoint.persist().map_err(|code| code.to_owned())?;
+    if !data
+        .compare_workbench_setting(
+            V561WorkbenchSetting::PlaybackCheckpoint,
+            expected.as_ref(),
+            &value,
+        )
+        .map_err(|_| "CHECKPOINT_IO".to_owned())?
+    {
+        return Err("CHECKPOINT_CONFLICT".to_owned());
+    }
+    Ok(())
 }
 
 struct SqliteStoryStore<'a> {
@@ -4314,7 +4384,12 @@ enum StoryRequest {
     RevokeActive,
     GenerateParagraph,
     PreparePrefetch,
-    TakePrefetch { branch_id: String, version: u64 },
+    TakePrefetch {
+        branch_id: String,
+        version: u64,
+        #[serde(default)]
+        prefetch_epoch: Option<u64>,
+    },
     CommitPlayed {
         branch_id: String,
         version: u64,
@@ -4384,7 +4459,17 @@ fn v561_story_skill(
         StoryRequest::PreparePrefetch => {
             story.prepare_prefetch()?;
         }
-        StoryRequest::TakePrefetch { branch_id, version } => {
+        StoryRequest::TakePrefetch {
+            branch_id,
+            version,
+            prefetch_epoch,
+        } => {
+            if let Some(epoch) = prefetch_epoch {
+                let memory = seven_domain_memory(data)?;
+                if !memory.prefetch_valid(epoch) {
+                    return Err("MEMORY_PREFETCH_INVALID".to_owned());
+                }
+            }
             sentences = story.take_prefetch(&branch_id, version)?.map(|p| p.sentences);
         }
         StoryRequest::CommitPlayed {
@@ -4433,6 +4518,403 @@ fn v561_story_skill(
         sentences,
         generator_ready,
         permit_open,
+    })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+enum MemoryRequest {
+    Status,
+    CheckPrefetch {
+        epoch: u64,
+    },
+    Query {
+        domain: MemoryDomain,
+        platform: String,
+        room: String,
+        uid: String,
+        scope: MemoryScope,
+    },
+    Summary {
+        scope: MemoryScope,
+    },
+    Remember {
+        domain: MemoryDomain,
+        platform: String,
+        room: String,
+        uid: String,
+        logical_key: String,
+        source: String,
+        scope: MemoryScope,
+        content: String,
+        expires_at_ms: Option<u64>,
+    },
+    Correct {
+        domain: MemoryDomain,
+        platform: String,
+        room: String,
+        uid: String,
+        logical_key: String,
+        source: String,
+        scope: MemoryScope,
+        content: String,
+        expires_at_ms: Option<u64>,
+    },
+    Forget {
+        domain: MemoryDomain,
+        platform: String,
+        room: String,
+        uid: String,
+        logical_key: String,
+    },
+    TemporaryContext {
+        platform: String,
+        room: String,
+        source: String,
+        content: String,
+        ttl_ms: u64,
+    },
+    PurgeExpired,
+    RecordPlayedFact {
+        program_id: String,
+        branch_id: String,
+        domain: MemoryDomain,
+        platform: String,
+        room: String,
+        uid: String,
+        source: String,
+        version: u64,
+        content: String,
+    },
+    CommitResume {
+        program_id: String,
+        branch_id: String,
+        version: u64,
+        sample_offset: u64,
+        sentence_index: usize,
+        playback_state: String,
+        source: String,
+    },
+    Rollback,
+}
+
+#[derive(serde::Serialize)]
+struct MemoryResponse {
+    view: serde_json::Value,
+    prefetch_valid: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    matches: Option<serde_json::Value>,
+}
+
+#[tauri::command]
+fn v561_memory(request: MemoryRequest, live: tauri::State<Live>) -> Result<MemoryResponse, String> {
+    let data = live.data.as_ref().map_err(|error| error.clone())?;
+    let now = wall_clock_ms();
+    let mut memory = seven_domain_memory(data)?;
+    let mut prefetch_valid = true;
+    let mut matches = None;
+    match request {
+        MemoryRequest::Status => {}
+        MemoryRequest::CheckPrefetch { epoch } => {
+            prefetch_valid = memory.prefetch_valid(epoch);
+        }
+        MemoryRequest::Query {
+            domain,
+            platform,
+            room,
+            uid,
+            scope,
+        } => {
+            let subject = MemorySubject {
+                platform,
+                room,
+                uid,
+            };
+            matches = Some(
+                serde_json::to_value(memory.query(domain, &subject, scope, now))
+                    .map_err(|_| "MEMORY_IO")?,
+            );
+        }
+        MemoryRequest::Summary { scope } => {
+            matches =
+                Some(serde_json::to_value(memory.summary(scope, now)).map_err(|_| "MEMORY_IO")?);
+        }
+        MemoryRequest::Remember {
+            domain,
+            platform,
+            room,
+            uid,
+            logical_key,
+            source,
+            scope,
+            content,
+            expires_at_ms,
+        } => {
+            memory.remember(
+                v561_seven_domain_memory::MemoryWrite {
+                    domain,
+                    subject: MemorySubject {
+                        platform,
+                        room,
+                        uid,
+                    },
+                    logical_key,
+                    source,
+                    usable_scope: scope,
+                    content,
+                    expires_at_ms,
+                },
+                now,
+            )?;
+        }
+        MemoryRequest::Correct {
+            domain,
+            platform,
+            room,
+            uid,
+            logical_key,
+            source,
+            scope,
+            content,
+            expires_at_ms,
+        } => {
+            memory.correct(
+                v561_seven_domain_memory::MemoryWrite {
+                    domain,
+                    subject: MemorySubject {
+                        platform,
+                        room,
+                        uid,
+                    },
+                    logical_key,
+                    source,
+                    usable_scope: scope,
+                    content,
+                    expires_at_ms,
+                },
+                now,
+            )?;
+        }
+        MemoryRequest::Forget {
+            domain,
+            platform,
+            room,
+            uid,
+            logical_key,
+        } => {
+            memory.forget(
+                domain,
+                &MemorySubject {
+                    platform,
+                    room,
+                    uid,
+                },
+                &logical_key,
+                now,
+            )?;
+        }
+        MemoryRequest::TemporaryContext {
+            platform,
+            room,
+            source,
+            content,
+            ttl_ms,
+        } => {
+            memory.temporary_context(&platform, &room, &source, &content, ttl_ms, now)?;
+        }
+        MemoryRequest::PurgeExpired => {
+            memory.purge_expired(now)?;
+        }
+        MemoryRequest::RecordPlayedFact {
+            program_id,
+            branch_id,
+            domain,
+            platform,
+            room,
+            uid,
+            source,
+            version,
+            content,
+        } => {
+            memory.record_played_fact(
+                v561_seven_domain_memory::PlayedFact {
+                    program_id,
+                    branch_id,
+                    domain,
+                    subject: MemorySubject {
+                        platform,
+                        room,
+                        uid,
+                    },
+                    source,
+                    version,
+                    content,
+                    at_ms: now,
+                },
+                now,
+            )?;
+        }
+        MemoryRequest::CommitResume {
+            program_id,
+            branch_id,
+            version,
+            sample_offset,
+            sentence_index,
+            playback_state,
+            source,
+        } => {
+            memory.commit_resume(
+                v561_seven_domain_memory::ResumeCursor {
+                    program_id,
+                    branch_id,
+                    version,
+                    sample_offset,
+                    sentence_index,
+                    source,
+                    at_ms: now,
+                },
+                &playback_state,
+                now,
+            )?;
+        }
+        MemoryRequest::Rollback => {
+            memory.rollback()?;
+        }
+    }
+    Ok(MemoryResponse {
+        view: serde_json::to_value(memory.view()).map_err(|_| "MEMORY_IO")?,
+        prefetch_valid,
+        matches,
+    })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+enum CheckpointRequest {
+    Status,
+    Prepare {
+        task_id: String,
+        epoch: u64,
+        expected_samples: u64,
+    },
+    Synthesized {
+        task_id: String,
+        epoch: u64,
+    },
+    Sample {
+        task_id: String,
+        epoch: u64,
+        sample_offset: u64,
+    },
+    DeviceComplete {
+        task_id: String,
+        epoch: u64,
+        confirmed_samples: u64,
+    },
+    Crash {
+        task_id: String,
+        point: CrashPoint,
+    },
+    Restart,
+    ResolveUnknown {
+        task_id: String,
+        disposition: UnknownDisposition,
+        verified_samples: Option<u64>,
+    },
+    Cancel {
+        task_id: String,
+    },
+}
+
+#[derive(serde::Serialize)]
+struct CheckpointResponse {
+    view: serde_json::Value,
+    state: Option<&'static str>,
+}
+
+#[tauri::command]
+fn v561_playback_checkpoint_command(
+    request: CheckpointRequest,
+    live: tauri::State<Live>,
+) -> Result<CheckpointResponse, String> {
+    let data = live.data.as_ref().map_err(|error| error.clone())?;
+    let now = wall_clock_ms();
+    let mut checkpoint = playback_checkpoint(data)?;
+    let state = match request {
+        CheckpointRequest::Status => None,
+        CheckpointRequest::Prepare {
+            task_id,
+            epoch,
+            expected_samples,
+        } => {
+            checkpoint.prepare(&task_id, epoch, expected_samples, now)?;
+            Some(CheckpointState::Submitted.as_str())
+        }
+        CheckpointRequest::Synthesized { task_id, epoch } => {
+            checkpoint.synthesized(&task_id, epoch, now)?;
+            Some(CheckpointState::Submitted.as_str())
+        }
+        CheckpointRequest::Sample {
+            task_id,
+            epoch,
+            sample_offset,
+        } => {
+            checkpoint.sample(&task_id, epoch, sample_offset, now)?;
+            Some(CheckpointState::Playing.as_str())
+        }
+        CheckpointRequest::DeviceComplete {
+            task_id,
+            epoch,
+            confirmed_samples,
+        } => {
+            checkpoint.device_complete(&task_id, epoch, confirmed_samples, now)?;
+            checkpoint
+                .view()
+                .active
+                .iter()
+                .find(|record| record.task_id == task_id && record.epoch == epoch)
+                .map(|record| record.state.as_str())
+        }
+        CheckpointRequest::Crash { task_id, point } => {
+            checkpoint.crash(&task_id, point, now)?;
+            checkpoint
+                .view()
+                .active
+                .iter()
+                .find(|record| record.task_id == task_id)
+                .map(|record| record.state.as_str())
+        }
+        CheckpointRequest::Restart => {
+            checkpoint.restart(now)?;
+            None
+        }
+        CheckpointRequest::ResolveUnknown {
+            task_id,
+            disposition,
+            verified_samples,
+        } => {
+            checkpoint.resolve_unknown(&task_id, disposition, verified_samples, now)?;
+            checkpoint
+                .view()
+                .active
+                .iter()
+                .find(|record| record.task_id == task_id)
+                .map(|record| record.state.as_str())
+        }
+        CheckpointRequest::Cancel { task_id } => {
+            checkpoint.cancel(&task_id, now)?;
+            checkpoint
+                .view()
+                .active
+                .iter()
+                .find(|record| record.task_id == task_id)
+                .map(|record| record.state.as_str())
+        }
+    };
+    save_playback_checkpoint(data, &checkpoint)?;
+    Ok(CheckpointResponse {
+        view: serde_json::to_value(checkpoint.view()).map_err(|_| "CHECKPOINT_IO")?,
+        state,
     })
 }
 
@@ -5325,6 +5807,8 @@ fn main() {
             v561_live_begin_library,
             v561_narrative_library,
             v561_story_skill,
+            v561_memory,
+            v561_playback_checkpoint_command,
             v561_local_scene,
             v561_live_start,
             v561_live_prepare_content,
