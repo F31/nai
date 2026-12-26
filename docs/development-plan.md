@@ -1,3 +1,7 @@
+## 2026-12-27 V6.1 P2 实施包收口归档
+
+`add-narrative-library` 重跑全部门控并记录真实读数（clippy 通过、桌面串行 165 passed / 0 failed / 6 ignored、隔离冒烟 READY、前端检查与构建通过、schema 35/327 无漂移、secrets 4007 文件 0 诊断、34 ACC 2/1/31）。本机 `cargo xtask check --profile workbench` 仍停在 `rejects_symlink_escape_when_parent_exists`（`os error 1314`，未放宽断言），以 CI run `51986407135`（head `523c947`）双平台 step 12「Workbench engineering scope」同参通过为真实读数。任务 3.1 已勾选，实施包归档为 `openspec/changes/archive/2026-12-27-add-narrative-library/`，新增 `openspec/specs/narrative-library/spec.md`（补写 Purpose、3 需求），OpenSpec 全量 **205 passed / 0 failed**。总规格 P2 3.2 的 30 分钟无弹幕真实连续纯语音场仍待操作员；其余实施包保持活动未归档，34 ACC 不变。详见 [P2 归档记录](reports/2026-12-27-v61-p2-archive.md)。
+
 ## 2026-12-27 V6.1 P8 实施包补建与发布核对口径（9.1 WebView2 仍未取得读数）
 
 补建缺失的 P8 实施包 `openspec/changes/qualify-autonomous-live/`（proposal/design/tasks/specs，严格校验通过、`--all` 204→205 通过），登记 2026-12-26 已交付的视口脚本与 UI01 外壳修复为已勾任务，1.2（WebView2 宿主测量）、2.3（宿主复测 850/851 与安全键）、3.1–3.3（长稳/发布核对/归档）保持未勾。9.1 WebView2 宿主复测仍 `CDP timeout: Page.enable`；另以隔离 `LOCALAPPDATA`（端口 9377）与默认 `LOCALAPPDATA`（端口 9378）两种配置探测：数据根均已初始化、`/json/list` 秒回单个 `page` 目标但 `url=""`/`title=""`、`Runtime.evaluate` 与 `Page.enable` 10–12 秒超时、30 秒仍为空 `url`，判为本会话非交互桌面限制，未改代码掩盖。9.3 预核对报告汇总 34 项 ACC 逐项状态与操作员下一步（仍 2 passed / 1 blocked / 31 pending，registry 未改）。本轮不改生产代码、不改 ACC、不勾操作员任务。详见 [发布核对口径](reports/2026-12-27-v61-release-qualification-runbook.md)。

@@ -80,7 +80,7 @@
 ## 4. 剩余操作员任务清单（夜航总规格与实施包未勾项）
 
 - 总规格：3.2（无弹幕真实本机语音连续 30 分钟，逐句比对选材序列/许可/设备回执/游标）、4.1（真实桥与筛选：端口顺延、断线重连、切房、欢迎冷却、礼物结算去重、冷场上限）、4.2（人设/技能权限/策略试算/无 FAQ 聊天/业务缺依据/注入/撤权/迟到回复/人工例外超时）、4.3（获准本机 30 分钟混合场：随机讲述、真实问题、句末插播、设备完播、归位、停止、复盘）、5.1（大纲→逐段审查→点题改票→平票→撤销→旧分支零出声）、5.2（额度耗尽与生成失败→备用授权/正常收尾/知识隔离）、6.1（跨场续讲、同名异人、无 UID、跨房、纠错、遗忘、预取失效）、6.2（D03 四类崩溃点真实重启/强杀与去重事务）、7.1（设备时钟停止、模型卡死、数据库锁、无人响应、硬截止、恢复重检并记录静音延迟）、7.2（复盘实际调用/失败/费用/脱敏/证据范围；回滚演习确认新增事实不丢失）、8.2（真实插播、归位、静音、画面丢失、旧 epoch 拒绝，保留帧序列与采样时钟）、9.1（WebView2 宿主 1440×900/1280×800/1024×768 与 125%/150% 缩放，见 §2）、9.2（10 分钟基线→30 分钟混合→2 小时干预→4–8 小时长稳）、9.3（本核对表落地为操作员勾选与放行记录）。
-- 各实施包：`introduce-live-director` 2.2/2.3、`add-narrative-library` 3.1、`orchestrate-live-interaction` 2.2、`add-storytelling-skill` 2.3/2.4、`persist-story-and-viewer-memory` 2.3、`add-unattended-safety` 2.3、`bind-director-to-avatar` 2.3、`qualify-autonomous-live` 1.2/2.3/3.1–3.3。
+- 各实施包：`introduce-live-director` 2.2/2.3、`orchestrate-live-interaction` 2.2、`add-storytelling-skill` 2.3/2.4、`persist-story-and-viewer-memory` 2.3、`add-unattended-safety` 2.3、`bind-director-to-avatar` 2.3、`qualify-autonomous-live` 1.2/2.3/3.1–3.3。（`add-narrative-library` 3.1 已于 2026-12-27 勾选并归档为 `openspec/changes/archive/2026-12-27-add-narrative-library/`，见 [P2 归档记录](2026-12-27-v61-p2-archive.md)。）
 
 ## 5. 放行判据与收口
 
