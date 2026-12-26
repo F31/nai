@@ -1,3 +1,7 @@
+## 2026-12-26 P6 无人值守安全与证据复盘
+
+独立包 `add-unattended-safety` 新增纯 Rust `v561_unattended_safety.rs` 与 `v561_session_evidence.rs`：启动前五项闭世界校验、固定硬截止与媒体租约、五类故障注入到期静音与延迟记账、恢复全项重检且核验后仍须显式武装（不自动恢复公开输出）、人工例外超时与预算耗尽预设出口、本场批量授权与禁止自动付费重试；证据台账关联场次/策略版本/请求/事件/回执/终止原因，五层证据闭世界（本机完播不标记 OBS、平台或观众端），单条请求追踪、调用与失败分别计数、未知费用不为零与加盐脱敏导出。宿主接入 CAS 设置与 `v561_unattended_safety`、`v561_session_evidence` 命令面，UI04 增加「无人值守」「复盘证据」分区。clippy（含 `--tests`）、148 项桌面串行回归、隔离冒烟、前端检查/构建、schema、OpenSpec 203/0 通过；真实故障场次与真实复盘/回滚演习待执行。详见 [P6 实施记录](reports/2026-12-26-v61-p6-unattended.md)。
+
 ## 2026-12-26 P5 七域记忆与提交前断点
 
 独立包 `persist-story-and-viewer-memory` 新增纯 Rust `v561_seven_domain_memory.rs` 与 `v561_playback_checkpoint.rs`：七域隔离、观众三元组身份与无 UID 临时上下文、纠错遗忘与预取失效、已播事实只追加、`Complete` 续讲游标；D03 四类崩溃点注入、清退/部分位置/未知处置与 `(task_id, epoch)` 去重事务。宿主接入 CAS 设置、命令面与 UI04「记忆」面板；故事预取绑定记忆代次。clippy（含 `--tests`）、132 项桌面串行回归、隔离冒烟、前端检查/构建、schema、OpenSpec 202/0 通过；真实场次与真实重启崩溃验证待执行。提交 `099ed71` 已推送，CI run `51930863344` 双平台 `completed/success`（40 位 `head_sha` 一致、22 步按名字全绿、窗口约 23.6 分钟）。详见 [P5 实施记录](reports/2026-12-26-v61-p5-memory.md)。

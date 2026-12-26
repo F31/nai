@@ -2340,6 +2340,336 @@ export function SevenDomainMemoryPanel() {
     </div>;
 }
 
+interface SafetyView {
+    lifecycle: string | null;
+    session_id: string | null;
+    policy: { call_cap: number; media_lease_ms: number; fault_grace_ms: number; human_exception_timeout_ms: number } | null;
+    hard_deadline_at_ms: number | null;
+    output: string;
+    lease_expires_at_ms: number | null;
+    lease_epoch: number;
+    recovery: string;
+    active_fault: string | null;
+    silences: Array<{cause: string; due_at_ms: number; applied_at_ms: number; latency_ms: number}>;
+    max_silence_latency_ms: number;
+    outcomes: Array<{trigger: string; action: string; at_ms: number}>;
+    calls_used: number;
+    calls_failed: number;
+    calls_unknown_cost: number;
+    batch_authorized: boolean;
+}
+
+interface SafetyResponse {
+    view: SafetyView;
+    call_id?: number;
+}
+
+export function UnattendedSafetyPanel() {
+    const [safety, setSafety] = useState<SafetyResponse | null>(null);
+    const [sessionId, setSessionId] = useState('');
+    const [deadlineSec, setDeadlineSec] = useState('60');
+    const [leaseMs, setLeaseMs] = useState('2000');
+    const [graceMs, setGraceMs] = useState('1500');
+    const [exceptionMs, setExceptionMs] = useState('30000');
+    const [callCap, setCallCap] = useState('200');
+    const [onTimeout, setOnTimeout] = useState('skip');
+    const [onBudget, setOnBudget] = useState('fallback');
+    const [batchAuthorized, setBatchAuthorized] = useState(false);
+    const [clockValid, setClockValid] = useState(true);
+    const [routeReady, setRouteReady] = useState(true);
+    const [authorized, setAuthorized] = useState(true);
+    const [contentAvailable, setContentAvailable] = useState(true);
+    const [capRemaining, setCapRemaining] = useState('200');
+    const [faultKind, setFaultKind] = useState('model-hung');
+    const [recoverEpoch, setRecoverEpoch] = useState('');
+    const [purpose, setPurpose] = useState('reply');
+    const [callKind, setCallKind] = useState('single');
+    const [retryOf, setRetryOf] = useState('');
+    const [callId, setCallId] = useState('');
+    const [callStatus, setCallStatus] = useState('completed');
+    const [knownCost, setKnownCost] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+
+    async function applySafety(request: Record<string, unknown>) {
+        if (!native) return;
+        setBusy(true);
+        setError('');
+        try {
+            setSafety(await native.core.invoke<SafetyResponse>('v561_unattended_safety', {request}));
+        } catch (reason) {
+            setError(message(reason));
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    useEffect(() => { void applySafety({action: 'status'}); }, []);
+    const view = safety?.view;
+    const preflight = {clock_valid: clockValid, route_ready: routeReady, authorized,
+        content_available: contentAvailable, call_cap_remaining: Number(capRemaining.trim() || 0)};
+
+    return <div className="card">
+        <h2>无人值守（S01 独立静音与恢复重检）</h2>
+        <p className="hint">启动前五项校验缺一不可；硬截止与媒体租约只认注入时钟，不等待 UI、数据库或模型。静音后恢复必须重检全部前提与 epoch，核验通过仍保持静音，必须显式武装才会恢复公开输出。</p>
+        <h3>启动前校验</h3>
+        <div className="actions">
+            <label htmlFor="safety-session">场次 ID</label>
+            <input id="safety-session" value={sessionId} onChange={e => setSessionId(e.target.value)} disabled={busy}/>
+            <label htmlFor="safety-clock"><input id="safety-clock" type="checkbox" checked={clockValid} onChange={e => setClockValid(e.target.checked)} disabled={busy}/> 时间有效</label>
+            <label htmlFor="safety-route"><input id="safety-route" type="checkbox" checked={routeReady} onChange={e => setRouteReady(e.target.checked)} disabled={busy}/> 路线就绪</label>
+            <label htmlFor="safety-auth"><input id="safety-auth" type="checkbox" checked={authorized} onChange={e => setAuthorized(e.target.checked)} disabled={busy}/> 已授权</label>
+            <label htmlFor="safety-content"><input id="safety-content" type="checkbox" checked={contentAvailable} onChange={e => setContentAvailable(e.target.checked)} disabled={busy}/> 内容可用</label>
+            <label htmlFor="safety-cap-remaining">调用上限余量</label>
+            <input id="safety-cap-remaining" value={capRemaining} onChange={e => setCapRemaining(e.target.value)} disabled={busy}/>
+        </div>
+        <div className="actions">
+            <label htmlFor="safety-deadline">硬截止秒数</label>
+            <input id="safety-deadline" value={deadlineSec} onChange={e => setDeadlineSec(e.target.value)} disabled={busy}/>
+            <label htmlFor="safety-lease">租约毫秒</label>
+            <input id="safety-lease" value={leaseMs} onChange={e => setLeaseMs(e.target.value)} disabled={busy}/>
+            <label htmlFor="safety-grace">故障宽限毫秒</label>
+            <input id="safety-grace" value={graceMs} onChange={e => setGraceMs(e.target.value)} disabled={busy}/>
+            <label htmlFor="safety-exception">人工例外超时毫秒</label>
+            <input id="safety-exception" value={exceptionMs} onChange={e => setExceptionMs(e.target.value)} disabled={busy}/>
+            <label htmlFor="safety-cap">调用上限</label>
+            <input id="safety-cap" value={callCap} onChange={e => setCallCap(e.target.value)} disabled={busy}/>
+        </div>
+        <div className="actions">
+            <label htmlFor="safety-timeout-preset">超时出口</label>
+            <select id="safety-timeout-preset" value={onTimeout} onChange={e => setOnTimeout(e.target.value)} disabled={busy}>
+                {['skip', 'fallback', 'end'].map(item => <option key={item} value={item}>{item}</option>)}
+            </select>
+            <label htmlFor="safety-budget-preset">预算耗尽出口</label>
+            <select id="safety-budget-preset" value={onBudget} onChange={e => setOnBudget(e.target.value)} disabled={busy}>
+                {['skip', 'fallback', 'end'].map(item => <option key={item} value={item}>{item}</option>)}
+            </select>
+            <label htmlFor="safety-batch"><input id="safety-batch" type="checkbox" checked={batchAuthorized} onChange={e => setBatchAuthorized(e.target.checked)} disabled={busy}/> 本场明确授权批量调用</label>
+        </div>
+        <div className="actions">
+            <button type="button" disabled={!native || busy || !sessionId.trim()}
+                onClick={() => void applySafety({action: 'begin', session_id: sessionId.trim(),
+                    hard_deadline_ms: Date.now() + Number(deadlineSec.trim()) * 1000,
+                    media_lease_ms: Number(leaseMs.trim()), fault_grace_ms: Number(graceMs.trim()),
+                    human_exception_timeout_ms: Number(exceptionMs.trim()), call_cap: Number(callCap.trim()),
+                    on_timeout: onTimeout, on_budget_exhausted: onBudget, batch_authorized: batchAuthorized,
+                    ...preflight})}>开始会话</button>
+            <button type="button" disabled={!native || busy}
+                onClick={() => void applySafety({action: 'arm', ...preflight})}>核验并显式武装</button>
+            <button type="button" disabled={!native || busy}
+                onClick={() => void applySafety({action: 'heartbeat'})}>刷新租约心跳</button>
+            <button type="button" disabled={!native || busy}
+                onClick={() => void applySafety({action: 'tick'})}>推进时钟</button>
+            <button type="button" disabled={!native || busy}
+                onClick={() => void applySafety({action: 'open-exception'})}>发起人工例外</button>
+        </div>
+        <h3>故障注入与恢复</h3>
+        <div className="actions">
+            <label htmlFor="safety-fault">故障类型</label>
+            <select id="safety-fault" value={faultKind} onChange={e => setFaultKind(e.target.value)} disabled={busy}>
+                {['clock-stopped', 'model-hung', 'database-locked', 'media-lost', 'no-response'].map(item => <option key={item} value={item}>{item}</option>)}
+            </select>
+            <button type="button" disabled={!native || busy}
+                onClick={() => void applySafety({action: 'fault', kind: faultKind})}>注入故障</button>
+            <label htmlFor="safety-recover-epoch">恢复 epoch</label>
+            <input id="safety-recover-epoch" value={recoverEpoch} onChange={e => setRecoverEpoch(e.target.value)} placeholder={String(view?.lease_epoch ?? '')} disabled={busy}/>
+            <button type="button" disabled={!native || busy || !recoverEpoch.trim()}
+                onClick={() => void applySafety({action: 'recover', epoch: Number(recoverEpoch.trim()), ...preflight})}>重新核验恢复</button>
+        </div>
+        <h3>调用预算与结果</h3>
+        <div className="actions">
+            <label htmlFor="safety-purpose">用途</label>
+            <input id="safety-purpose" value={purpose} onChange={e => setPurpose(e.target.value)} disabled={busy}/>
+            <label htmlFor="safety-call-kind">调用类型</label>
+            <select id="safety-call-kind" value={callKind} onChange={e => setCallKind(e.target.value)} disabled={busy}>
+                {['single', 'batch'].map(item => <option key={item} value={item}>{item}</option>)}
+            </select>
+            <label htmlFor="safety-retry-of">重试原调用（自动付费重试禁用）</label>
+            <input id="safety-retry-of" value={retryOf} onChange={e => setRetryOf(e.target.value)} placeholder="留空" disabled={busy}/>
+            <button type="button" disabled={!native || busy || !purpose.trim()}
+                onClick={() => void applySafety({action: 'spend-call', purpose: purpose.trim(), kind: callKind,
+                    retry_of: retryOf.trim() ? Number(retryOf.trim()) : null})}>申请调用预算</button>
+        </div>
+        <div className="actions">
+            <label htmlFor="safety-call-id">调用 ID</label>
+            <input id="safety-call-id" value={callId} onChange={e => setCallId(e.target.value)} placeholder={safety?.call_id !== undefined ? String(safety.call_id) : '申请后回填'} disabled={busy}/>
+            <label htmlFor="safety-call-status">结果</label>
+            <select id="safety-call-status" value={callStatus} onChange={e => setCallStatus(e.target.value)} disabled={busy}>
+                {['completed', 'failed'].map(item => <option key={item} value={item}>{item}</option>)}
+            </select>
+            <label htmlFor="safety-known-cost">已知费用（微元，留空为未知）</label>
+            <input id="safety-known-cost" value={knownCost} onChange={e => setKnownCost(e.target.value)} disabled={busy}/>
+            <button type="button" disabled={!native || busy || !callId.trim()}
+                onClick={() => void applySafety({action: 'finish-call', call_id: Number(callId.trim()), status: callStatus,
+                    known_cost_micros: knownCost.trim() ? Number(knownCost.trim()) : null})}>归集调用结果</button>
+        </div>
+        {view && <>
+            <p role="status">生命周期 {view.lifecycle ?? '未开始'} · 输出 {view.output} · 恢复 {view.recovery} · epoch {view.lease_epoch}
+                {view.hard_deadline_at_ms ? ` · 硬截止 ${view.hard_deadline_at_ms}` : ''}
+                {view.lease_expires_at_ms ? ` · 租约到期 ${view.lease_expires_at_ms}` : ''}</p>
+            <p role="status">调用已用 {view.calls_used}{view.policy ? `/${view.policy.call_cap}` : ''} · 失败 {view.calls_failed} · 未知费用 {view.calls_unknown_cost} · 批量授权 {view.batch_authorized ? '是' : '否'}</p>
+            <p role="status">最大静音延迟 {view.max_silence_latency_ms} 毫秒 · 静音记录 {view.silences.length} 条</p>
+            {view.silences.map((record, index) => <p key={index} role="status">{record.cause} · 到期 {record.due_at_ms} · 执行 {record.applied_at_ms} · 延迟 {record.latency_ms} 毫秒</p>)}
+            {view.outcomes.map((record, index) => <p key={index} role="status">出口 {record.trigger} → {record.action}</p>)}
+        </>}
+        {error && <p role="alert">{error}</p>}
+    </div>;
+}
+
+interface EvidenceView {
+    session: {session_id: string; policy_version: number; started_at_ms: number; terminated_reason: string | null} | null;
+    layers: Array<{layer: string; received: number; returned: number; failed: number; certified: boolean}>;
+    confirmed_layers: string[];
+    call_summary: {total: number; completed: number; failed: number; unknown_cost_count: number};
+    cost_display: string;
+    event_count: number;
+    request_ids: string[];
+    termination_reason: string | null;
+}
+
+interface EvidenceResponse {
+    view: EvidenceView;
+    trace?: unknown;
+    export?: unknown;
+}
+
+export function SessionEvidencePanel() {
+    const [response, setResponse] = useState<EvidenceResponse | null>(null);
+    const [sessionId, setSessionId] = useState('');
+    const [policyVersion, setPolicyVersion] = useState('1');
+    const [reason, setReason] = useState('operator-stop');
+    const [requestId, setRequestId] = useState('');
+    const [stage, setStage] = useState('received');
+    const [layer, setLayer] = useState('local');
+    const [decision, setDecision] = useState('reply');
+    const [detail, setDetail] = useState('danmaku:v1:1');
+    const [samples, setSamples] = useState('');
+    const [failedAt, setFailedAt] = useState('');
+    const [actorUid, setActorUid] = useState('');
+    const [nickname, setNickname] = useState('');
+    const [comment, setComment] = useState('');
+    const [callRequest, setCallRequest] = useState('');
+    const [callLayer, setCallLayer] = useState('local');
+    const [callStatus, setCallStatus] = useState('completed');
+    const [callCost, setCallCost] = useState('');
+    const [traceRequest, setTraceRequest] = useState('');
+    const [salt, setSalt] = useState('');
+    const [exportRequest, setExportRequest] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+
+    async function applyEvidence(request: Record<string, unknown>) {
+        if (!native) return;
+        setBusy(true);
+        setError('');
+        try {
+            setResponse(await native.core.invoke<EvidenceResponse>('v561_session_evidence', {request}));
+        } catch (reason) {
+            setError(message(reason));
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    useEffect(() => { void applyEvidence({action: 'status'}); }, []);
+    const view = response?.view;
+
+    return <div className="card">
+        <h2>复盘证据（S02 关联、追踪与脱敏导出）</h2>
+        <p className="hint">证据按模拟、本机、OBS、平台、观众端五层标记；仅本机完播不会标记更高层。调用与失败分别计数，存在未知费用时以未知形态显示，不显示为零。导出前对身份加盐伪名化并脱敏评论正文。</p>
+        <div className="actions">
+            <label htmlFor="evidence-session">场次 ID</label>
+            <input id="evidence-session" value={sessionId} onChange={e => setSessionId(e.target.value)} disabled={busy}/>
+            <label htmlFor="evidence-policy">策略版本</label>
+            <input id="evidence-policy" value={policyVersion} onChange={e => setPolicyVersion(e.target.value)} disabled={busy}/>
+            <button type="button" disabled={!native || busy || !sessionId.trim()}
+                onClick={() => void applyEvidence({action: 'start-session', session_id: sessionId.trim(), policy_version: Number(policyVersion.trim())})}>开始场次台账</button>
+            <label htmlFor="evidence-reason">终止原因</label>
+            <input id="evidence-reason" value={reason} onChange={e => setReason(e.target.value)} disabled={busy}/>
+            <button type="button" disabled={!native || busy || !reason.trim()}
+                onClick={() => void applyEvidence({action: 'terminate', reason: reason.trim()})}>记录终止原因</button>
+        </div>
+        <h3>记录阶段事件</h3>
+        <div className="actions">
+            <label htmlFor="evidence-request">请求 ID</label>
+            <input id="evidence-request" value={requestId} onChange={e => setRequestId(e.target.value)} disabled={busy}/>
+            <label htmlFor="evidence-stage">阶段</label>
+            <select id="evidence-stage" value={stage} onChange={e => setStage(e.target.value)} disabled={busy}>
+                {['received', 'decided', 'permitted', 'sampled', 'returned', 'failed'].map(item => <option key={item} value={item}>{item}</option>)}
+            </select>
+            <label htmlFor="evidence-layer">证据层</label>
+            <select id="evidence-layer" value={layer} onChange={e => setLayer(e.target.value)} disabled={busy}>
+                {['simulated', 'local', 'obs', 'platform', 'audience'].map(item => <option key={item} value={item}>{item}</option>)}
+            </select>
+            <label htmlFor="evidence-decision">判断</label>
+            <input id="evidence-decision" value={decision} onChange={e => setDecision(e.target.value)} disabled={busy}/>
+            <label htmlFor="evidence-detail">系统详情</label>
+            <input id="evidence-detail" value={detail} onChange={e => setDetail(e.target.value)} disabled={busy}/>
+            <label htmlFor="evidence-samples">设备采样数</label>
+            <input id="evidence-samples" value={samples} onChange={e => setSamples(e.target.value)} placeholder="留空" disabled={busy}/>
+            <label htmlFor="evidence-failed-at">失败所在阶段</label>
+            <select id="evidence-failed-at" value={failedAt} onChange={e => setFailedAt(e.target.value)} disabled={busy}>
+                {['', 'received', 'decided', 'permitted', 'sampled'].map(item => <option key={item} value={item}>{item || '不适用'}</option>)}
+            </select>
+        </div>
+        <div className="actions">
+            <label htmlFor="evidence-uid">观众 UID（内部保存，导出脱敏）</label>
+            <input id="evidence-uid" value={actorUid} onChange={e => setActorUid(e.target.value)} disabled={busy}/>
+            <label htmlFor="evidence-nick">观众昵称（内部保存，导出脱敏）</label>
+            <input id="evidence-nick" value={nickname} onChange={e => setNickname(e.target.value)} disabled={busy}/>
+            <label htmlFor="evidence-comment">评论正文（内部保存，导出脱敏）</label>
+            <input id="evidence-comment" value={comment} onChange={e => setComment(e.target.value)} disabled={busy}/>
+            <button type="button" disabled={!native || busy || !requestId.trim()}
+                onClick={() => void applyEvidence({action: 'record-event', request_id: requestId.trim(), stage, layer,
+                    decision: decision.trim() || null, detail, device_samples: samples.trim() ? Number(samples.trim()) : null,
+                    failed_at: failedAt || null, actor_uid: actorUid.trim() || null, actor_nickname: nickname.trim() || null,
+                    comment_text: comment.trim() || null})}>记录事件</button>
+        </div>
+        <h3>调用与导出</h3>
+        <div className="actions">
+            <label htmlFor="evidence-call-request">调用请求 ID</label>
+            <input id="evidence-call-request" value={callRequest} onChange={e => setCallRequest(e.target.value)} disabled={busy}/>
+            <label htmlFor="evidence-call-layer">调用层</label>
+            <select id="evidence-call-layer" value={callLayer} onChange={e => setCallLayer(e.target.value)} disabled={busy}>
+                {['simulated', 'local', 'obs', 'platform', 'audience'].map(item => <option key={item} value={item}>{item}</option>)}
+            </select>
+            <label htmlFor="evidence-call-status">调用结果</label>
+            <select id="evidence-call-status" value={callStatus} onChange={e => setCallStatus(e.target.value)} disabled={busy}>
+                {['completed', 'failed'].map(item => <option key={item} value={item}>{item}</option>)}
+            </select>
+            <label htmlFor="evidence-call-cost">已知费用（微元，留空为未知）</label>
+            <input id="evidence-call-cost" value={callCost} onChange={e => setCallCost(e.target.value)} disabled={busy}/>
+            <button type="button" disabled={!native || busy || !callRequest.trim()}
+                onClick={() => void applyEvidence({action: 'record-call', request_id: callRequest.trim(), layer: callLayer,
+                    status: callStatus, known_cost_micros: callCost.trim() ? Number(callCost.trim()) : null})}>记录调用</button>
+        </div>
+        <div className="actions">
+            <label htmlFor="evidence-trace">追踪请求 ID</label>
+            <input id="evidence-trace" value={traceRequest} onChange={e => setTraceRequest(e.target.value)} disabled={busy}/>
+            <button type="button" disabled={!native || busy || !traceRequest.trim()}
+                onClick={() => void applyEvidence({action: 'trace', request_id: traceRequest.trim()})}>追踪收件到归位或失败</button>
+            <label htmlFor="evidence-salt">脱敏盐</label>
+            <input id="evidence-salt" value={salt} onChange={e => setSalt(e.target.value)} disabled={busy}/>
+            <label htmlFor="evidence-export-request">导出附带追踪（可选）</label>
+            <input id="evidence-export-request" value={exportRequest} onChange={e => setExportRequest(e.target.value)} disabled={busy}/>
+            <button type="button" disabled={!native || busy || !salt.trim()}
+                onClick={() => void applyEvidence({action: 'export-redacted', salt: salt.trim(), request_id: exportRequest.trim() || null})}>脱敏导出</button>
+        </div>
+        {view && <>
+            <p role="status">场次 {view.session?.session_id ?? '未开始'} · 策略版本 {view.session?.policy_version ?? '-'} · 事件 {view.event_count} · 终止原因 {view.termination_reason ?? '进行中'}</p>
+            <p role="status">调用 {view.call_summary.total}（完成 {view.call_summary.completed} / 失败 {view.call_summary.failed}）· 费用 {view.cost_display}</p>
+            <p role="status">已确认层 {view.confirmed_layers.length ? view.confirmed_layers.join('、') : '无'}</p>
+            <ul>
+                {view.layers.map(status => <li key={status.layer}>{status.layer} · 收件 {status.received} · 归位 {status.returned} · 失败 {status.failed} · {status.certified ? '已确认' : '未确认'}</li>)}
+            </ul>
+            {view.request_ids.length > 0 && <p role="status">可追踪请求：{view.request_ids.join('、')}</p>}
+        </>}
+        {response?.trace !== undefined && <details open><summary>追踪结果</summary><pre>{JSON.stringify(response.trace, null, 2)}</pre></details>}
+        {response?.export !== undefined && <details open><summary>脱敏导出</summary><pre>{JSON.stringify(response.export, null, 2)}</pre></details>}
+        {error && <p role="alert">{error}</p>}
+    </div>;
+}
+
 const settingsSections = [
     ['platform', '直播平台'],
     ['models', '模型'],
@@ -2347,6 +2677,8 @@ const settingsSections = [
     ['narrative', '内容库'],
     ['story', 'AI 创作'],
     ['memory', '记忆'],
+    ['safety', '无人值守'],
+    ['evidence', '复盘证据'],
     ['video', '视频库'],
 ] as const;
 type SettingsSection = typeof settingsSections[number][0];
@@ -2368,6 +2700,8 @@ export function WorkbenchSettings({video}: {video: ReactNode}) {
         narrative: <NarrativeLibraryPanel/>,
         story: <StorySkillPanel/>,
         memory: <SevenDomainMemoryPanel/>,
+        safety: <UnattendedSafetyPanel/>,
+        evidence: <SessionEvidencePanel/>,
         video: <VideoLibrary/>,
     };
 

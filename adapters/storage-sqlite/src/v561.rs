@@ -147,6 +147,8 @@ pub enum V561WorkbenchSetting {
     StorySkill,
     SevenDomainMemory,
     PlaybackCheckpoint,
+    UnattendedSafety,
+    SessionEvidence,
 }
 
 impl V561WorkbenchSetting {
@@ -173,6 +175,8 @@ impl V561WorkbenchSetting {
             Self::StorySkill => "workbench.story_skill",
             Self::SevenDomainMemory => "workbench.seven_domain_memory",
             Self::PlaybackCheckpoint => "workbench.playback_checkpoint",
+            Self::UnattendedSafety => "workbench.unattended_safety",
+            Self::SessionEvidence => "workbench.session_evidence",
         }
     }
 }

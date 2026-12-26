@@ -23,6 +23,8 @@ mod v561_narrative_library;
 mod v561_storytelling_skill;
 mod v561_seven_domain_memory;
 mod v561_playback_checkpoint;
+mod v561_unattended_safety;
+mod v561_session_evidence;
 mod v561_gift_thanks;
 mod v561_viewer_memory;
 #[cfg(test)]
@@ -50,6 +52,13 @@ use v561_seven_domain_memory::{
 };
 use v561_storytelling_skill::{
     Config as StoryConfig, FallbackDecision, StoryGenerator, StorySkill, StoryStore, VoteOutcome,
+};
+use v561_unattended_safety::{
+    CallKind as SafetyCallKind, CallStatus as SafetyCallStatus, FallbackAction, FaultKind,
+    PreflightInput, SafetyPolicy, UnattendedSafety,
+};
+use v561_session_evidence::{
+    CallStatus as EvidenceCallStatus, EvidenceLayer, EventInput, SessionEvidence, TraceStage,
 };
 
 fn data_path(data: &V561DataRoot, path: &str) -> Result<PathBuf, String> {
@@ -255,6 +264,62 @@ fn save_playback_checkpoint(
         .map_err(|_| "CHECKPOINT_IO".to_owned())?
     {
         return Err("CHECKPOINT_CONFLICT".to_owned());
+    }
+    Ok(())
+}
+
+fn unattended_safety(data: &V561DataRoot) -> std::result::Result<UnattendedSafety, String> {
+    let stored = data
+        .workbench_setting(V561WorkbenchSetting::UnattendedSafety)
+        .map_err(|_| "SAFETY_IO".to_owned())?;
+    UnattendedSafety::open(stored).map_err(|code| code.to_owned())
+}
+
+fn save_unattended_safety(
+    data: &V561DataRoot,
+    safety: &UnattendedSafety,
+) -> std::result::Result<(), String> {
+    let expected = data
+        .workbench_setting(V561WorkbenchSetting::UnattendedSafety)
+        .map_err(|_| "SAFETY_IO".to_owned())?;
+    let value = safety.persist().map_err(|code| code.to_owned())?;
+    if !data
+        .compare_workbench_setting(
+            V561WorkbenchSetting::UnattendedSafety,
+            expected.as_ref(),
+            &value,
+        )
+        .map_err(|_| "SAFETY_IO".to_owned())?
+    {
+        return Err("SAFETY_CONFLICT".to_owned());
+    }
+    Ok(())
+}
+
+fn session_evidence(data: &V561DataRoot) -> std::result::Result<SessionEvidence, String> {
+    let stored = data
+        .workbench_setting(V561WorkbenchSetting::SessionEvidence)
+        .map_err(|_| "EVIDENCE_IO".to_owned())?;
+    SessionEvidence::open(stored).map_err(|code| code.to_owned())
+}
+
+fn save_session_evidence(
+    data: &V561DataRoot,
+    evidence: &SessionEvidence,
+) -> std::result::Result<(), String> {
+    let expected = data
+        .workbench_setting(V561WorkbenchSetting::SessionEvidence)
+        .map_err(|_| "EVIDENCE_IO".to_owned())?;
+    let value = evidence.persist().map_err(|code| code.to_owned())?;
+    if !data
+        .compare_workbench_setting(
+            V561WorkbenchSetting::SessionEvidence,
+            expected.as_ref(),
+            &value,
+        )
+        .map_err(|_| "EVIDENCE_IO".to_owned())?
+    {
+        return Err("EVIDENCE_CONFLICT".to_owned());
     }
     Ok(())
 }
@@ -4918,6 +4983,343 @@ fn v561_playback_checkpoint_command(
     })
 }
 
+#[derive(serde::Deserialize)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+enum SafetyRequest {
+    Status,
+    Begin {
+        session_id: String,
+        hard_deadline_ms: u64,
+        media_lease_ms: u64,
+        fault_grace_ms: u64,
+        human_exception_timeout_ms: u64,
+        call_cap: u64,
+        on_timeout: FallbackAction,
+        on_budget_exhausted: FallbackAction,
+        batch_authorized: bool,
+        clock_valid: bool,
+        route_ready: bool,
+        authorized: bool,
+        content_available: bool,
+        call_cap_remaining: u64,
+    },
+    Arm {
+        clock_valid: bool,
+        route_ready: bool,
+        authorized: bool,
+        content_available: bool,
+        call_cap_remaining: u64,
+    },
+    Heartbeat,
+    Fault {
+        kind: FaultKind,
+    },
+    OpenException,
+    Tick,
+    Recover {
+        epoch: u64,
+        clock_valid: bool,
+        route_ready: bool,
+        authorized: bool,
+        content_available: bool,
+        call_cap_remaining: u64,
+    },
+    SpendCall {
+        purpose: String,
+        kind: SafetyCallKind,
+        retry_of: Option<u64>,
+    },
+    FinishCall {
+        call_id: u64,
+        status: SafetyCallStatus,
+        known_cost_micros: Option<u64>,
+    },
+}
+
+#[derive(serde::Serialize)]
+struct SafetyResponse {
+    view: serde_json::Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    call_id: Option<u64>,
+}
+
+#[tauri::command]
+fn v561_unattended_safety(
+    request: SafetyRequest,
+    live: tauri::State<Live>,
+) -> Result<SafetyResponse, String> {
+    let data = live.data.as_ref().map_err(|error| error.clone())?;
+    let now = wall_clock_ms();
+    let mut safety = unattended_safety(data)?;
+    let result = (|| -> std::result::Result<Option<u64>, String> {
+        Ok(match request {
+            SafetyRequest::Status => None,
+            SafetyRequest::Begin {
+                session_id,
+                hard_deadline_ms,
+                media_lease_ms,
+                fault_grace_ms,
+                human_exception_timeout_ms,
+                call_cap,
+                on_timeout,
+                on_budget_exhausted,
+                batch_authorized,
+                clock_valid,
+                route_ready,
+                authorized,
+                content_available,
+                call_cap_remaining,
+            } => {
+                safety
+                    .begin_session(
+                        &session_id,
+                        SafetyPolicy {
+                            media_lease_ms,
+                            fault_grace_ms,
+                            human_exception_timeout_ms,
+                            call_cap,
+                            on_timeout,
+                            on_budget_exhausted,
+                            batch_authorized,
+                        },
+                        hard_deadline_ms,
+                        PreflightInput {
+                            clock_valid,
+                            route_ready,
+                            authorized,
+                            content_available,
+                            call_cap_remaining,
+                        },
+                        now,
+                    )
+                    .map_err(|code| code.to_owned())?;
+                None
+            }
+            SafetyRequest::Arm {
+                clock_valid,
+                route_ready,
+                authorized,
+                content_available,
+                call_cap_remaining,
+            } => {
+                safety
+                    .arm_public_output(
+                        PreflightInput {
+                            clock_valid,
+                            route_ready,
+                            authorized,
+                            content_available,
+                            call_cap_remaining,
+                        },
+                        now,
+                    )
+                    .map_err(|code| code.to_owned())?;
+                None
+            }
+            SafetyRequest::Heartbeat => {
+                safety.heartbeat(now).map_err(|code| code.to_owned())?;
+                None
+            }
+            SafetyRequest::Fault { kind } => {
+                safety.report_fault(kind, now).map_err(|code| code.to_owned())?;
+                None
+            }
+            SafetyRequest::OpenException => {
+                safety
+                    .open_human_exception(now)
+                    .map_err(|code| code.to_owned())?;
+                None
+            }
+            SafetyRequest::Tick => {
+                safety.tick(now).map_err(|code| code.to_owned())?;
+                None
+            }
+            SafetyRequest::Recover {
+                epoch,
+                clock_valid,
+                route_ready,
+                authorized,
+                content_available,
+                call_cap_remaining,
+            } => {
+                safety
+                    .recover(
+                        PreflightInput {
+                            clock_valid,
+                            route_ready,
+                            authorized,
+                            content_available,
+                            call_cap_remaining,
+                        },
+                        epoch,
+                        now,
+                    )
+                    .map_err(|code| code.to_owned())?;
+                None
+            }
+            SafetyRequest::SpendCall {
+                purpose,
+                kind,
+                retry_of,
+            } => Some(
+                safety
+                    .spend_call(&purpose, kind, retry_of, now)
+                    .map_err(|code| code.to_owned())?,
+            ),
+            SafetyRequest::FinishCall {
+                call_id,
+                status,
+                known_cost_micros,
+            } => {
+                safety
+                    .finish_call(call_id, status, known_cost_micros, now)
+                    .map_err(|code| code.to_owned())?;
+                None
+            }
+        })
+    })();
+    let save = save_unattended_safety(data, &safety);
+    let call_id = result?;
+    save?;
+    Ok(SafetyResponse {
+        view: serde_json::to_value(safety.view()).map_err(|_| "SAFETY_IO")?,
+        call_id,
+    })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+enum EvidenceRequest {
+    Status,
+    StartSession {
+        session_id: String,
+        policy_version: u32,
+    },
+    Terminate {
+        reason: String,
+    },
+    RecordEvent {
+        request_id: String,
+        stage: TraceStage,
+        layer: EvidenceLayer,
+        decision: Option<String>,
+        detail: String,
+        device_samples: Option<u64>,
+        failed_at: Option<TraceStage>,
+        actor_uid: Option<String>,
+        actor_nickname: Option<String>,
+        comment_text: Option<String>,
+    },
+    RecordCall {
+        request_id: String,
+        layer: EvidenceLayer,
+        status: EvidenceCallStatus,
+        known_cost_micros: Option<u64>,
+    },
+    Trace {
+        request_id: String,
+    },
+    ExportRedacted {
+        salt: String,
+        request_id: Option<String>,
+    },
+}
+
+#[derive(serde::Serialize)]
+struct EvidenceResponse {
+    view: serde_json::Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trace: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    export: Option<serde_json::Value>,
+}
+
+#[tauri::command]
+fn v561_session_evidence(
+    request: EvidenceRequest,
+    live: tauri::State<Live>,
+) -> Result<EvidenceResponse, String> {
+    let data = live.data.as_ref().map_err(|error| error.clone())?;
+    let now = wall_clock_ms();
+    let mut evidence = session_evidence(data)?;
+    let result = (|| -> std::result::Result<(Option<serde_json::Value>, Option<serde_json::Value>), String> {
+        let mut trace = None;
+        let mut export = None;
+        match request {
+            EvidenceRequest::Status => {}
+            EvidenceRequest::StartSession {
+                session_id,
+                policy_version,
+            } => {
+                evidence
+                    .start_session(&session_id, policy_version, now)
+                    .map_err(|code| code.to_owned())?;
+            }
+            EvidenceRequest::Terminate { reason } => {
+                evidence
+                    .terminate_session(&reason, now)
+                    .map_err(|code| code.to_owned())?;
+            }
+            EvidenceRequest::RecordEvent {
+                request_id,
+                stage,
+                layer,
+                decision,
+                detail,
+                device_samples,
+                failed_at,
+                actor_uid,
+                actor_nickname,
+                comment_text,
+            } => {
+                evidence.record_event(EventInput {
+                    request_id,
+                    stage,
+                    layer,
+                    decision,
+                    detail,
+                    device_samples,
+                    failed_at,
+                    actor_uid,
+                    actor_nickname,
+                    comment_text,
+                    now_ms: now,
+                })?;
+            }
+            EvidenceRequest::RecordCall {
+                request_id,
+                layer,
+                status,
+                known_cost_micros,
+            } => {
+                evidence
+                    .record_call(&request_id, layer, status, known_cost_micros, now)
+                    .map_err(|code| code.to_owned())?;
+            }
+            EvidenceRequest::Trace { request_id } => {
+                let report = evidence.trace(&request_id)?;
+                trace = Some(serde_json::to_value(report).map_err(|_| "EVIDENCE_IO")?);
+            }
+            EvidenceRequest::ExportRedacted { salt, request_id } => {
+                export = Some(
+                    evidence
+                        .export_redacted(&salt, request_id.as_deref())
+                        .map_err(|code| code.to_owned())?,
+                );
+            }
+        }
+        Ok((trace, export))
+    })();
+    let save = save_session_evidence(data, &evidence);
+    let (trace, export) = result?;
+    save?;
+    Ok(EvidenceResponse {
+        view: serde_json::to_value(evidence.view()).map_err(|_| "EVIDENCE_IO")?,
+        trace,
+        export,
+    })
+}
+
 #[tauri::command]
 fn v561_live_stop(live: tauri::State<Live>) {
     if let Ok(mut inbox) = live.live_inbox.lock() {
@@ -5809,6 +6211,8 @@ fn main() {
             v561_story_skill,
             v561_memory,
             v561_playback_checkpoint_command,
+            v561_unattended_safety,
+            v561_session_evidence,
             v561_local_scene,
             v561_live_start,
             v561_live_prepare_content,
