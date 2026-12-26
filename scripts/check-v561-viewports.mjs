@@ -93,7 +93,7 @@ const measureExpression = `(() => {
   const safety = buttons.filter(b => safetyPattern.test(b.text));
   const nav = document.querySelector('.live-navigation');
   const navStyle = nav ? getComputedStyle(nav) : null;
-  const grid = document.querySelector('.live-grid');
+  const grid = document.querySelector('.nightgrid');
   const gridStyle = grid ? getComputedStyle(grid) : null;
   const settingsLayout = document.querySelector('.settings-layout');
   const settingsStyle = settingsLayout ? getComputedStyle(settingsLayout) : null;
@@ -326,7 +326,7 @@ async function runOnCdp(cdp, url, hostLabel, results) {
   for (const page of pages) {
     if (page === 'settings') await switchPage(cdp, '设置');
     for (const scenario of scenarios) await captureScenario(cdp, scenario, page, results, hostLabel);
-    if (page === 'live') await switchPage(cdp, '直播');
+    if (page === 'live') await switchPage(cdp, '场控');
   }
   console.log(`[${hostLabel}] runtime exceptions: ${exceptions.length}${exceptions.length ? ' -> ' + exceptions.slice(0, 3).join('; ') : ''}`);
   return exceptions;

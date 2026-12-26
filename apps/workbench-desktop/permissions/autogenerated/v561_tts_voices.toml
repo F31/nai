@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-v561-tts-voices"
+description = "Enables the v561_tts_voices command without any pre-configured scope."
+commands.allow = ["v561_tts_voices"]
+
+[[permission]]
+identifier = "deny-v561-tts-voices"
+description = "Denies the v561_tts_voices command without any pre-configured scope."
+commands.deny = ["v561_tts_voices"]

@@ -1,11 +1,15 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),Module=require('node:module'),path=require('node:path'),ts=require('typescript');
 test('AV workbench renders explicit actions and browser preview never invokes models',()=>{
- const previous=global.window,oldTs=Module._extensions['.ts'];
+ const previous=global.window,oldTs=Module._extensions['.ts'],oldTsx=Module._extensions['.tsx'],oldResolve=Module._resolveFilename;
  global.window={};
- Module._extensions['.ts']=(module,file)=>module._compile(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,file);
+ const compile=(module,file)=>module._compile(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText,file);
+ Module._extensions['.ts']=compile;Module._extensions['.tsx']=compile;
+ const reactPath=require.resolve('react'),serverPath=require.resolve('react-dom/server');
+ Module._resolveFilename=function(request,parent,isMain,options){if(request==='react')return reactPath;if(request==='react-dom/server')return serverPath;return oldResolve.call(this,request,parent,isMain,options);};
+ for(const key of Object.keys(require.cache))if(key.startsWith(path.resolve('apps/workbench-desktop/ui')+path.sep))delete require.cache[key];
  try{
   const file=path.resolve('apps/workbench-desktop/ui/v561-voice.tsx');
-  const source=fs.readFileSync(file,'utf8').replace("import './v561-voice.css';",'').replace(/createRoot\(document\.getElementById\('root'\)!\)\.render\(<Voice\s*\/>\);/,'');
+  const source=fs.readFileSync(file,'utf8').replace("import './v561-voice.css';",'').replace(/^createRoot\(.*$/m,'');
   const compiled=new Module(file);compiled.filename=file;compiled.paths=Module._nodeModulePaths(path.dirname(file));
   const React=require('react');
   const ownRequire=Module.prototype.require.bind(compiled);
@@ -39,34 +43,24 @@ test('AV workbench renders explicit actions and browser preview never invokes mo
   assert.match(voiceSettings, /语音模型配置/);
   assert.match(voiceSettings, /设为默认/);
   assert.match(voiceSettings, /<button disabled="">检查语音服务<\/button>/);
-  const settings=require('react-dom/server').renderToStaticMarkup(React.createElement(compiled.exports.WorkbenchSettings));
-  assert.match(settings, /<nav[^>]*aria-label="设置菜单">.*直播平台.*aria-current="page">模型.*知识库.*视频库.*<\/nav>/);
-  assert.match(settings, /role="tab".*?aria-selected="true"[^>]*>TTS 语音模型/);
-  assert.match(settings, /role="tab".*?aria-selected="false"[^>]*>LLM 文本模型/);
-  assert.match(settings, /id="settings-panel-llm"[^>]*hidden=""><\/div>/);
-  assert.match(settings, /role="tab"[^>]*id="settings-tab-video"[^>]*>视频模型<\/button>/);
-  assert.match(settings, /id="settings-panel-video"[^>]*hidden=""><\/div>/);
+  const settings=require('react-dom/server').renderToStaticMarkup(React.createElement(compiled.exports.Voice));
+  assert.match(settings, /aria-label="主导航"/);
+  assert.match(settings, /aria-label="安全控制"/);
+  for(const label of ['场控','方案','智能体','内容','复盘','设置','本场直播','实时互动','自主导演','节目单','插播','内容库开播','演练','策略','弹幕桥设置','网页预览不会调用模型']) assert.ok(settings.includes(label),label);
+  for(const key of ['静音','接管','结束']){const at=settings.indexOf(key+ '</button>')>=0?settings.lastIndexOf('<button',settings.indexOf(key+'</button>')):-1;assert.ok(at>=0,key);assert.ok(settings.slice(at,settings.indexOf(key+'</button>')).includes('disabled'),key+' disabled in browser preview');}
+  assert.ok(!settings.includes('AI回答'));
   const library=require('react-dom/server').renderToStaticMarkup(React.createElement(compiled.exports.VideoLibrary));
   assert.match(library, /<select id="video-category-select" disabled="">/);
   assert.match(library, /<button type="button" disabled="">导入视频<\/button>/);
   assert.match(library, /选择本地目录/);
   assert.match(connections, /<button disabled="">保存配置<\/button>/);
-  for(const label of ['一键开始本机讲解','逐步彩排与播放','准备数字人','播放已备内容','生成并播放','停止','设置','网页预览不会调用模型'])assert.ok(html.includes(label),label);
-  assert.match(html, /<button class="primary" disabled="">一键开始本机讲解<\/button>/);
-  assert.match(html, /<button disabled="">私有试播<\/button>/);
-  assert.match(html, /<button disabled="">查已确认 FAQ<\/button>/);
-  assert.match(html, /<button disabled="">预判 FAQ<\/button>/);
-  assert.ok(html.includes('自动回复演练'));
-  assert.match(html, /<button disabled="">授权本机播报演练<\/button>/);
-  assert.match(html, /<button disabled="">提交模拟事件<\/button>/);
-  assert.match(html, /<button disabled="">开始已保存场次<\/button>/);
-  assert.match(html, /<button disabled="">复制已保存场次<\/button>/);
+  for(const label of ['场控','方案','智能体','内容','复盘','设置','本场直播','实时互动','自主导演','弹幕桥设置','网页预览不会调用模型'])assert.ok(html.includes(label),label);
+  assert.match(html, /aria-label="主导航"[^>]*>/);
+  assert.match(html, /aria-label="安全控制"[^>]*>/);
+  assert.ok(!html.includes('AI回答'));
   assert.match(compiled.exports.message('SCENE_FAQ_CHANGED'), /重新保存场次/);
-  assert.match(html, /<button disabled="">AI回答<\/button>/);
   assert.match(compiled.exports.message('FAQ_NO_MATCH'), /请人工回答/);
-  assert.match(html, /<button class="primary" disabled="">播放已备内容<\/button>/);
-  assert.ok(html.includes('准备讲解内容'));assert.match(compiled.exports.message('CONTENT_NOT_PREPARED'),/未自动生成/);
-  assert.ok(!html.includes('优先插播'));assert.ok(!html.includes('已就绪，点击试听'));
+  assert.match(compiled.exports.message('CONTENT_NOT_PREPARED'),/未自动生成/);
   assert.match(compiled.exports.message('CUDA_PREPARATION_FAILED'),/CUDA 模型预热失败/);
   assert.match(compiled.exports.message('HOST_MEMORY_EXHAUSTED'),/页面文件空间不足/);
   assert.match(compiled.exports.message('PREPARATION_TIMEOUT'),/准备超时/);
@@ -75,7 +69,6 @@ test('AV workbench renders explicit actions and browser preview never invokes mo
   assert.match(compiled.exports.message('TTS_PREPARATION_FAILED'),/语音预热失败/);
   for(const visualPrepared of [false,true])for(const ttsPrepared of [false,true])
    assert.equal(compiled.exports.prepared({visualPrepared,ttsPrepared}),visualPrepared&&ttsPrepared);
-  assert.ok(html.includes('语音：'));assert.ok(html.includes('画面：'));
   assert.ok(!compiled.exports.message('private exception /secret').includes('/secret'));
- }finally{global.window=previous;if(oldTs)Module._extensions['.ts']=oldTs;else delete Module._extensions['.ts'];}
+ }finally{global.window=previous;if(oldTs)Module._extensions['.ts']=oldTs;else delete Module._extensions['.ts'];if(oldTsx)Module._extensions['.tsx']=oldTsx;else delete Module._extensions['.tsx'];Module._resolveFilename=oldResolve;}
 });

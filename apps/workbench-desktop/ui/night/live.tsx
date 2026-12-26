@@ -1,0 +1,256 @@
+// Page 0 — 直播工作台. Three-column night grid: stage + 导演 on the left,
+// realtime inbox on the right, following docs/nai-studio-night.html.
+import { useEffect, useRef, useState } from 'react';
+import { Kind } from '../../../../packages/contracts-ts/src/generated/v561/live_session';
+import { native, loopStatus, localGenerationActive, LocalElapsed, monotonicNow } from './core';
+import { useSession } from './session';
+import { useGo } from './nav';
+import { Icon, Line, Modal, Tag } from './ui';
+import { DouyinReplay, FaqDrill, FaqPreview, LiveInbox } from './panels';
+
+const BARS = Array.from({length: 96}, (_, index) => Math.round(18 + 70 * Math.abs(
+    Math.sin(index * 0.47) * 0.5 + Math.cos(index * 0.21) * 0.3 + Math.sin(index * 0.13) * 0.2)));
+
+function Meter({count}: {count: number}) {
+    return <span className="meter" aria-hidden="true">{Array.from({length: count}, (_, index) => <i key={index} />)}</span>;
+}
+
+function useBusySeconds(active: boolean) {
+    const [started, setStarted] = useState<number | null>(null);
+    const [seconds, setSeconds] = useState(0);
+    useEffect(() => {
+        if (!active) { setStarted(null); setSeconds(0); return; }
+        setStarted(monotonicNow());
+        setSeconds(0);
+    }, [active]);
+    useEffect(() => {
+        if (started === null) return;
+        const timer = setInterval(() => setSeconds(Math.floor((monotonicNow() - started) / 1000)), 500);
+        return () => clearInterval(timer);
+    }, [started]);
+    return seconds;
+}
+
+function clampClock(seconds: number) {
+    const safe = Math.max(0, seconds);
+    return String(Math.floor(safe / 60)).padStart(2, '0') + ':' + String(safe % 60).padStart(2, '0');
+}
+
+export function LiveDesk() {
+    const s = useSession();
+    const go = useGo();
+    const [modal, setModal] = useState<'lineup' | 'insert' | 'decision' | null>(null);
+    const screenRef = useRef<HTMLElement>(null);
+    const {view} = s;
+    const busy = view.busy;
+    const choosing = s.visualBusy;
+    const audioOnly = view.code === 'VIDEO_CONFIG_REQUIRED';
+    const seconds = useBusySeconds(busy);
+    const mutedNow = s.safety.muted;
+    const lamp = busy && !mutedNow && !s.safety.takeover;
+    const liveLabel = mutedNow ? '静音' : s.safety.takeover ? '人工' : busy ? 'LIVE' : view.kind === Kind.KIND_STOPPED ? '已结束' : '待机';
+    const progress = ((s.segmentIndex + (busy ? 0.35 : 0)) / Math.max(1, s.segments.length)) * 100;
+    const dirText = [loopStatus(s.looping, s.rounds), s.status].filter(Boolean).join(' ');
+    const preview = s.visual?.preview;
+
+    function primary() {
+        if (!native) return;
+        if (busy) { void s.act('v561_live_stop'); return; }
+        if (audioOnly) { void s.act('v561_live_begin_audio', {text: s.script}); return; }
+        s.oneClick(s.script);
+    }
+    function fullscreen() {
+        if (document.fullscreenElement) { void document.exitFullscreen(); return; }
+        const request = screenRef.current?.requestFullscreen?.();
+        if (request) void request.catch(() => s.toast('浏览器未允许全屏'));
+    }
+    return <div className="desk">
+        <div className="nightgrid">
+            <div className="mainstage">
+                <div className="player">
+                    <section className="screen" id="screen" ref={screenRef} aria-label="舞台预览">
+                        {audioOnly || !preview
+                            ? <div className="audioStage"><Meter count={28}/><strong>{audioOnly ? '语音模式 · 无画面' : '未选择肖像'}</strong></div>
+                            : <img alt="本场数字人形象预览" src={preview} />}
+                        <div className="overlay top between">
+                            <div className="glass liveChip">
+                                <i className={'lamp' + (lamp ? ' hot' : '')} />
+                                {liveLabel}
+                                <span>{clampClock(seconds)}</span>
+                            </div>
+                            <div className="row">
+                                <button className="glass" onClick={() => go(9)} title="肖像与视频模型设置">
+                                    <Icon name="user" />数字人
+                                </button>
+                                <button className="glass" onClick={() => go(10)} title="画面与输出设置">
+                                    <Icon name="tune" />
+                                </button>
+                            </div>
+                        </div>
+                        <div className="overlay bottom">
+                            <div className="caption">{s.script ? s.segment : ''}</div>
+                            <div className="between meta">
+                                <div className="row grow">
+                                    <Meter count={6} />
+                                    <b className="ellipsis">{voiceModeLabel(audioOnly)}</b>
+                                    <small>第 {s.segmentIndex + 1} / {s.segments.length} 段</small>
+                                </div>
+                                <button className="plain" onClick={fullscreen} aria-label="全屏" title="全屏"><Icon name="full" /></button>
+                            </div>
+                        </div>
+                    </section>
+                    <div className="playercontrols">
+                        <div className="wavebox">
+                            <time>{clampClock(seconds)}</time>
+                            <div className="soundline">
+                                <div className="waves">{BARS.map((height, index) => <i key={index} style={{height: height + '%'}} />)}</div>
+                                <div className="waves played" style={{width: Math.min(100, Math.max(0, progress)) + '%'}}>
+                                    {BARS.map((height, index) => <i key={index} style={{height: height + '%'}} />)}
+                                </div>
+                            </div>
+                            <time>第 {s.segmentIndex + 1}/{s.segments.length} 段</time>
+                        </div>
+                        <div className="transport">
+                            <div className="row">
+                                <button className="plain wide" onClick={() => setModal('lineup')} title="直播进程与高级播放">
+                                    <Icon name="list" />节目单
+                                </button>
+                            </div>
+                            <div className="row move">
+                                <button className="plain" aria-label="上一段" title="上一段" disabled={busy || s.segmentIndex === 0}
+                                    onClick={() => s.setSegmentIndex(s.segmentIndex - 1)}><Icon name="previous" /></button>
+                                <button className="primaryplay" aria-label={busy ? '停止' : '开播'} title={busy ? '停止' : '开播'}
+                                    disabled={!native || (!busy && !s.script.trim())} onClick={primary}>
+                                    <Icon name={busy ? 'pause' : 'play'} />
+                                </button>
+                                <button className="plain" aria-label="下一段" title="下一段" disabled={busy || s.segmentIndex >= s.segments.length - 1}
+                                    onClick={() => s.setSegmentIndex(s.segmentIndex + 1)}><Icon name="next" /></button>
+                            </div>
+                            <div className="row rightops">
+                                <button className="insertBtn" disabled={!native} onClick={() => setModal('insert')} title="互动提问与插播">
+                                    <Icon name="mic" /><span>插播</span>
+                                </button>
+                                <button className="plain" disabled={!native || s.safety.busy || mutedNow}
+                                    aria-label={mutedNow ? '已静音' : '紧急静音'} title={mutedNow ? '已静音：需结束本场后重新开播才恢复输出' : '紧急静音（键盘 Alt+M）'}
+                                    onClick={() => void s.applySafety('mute')}>
+                                    <Icon name={mutedNow ? 'mute' : 'sound'} />
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {s.audioFallback && <p className="preview-note" role="status">{s.audioFallback}</p>}
+                <div className="director">
+                    <div className="between">
+                        <div className="row grow">
+                            <Icon name="spark" /><b>自主导演</b><span className="state">{s.sayState}</span>
+                        </div>
+                        <button className="plain subtle" onClick={() => setModal('decision')}>查看决策 <Icon name="go" /></button>
+                    </div>
+                    <p className="directorText">{dirText}</p>
+                    <div className="row directorActions">
+                        <button disabled={!native || busy} onClick={() => void s.act('v561_live_begin_library')} title="从授权内容库取下一篇开播">
+                            <Icon name="shuffle" />内容库开播
+                        </button>
+                        <button onClick={() => go(7)} title="弹幕演练与复盘"><Icon name="chip" />演练</button>
+                        <button onClick={() => go(3)} title="自主直播策略"><Icon name="tune" />策略</button>
+                    </div>
+                </div>
+            </div>
+            <section className="rightpane">
+                <div className="between chattitle">
+                    <h2>实时互动</h2>
+                    <button className="channel" onClick={() => go(8)}>弹幕桥设置</button>
+                </div>
+                <div className="rightpane-inbox"><LiveInbox canAsk={s.canAsk} /></div>
+            </section>
+        </div>
+        {localGenerationActive(view) && <LocalElapsed key={String(view.requestSequence)} />}
+        <footer className="between">
+            <div className="row">
+                <i className="dot" />
+                <span>{s.sayState}</span>
+                <span className="sep" />
+                <span>{voiceModeLabel(audioOnly)}</span>
+                {s.view.ttsPrepared && <><span className="sep" /><span>语音已预热</span></>}
+                {s.view.visualPrepared && <><span className="sep" /><span>画面已准备</span></>}
+            </div>
+            <div className="row">
+                <button className="plain" onClick={() => go(15)}><Icon name="clock" />运行记录</button>
+            </div>
+        </footer>
+        {modal === 'lineup' && <Modal title="直播进程" onClose={() => setModal(null)}>
+            <div className="col" style={{gap: 8}}>
+                {s.segments.map((line, index) => (
+                    <button key={index} className={'item grow' + (index === s.segmentIndex ? ' on' : '')}
+                        disabled={busy} onClick={() => s.setSegmentIndex(index)}>
+                        <span className="num">{index === s.segmentIndex ? <Icon name="wave" /> : String(index + 1).padStart(2, '0')}</span>
+                        <span className="grow">
+                            <b>{line.slice(0, 42) || '空段'}</b>
+                            <small>{line.length} 字符</small>
+                        </span>
+                    </button>
+                ))}
+            </div>
+            <h2>准备与播放</h2>
+            <p className="hint">「准备讲解内容」逐句准备整段内容，全部完成后可重复播放；已备内容到期或关闭工作台后会清除。</p>
+            <div className="actions">
+                <button disabled={!native || busy || s.ready || choosing} onClick={() => void s.act('v561_live_prepare')}>
+                    {view.kind === Kind.KIND_PREPARING ? '准备中…' : s.ready ? '已准备' : '准备数字人'}
+                </button>
+                <button disabled={!native || busy || !s.ready || !s.script.trim()}
+                    onClick={() => { s.setPreparedText(s.script); void s.act('v561_live_prepare_content', {text: s.script}); }}>准备讲解内容</button>
+                <button className="solid" disabled={!native || busy || choosing || !s.ready || !s.contentReady(s.script) || s.looping}
+                    onClick={() => s.playPrepared(s.script)}>{s.looping ? '循环播放中…' : '播放已备内容'}</button>
+                <button disabled={!native || busy || choosing || !s.ready || !s.script.trim()}
+                    onClick={() => void s.act('v561_live_start', {text: s.script})}>生成并播放</button>
+            </div>
+            {s.obsAddress && <section aria-label="独立 OBS 输出">
+                <label><input type="checkbox" checked={s.obs} disabled={busy || s.looping}
+                    onChange={event => { s.setObs(event.target.checked); if (event.target.checked) s.setRepeat(false); }} /> 本次发送至独立 OBS</label>
+                <div>
+                    <input aria-label="OBS 接收地址" readOnly value={s.obsAddress} onFocus={event => event.target.select()} />
+                    <button onClick={() => void navigator.clipboard.writeText(s.obsAddress).catch(() => s.toast('复制失败，可选择地址后手动复制。'))}>复制</button>
+                </div>
+                <p role="status">{s.obsStatus}操作前请确认本次隔离 OBS 已开始录制。</p>
+            </section>}
+            <label><input type="checkbox" checked={s.repeat} disabled={busy || s.looping || (s.obs && !!s.obsAddress)}
+                onChange={event => s.setRepeat(event.target.checked)} /> 循环播放已备内容</label>
+            <h2>弹幕演练</h2>
+            <DouyinReplay />
+        </Modal>}
+        {modal === 'insert' && <Modal title="互动提问与插播" onClose={() => setModal(null)}>
+            <label htmlFor="participant">参与者标识（追问时使用）</label>
+            <input id="participant" value={s.participant} maxLength={64} onChange={event => s.setParticipant(event.target.value)} />
+            <label htmlFor="question">提问</label>
+            <input id="question" value={s.question} maxLength={1024} onChange={event => s.setQuestion(event.target.value)} />
+            <div className="actions">
+                <button disabled={!native || !s.question.trim() || !s.canAsk}
+                    onClick={() => void s.act('v561_live_ask', {question: s.question, confirmedFaq: true, participant: s.participant})}>查已确认 FAQ</button>
+                <button disabled={!native || !s.question.trim() || !s.canAsk}
+                    onClick={() => void s.act('v561_live_ask', {question: s.question})}>AI回答</button>
+            </div>
+            <FaqPreview question={s.question} participant={s.participant} scope={String(view.requestSequence) + view.code} />
+            <FaqDrill question={s.question} participant={s.participant} canPlay={s.canAsk} />
+            <p className="hint">播放已备内容时可插问；回答后自动继续原稿。停止将同时取消回答和恢复。</p>
+        </Modal>}
+        {modal === 'decision' && <Modal title="自主导演 · 决策" onClose={() => setModal(null)}>
+            <Line label="当前状态"><Tag tone="vio">{s.sayState}</Tag></Line>
+            <p className="hint">{dirText}</p>
+            <Line label="语音预热"><span>{s.view.ttsPrepared ? '已预热' : '未预热'}</span></Line>
+            <Line label="画面准备"><span>{s.view.visualPrepared ? '已准备' : '未准备'}</span></Line>
+            <Line label="内容准备"><span>{s.view.contentPrepared ? '本段已备' : '未准备'}</span></Line>
+            <Line label="循环播放"><span>{s.looping ? '第 ' + (s.rounds + 1) + ' 轮' : '关闭'}</span></Line>
+            <h2>最近操作</h2>
+            {s.logs.length === 0 ? <p className="hint">尚无操作记录。</p> : <div className="col" style={{gap: 4}}>
+                {s.logs.slice(0, 12).map((entry, index) => (
+                    <Line key={index} label={<><b>{entry.title}</b><p className="hint">{entry.detail}</p></>}><small>{entry.at}</small></Line>
+                ))}
+            </div>}
+        </Modal>}
+    </div>;
+}
+
+function voiceModeLabel(audioOnly: boolean) {
+    return audioOnly ? '纯语音模式' : '数字人音画';
+}
