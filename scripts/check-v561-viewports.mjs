@@ -91,11 +91,11 @@ const measureExpression = `(() => {
   }
   const buttons = [...document.querySelectorAll('button')].filter(visible).map(b => ({text: describe(b), disabled: b.disabled, inViewport: (() => { const r = clipped(b); return r.left >= -1 && r.right <= vw + 1 && r.top >= -1 && r.bottom <= vh + 1; })()}));
   const safety = buttons.filter(b => safetyPattern.test(b.text));
-  const nav = document.querySelector('.live-navigation');
+  const nav = document.querySelector('aside#side');
   const navStyle = nav ? getComputedStyle(nav) : null;
   const grid = document.querySelector('.nightgrid');
   const gridStyle = grid ? getComputedStyle(grid) : null;
-  const settingsLayout = document.querySelector('.settings-layout');
+  const settingsLayout = document.querySelector('.panel .cols');
   const settingsStyle = settingsLayout ? getComputedStyle(settingsLayout) : null;
   const columns = value => value && value !== 'none' ? value.trim().split(/\\s+/).length : 0;
   const hasBottomNav = [...document.querySelectorAll('nav, [role="navigation"]')].some(el => {
@@ -119,7 +119,7 @@ const measureExpression = `(() => {
     gridHidden: grid ? !!grid.closest('[hidden]') : null,
     settingsColumns: settingsStyle ? columns(settingsStyle.gridTemplateColumns) : 0,
     hasBottomNav,
-    activePage: nav ? (nav.querySelector('[aria-current="page"]') || {}).textContent || null : null,
+    activePage: nav ? ((nav.querySelector('.rail button.chosen') || {}).textContent || null) : null,
     title: document.title,
   };
 })()`;
@@ -298,6 +298,10 @@ async function captureScenario(cdp, scenario, page, results, hostLabel) {
   if (page === 'live') {
     if (scenario.width >= 851) expectations.push({name: 'two-column above 850', ok: metrics.gridColumns === 2});
     else expectations.push({name: 'single-column and bottom nav at or below 850', ok: metrics.gridColumns <= 1 && metrics.hasBottomNav});
+  }
+  if (page === 'settings') {
+    if (scenario.width >= 851) expectations.push({name: 'settings two-column above 850', ok: metrics.settingsColumns === 2});
+    else expectations.push({name: 'settings single-column and bottom nav at or below 850', ok: metrics.settingsColumns === 1 && metrics.hasBottomNav});
   }
   expectations.push({name: 'safety keys 静音/接管/结束 present and in viewport', ok: ['静音', '接管', '结束'].every(key => metrics.safety.some(s => s.text.includes(key) && s.inViewport))});
   const record = {host: hostLabel, scenario: scenario.name, kind: scenario.kind, page, target: {width: scenario.width, height: scenario.height}, screenshot: path.relative(process.cwd(), file), ...metrics, expectations};
