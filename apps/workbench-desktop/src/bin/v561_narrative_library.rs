@@ -976,7 +976,7 @@ mod tests {
         let b = tempfile::tempdir().unwrap();
         write(b.path(), "story.txt", "甲。乙。");
         let view = lib
-            .relocate_reference(&a.path().to_owned(), b.path().to_owned(), 30)
+            .relocate_reference(a.path(), b.path().to_owned(), 30)
             .unwrap();
         assert_eq!(view.references[0].status, None);
         assert!(b.path().join("story.txt").is_file());

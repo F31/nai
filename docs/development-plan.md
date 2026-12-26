@@ -1,3 +1,7 @@
+## 2026-12-26 P3 互动候选统一许可与回执归位
+
+独立包 `orchestrate-live-interaction` 将 `advance_auto_social`、`dispatch_review`、`advance_smart_review` 的出声申请归一到 `review_live_comment` 的单一 `Confirm` 闸门，由 `LiveDirector` 唯一裁决许可、主线保护与撤权；桥筛选/冷却/规则守门保持唯一落点。`settle_director` 归位五态，`settle_voice` 仅 `Complete` 记入处置与记忆。clippy（含 `--tests`）、112 项桌面串行回归、隔离冒烟、schema、OpenSpec 200/0 通过；30 分钟真实混合场待操作员执行。详见 [P3 实施记录](reports/2026-12-26-v61-p3-interaction.md)。
+
 ## 2026-12-26 P0/P1/P2 提交与 CI 完成态
 
 提交 `a075715`（68 文件 / +4619 −33）已推送；CI run `51912332636` 双平台 `completed/success`，40 位 `head_sha` 一致，完成态 2 次、窗口约 33.8 分钟，Windows step 12/14/15/16/17/18 与 Ubuntu step 12/13/17/18 按名字全绿。详见 [提交与 CI 回填](reports/2026-12-26-v61-commit-ci.md)。两个实施包仍因真机证据缺口保持活动，34 ACC 不变。
