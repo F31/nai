@@ -37,7 +37,7 @@
 
 - `ui/v561-voice.css` 以原型深色主题（`--v/--t/--l/--bg/--card/--rail` 与 `color-scheme: dark`）为底，叠加旧面板兼容适配层（`.actions/.hint/.error/.field/.chips/.video-table/.drawer/.modal-layer/.toast` 等），旧两页的 `.live-navigation/.live-grid` 等选择器已删除。
 - 首轮浏览器视口 390×844 直播页出现 1 处遮挡：实时互动卡片内会话模式 `<select>`（"业务问答闲聊混合"）被底部导航按钮压住。修复：≤850px 时 `#root` 改为纵向 flex，`main` 独立滚动、`aside#side` 作为流内兄弟吸附底部（不再以 fixed 覆盖内容），并压缩窄屏 banner/导演卡/互动区内边距；页面切换滚动同时复位 `main.scrollTop`（`shell.tsx`）。
-- `scripts/check-v561-viewports.mjs` 适配新壳选择器：`.live-grid` → `.nightgrid`，返回直播页的按钮文案「直播」→「场控」；残留的 `.live-navigation`/`.settings-layout` 死选择器替换为新壳 `aside#side`（并记录 `.rail button.chosen` 当前入口）与 `.panel .cols`；设置页补上「>850 两列 / ≤850 单列 + 底导」断言（原脚本设置页只验安全键）。替换后重建 `target-windows/tmp/v61-night-ui-both2/` 复测 **36/36**（`activePage` 为 场控/设置、`settingsCols` 为 2/1）。
+- `scripts/check-v561-viewports.mjs` 适配新壳选择器：`.live-grid` → `.nightgrid`，返回直播页的按钮文案「直播」→「场控」；残留的 `.live-navigation`/`.settings-layout` 死选择器替换为新壳 `aside#side`（并记录 `.rail button.chosen` 当前入口）与 `.panel .cols`；设置页补上「>850 两列 / ≤850 单列 + 底导」断言（原脚本设置页只验安全键）。替换后重建 `target-windows/tmp/v61-night-ui-both2/` 复测 **36/36**（`activePage` 为 场控/设置、`settingsCols` 为 2/1）。脚本提交 `9b3ac3a` 的 CI run `52011247943` 双平台 `completed/success`（40 位 `head_sha=9b3ac3a4f0b8f37748e080813f2708b34fd578b5`；Ubuntu `21:28:25Z→21:35:58Z`、Windows `21:28:26Z→22:00:42Z`，各 22 步 `BAD []`，step 12「Workbench engineering scope」双平台 `success`）。
 
 ## 3. Tauri 权限修复
 
