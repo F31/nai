@@ -1,3 +1,7 @@
+## 2026-12-26 V6.1 P8 视口与缩放预检（9.1 未通过）
+
+新增可重复脚本 `scripts/check-v561-viewports.mjs`（headless Chrome 或真实 WebView2 宿主经 CDP 设置 CSS 视口、测量溢出/越界/遮挡/列数/底部导航/安全键并截图）。浏览器实测 9 视口 × 直播/设置共 18 场景：无页面横向溢出、无越界或遮挡控件、脚本异常 0（Chrome `159.0.8154.108`）；但 UI01 规格未满足：堆叠断点在 900px（851 与 850 同为单列、851 应双列而提前堆叠）、所有视口无底部导航、直播页仅有「■ 停止」且设置页无「静音/接管/结束」安全键。WebView2 宿主进程与窗口存在（`Edg/159.0.4402.78`），但 CDP Runtime/DOM/Page 命令超时，5 组 WebView2 场景未取得读数。9.1 保持未勾、未改生产代码与 34 ACC。详见 [P8 视口预检记录](reports/2026-12-26-v61-p8-viewport.md)。
+
 ## 2026-12-26 P7 场控肖像裁剪与音画共任务
 
 独立包 `bind-director-to-avatar` 新增纯 Rust `v561_avatar_stage.rs`：`CropSetting` 裁剪比例闭区间 `[1.5, 4.0]` 与 `PORTRAIT_CROP_INVALID`、`StageResources` 五项资源闭世界固定顺序阻断码、`AvatarStage` 播放许可与 `VisualClock{round,epoch,request_sequence}` 一对一绑定与旧帧拒绝。`LiveDirector` 集成 `bind_visual`/`accepts_visual`/`bound_visual`，静音/接管/终止/epoch 递增与终态回执释放绑定，绑定未清拒绝新许可。`v561_visual_settings` 增加 `set_crop` 与 `face_ratio`/`blocker`，`default_config_for_portrait` 写入 `avatar_config.face_ratio`，`enable_avatar` 预检阻断，音画确认分支绑定时钟，场控视图暴露绑定任务，UI04 增加裁剪滑块与阻断提示。clippy（含 `--tests`）、160 项桌面串行回归、隔离冒烟、前端检查/构建、schema 35/327、OpenSpec 204/0 通过；真实插播/画面丢失/旧 epoch 场次待执行。提交 `c28dc00` 已推送，CI run `51949139181` 双平台 `completed/success`（40 位 `head_sha` 一致、22 步按名字全绿、窗口约 41 分钟）。详见 [P7 实施记录](reports/2026-12-26-v61-p7-avatar.md)。
