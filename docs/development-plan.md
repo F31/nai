@@ -1,6 +1,6 @@
 ## 2026-12-26 P5 七域记忆与提交前断点
 
-独立包 `persist-story-and-viewer-memory` 新增纯 Rust `v561_seven_domain_memory.rs` 与 `v561_playback_checkpoint.rs`：七域隔离、观众三元组身份与无 UID 临时上下文、纠错遗忘与预取失效、已播事实只追加、`Complete` 续讲游标；D03 四类崩溃点注入、清退/部分位置/未知处置与 `(task_id, epoch)` 去重事务。宿主接入 CAS 设置、命令面与 UI04「记忆」面板；故事预取绑定记忆代次。clippy（含 `--tests`）、132 项桌面串行回归、隔离冒烟、前端检查/构建、schema、OpenSpec 202/0 通过；真实场次与真实重启崩溃验证待执行。详见 [P5 实施记录](reports/2026-12-26-v61-p5-memory.md)。
+独立包 `persist-story-and-viewer-memory` 新增纯 Rust `v561_seven_domain_memory.rs` 与 `v561_playback_checkpoint.rs`：七域隔离、观众三元组身份与无 UID 临时上下文、纠错遗忘与预取失效、已播事实只追加、`Complete` 续讲游标；D03 四类崩溃点注入、清退/部分位置/未知处置与 `(task_id, epoch)` 去重事务。宿主接入 CAS 设置、命令面与 UI04「记忆」面板；故事预取绑定记忆代次。clippy（含 `--tests`）、132 项桌面串行回归、隔离冒烟、前端检查/构建、schema、OpenSpec 202/0 通过；真实场次与真实重启崩溃验证待执行。提交 `099ed71` 已推送，CI run `51930863344` 双平台 `completed/success`（40 位 `head_sha` 一致、22 步按名字全绿、窗口约 23.6 分钟）。详见 [P5 实施记录](reports/2026-12-26-v61-p5-memory.md)。
 
 ## 2026-12-26 P4 原创故事技能与点题投票
 
