@@ -1,3 +1,7 @@
+## 2026-12-27 V6.1 P8 9.1 WebView2 宿主定位与视口通过
+
+定位非交互会话 WebView2 CDP 超时根因：渲染进程在默认沙箱下无法启动，`--no-sandbox`（经 `NAI_V561_WEBVIEW2_EXTRA_ARGS` 传给 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`）后页面正常导航到 `http://tauri.localhost/v561-voice.html`、CDP 可驱动；`--disable-gpu` 单独无效。脚本补导航后目标等待。真实 WebView2（`Edg/159.0.4402.78`）首轮 17/18，851×900 直播页「开始本机语音问答」按钮溢出被右侧卡片遮挡；`ui/v561-voice.css` 补 `.live-grid .actions { flex-wrap: wrap; }` 并重建后复测浏览器 18/18 + WebView2 18/18 全过（0 溢出/越界/遮挡、850/851 边界、125%/150% 缩放、安全键两页可见）。`qualify-autonomous-live` 1.2、2.3 已勾；9.2/9.3 长稳与 34 ACC 仍待操作员，34 ACC 仍 2/1/31，总规格任务按整包验收保持未勾。详见 [9.1 WebView2 记录](reports/2026-12-27-v61-p8-9-1-webview2.md)。
+
 ## 2026-12-27 V6.1 P2 实施包收口归档
 
 `add-narrative-library` 重跑全部门控并记录真实读数（clippy 通过、桌面串行 165 passed / 0 failed / 6 ignored、隔离冒烟 READY、前端检查与构建通过、schema 35/327 无漂移、secrets 4007 文件 0 诊断、34 ACC 2/1/31）。本机 `cargo xtask check --profile workbench` 仍停在 `rejects_symlink_escape_when_parent_exists`（`os error 1314`，未放宽断言），以 CI run `51986407135`（head `523c947`）双平台 step 12「Workbench engineering scope」同参通过为真实读数。任务 3.1 已勾选，实施包归档为 `openspec/changes/archive/2026-12-27-add-narrative-library/`，新增 `openspec/specs/narrative-library/spec.md`（补写 Purpose、3 需求），OpenSpec 全量 **205 passed / 0 failed**。总规格 P2 3.2 的 30 分钟无弹幕真实连续纯语音场仍待操作员；其余实施包保持活动未归档，34 ACC 不变。提交 `8f26c4b` 已推送，CI run `51993084908` 双平台 `completed/success`（40 位 `head_sha` 一致、各 22 步全绿含 step 12「Workbench engineering scope」双平台通过）。详见 [P2 归档记录](reports/2026-12-27-v61-p2-archive.md)。

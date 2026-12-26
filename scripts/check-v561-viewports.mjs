@@ -8,6 +8,8 @@
 //   node scripts/check-v561-viewports.mjs --host webview2
 //   node scripts/check-v561-viewports.mjs --host both
 // Options: --dist <dir> --out <dir> --exe <path> --json <path>
+// WebView2 extra browser args: set NAI_V561_WEBVIEW2_EXTRA_ARGS (e.g. --no-sandbox
+// in non-interactive sessions where the WebView2 sandbox stalls before navigation).
 import {spawn, execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -384,16 +386,24 @@ async function runWebView2(results) {
   const port = await freePort();
   const root = path.join(out, 'webview2-localappdata');
   fs.mkdirSync(root, {recursive: true});
+  // Headless/non-interactive sessions can stall the WebView2 sandbox before
+  // the page navigates; callers may pass extra browser args (e.g. --no-sandbox)
+  // via NAI_V561_WEBVIEW2_EXTRA_ARGS without changing the measured app.
+  const extraArgs = (process.env.NAI_V561_WEBVIEW2_EXTRA_ARGS || '').trim();
   const child = spawn(exe, [], {
     stdio: 'ignore',
-    env: {...process.env, LOCALAPPDATA: root, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`},
+    env: {
+      ...process.env,
+      LOCALAPPDATA: root,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}${extraArgs ? ' ' + extraArgs : ''}`,
+    },
   });
   let exit = null;
   child.on('exit', (code, signal) => {
     exit = {code, signal};
   });
   try {
-    const target = await waitForTarget(port, t => t.type === 'page', 30000);
+    const target = await waitForTarget(port, t => t.type === 'page' && (t.url || '').includes('v561-voice'), 30000);
     const version = await browserVersion(port);
     const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
     try {
