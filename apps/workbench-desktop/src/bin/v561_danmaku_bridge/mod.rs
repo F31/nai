@@ -1692,7 +1692,7 @@ fn finish_display(
 // isolated regardless of how TCP splits the same sequence of bytes.
 fn consume_stream_line(inbox: &Mutex<Inbox>, line: &[u8], first: bool) -> bool {
     let event = adapter::Envelope::parse(line).ok();
-    if first && !event.as_ref().is_some_and(|event| event.check().is_ok()) {
+    if first && event.as_ref().is_none_or(|event| event.check().is_err()) {
         return false;
     }
     if let Ok(mut inbox) = inbox.lock() {

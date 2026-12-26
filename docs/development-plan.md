@@ -1,3 +1,35 @@
+## 2026-12-26 P2 授权内容库与最小断点
+
+独立包 `add-narrative-library` 新增纯 Rust `v561_narrative_library.rs` 与 `LibraryStore` 依赖倒置端口，归一化正文内容身份、目录受限扫描、三种选材策略、轮次耗尽、CAS 状态与显式回滚；接上导演许可与设备 `Complete` 回执（Partial/Unknown 禁止自动续播），并补齐 UI04 配置面与授权库开播入口。clippy(-D warnings)、107 项桌面串行回归、隔离冒烟、前端检查/构建、schema、OpenSpec 199/0 通过，整条 workbench 门控仍停在本机 symlink 特权限制。30 分钟真实连续纯语音场待操作员执行。详见 [P2 实施记录](reports/2026-12-26-v61-p2-library.md)。
+
+## 2026-12-26 P0/P1 统一导演落地
+
+[ADR 0210](adr/0210-v61-night-studio-director.md) 确立六入口与统一播放导演架构及与在途 v60-* 归属，[P0 走查](reports/2026-12-26-v61-p0-review.md) 逐页登记 16 页缺口。P1 独立包 `introduce-live-director` 新增纯 Rust `LiveDirector`，归一化策略、单一许可与五态回执，解除审核队列对主线的永久饥饿；clippy(-D warnings)、98 项桌面串行回归、隔离冒烟、schema 无漂移与 OpenSpec 198/0 通过，整条 workbench 门控仍停在本机 symlink 特权限制。详见 [P1 实施记录](reports/2026-12-26-v61-p1-director.md)。
+
+## 2026-12-26 夜航工作台开发总规格
+
+[OpenSpec 提案](../openspec/changes/implement-v61-night-studio/proposal.md)与[开发清单](../openspec/changes/implement-v61-night-studio/tasks.md)已通过严格格式校验。下一步评审三条场景并拆出统一导演实施包。22 项任务待执行，[验证记录](reports/2026-12-26-v61-night-spec.md)仅覆盖规格与登记检查。
+
+## 2026-12-26 夜航独立视觉方案
+
+新增 [夜航原型](nai-studio-night.html) 与[评审说明](reports/2026-12-26-night-studio.md)，保留 V6.1 原版与 V6.0 快照及各自预览图。仅供离线设计比较。
+
+## 2026-12-26 V6.1 自主直播工作台原型
+
+[新版原型](nai-harness-studio.html) 保留原地址，增加五种主持模式、自主导演、内容库、创作、记忆和受控恢复。[交互验证与限制](reports/2026-12-26-studio-v61.md) · [V6.0 快照](nai-harness-studio-v6.0.html)。本轮不变更生产运行时与认证。
+
+## 2026-12-26 V6.1 自主直播设计评审
+
+[V6.1 完整设计方案](nai-V6.1-Harness自主直播智能体与数字人平台完整设计方案.md) 已形成评审稿，覆盖自主主持、内容库、互动与续讲、异常停机及分阶段验证。[本轮核对记录](reports/2026-12-26-v61-autonomous-design.md)。下一项为自主模式原型评审，实施与验收状态未变。
+
+## 2026-12-26 Harness 数字人工作台原型评审
+
+[独立 HTML 原型](nai-harness-studio.html) 覆盖 11 个主页面，完成三档视口及主要交互抽测。[评审说明](reports/2026-12-26-harness-studio.md)。仅设计评审，不变更运行基线和验收状态。
+
+## 2026-12-26 统一控制台重建与真实收件
+
+开发版启动自检及 91 项桌面回归通过。真实 8796 直连在控制台列表快照中收到两条评论。8080 已恢复，内存余量不足，音画插播与恢复讲解待测。[验收证据](reports/2026-12-26-unified-inbox.md)。
+
 ## 2026-12-16 接电后本机音画验收
 
 两轮 127 帧与 121467 采样完整播放。新增中途停止测试，实测设备进度 56454 采样、59 帧后取消并提交黑屏。真实弹幕插播与恢复讲解待事件流上线。[复测记录](reports/2026-12-16-avatar-midplay.md)。

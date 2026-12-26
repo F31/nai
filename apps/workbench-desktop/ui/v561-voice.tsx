@@ -64,6 +64,15 @@ errors.BRIDGE_ADDRESS_INVALID = '请输入本机 HTTP 基础地址，例如 http
 errors.BRIDGE_ADDRESS_ACTIVE = '请先关闭弹幕接收并离开彩排，再修改地址。';
 errors.BRIDGE_ADDRESS_IO = '无法读取本机弹幕桥地址。';
 errors.BRIDGE_DISABLED = '本机接收桥已关闭。';
+errors.NARRATIVE_REFERENCE_UNAVAILABLE = '授权素材目录不可用或已撤权，请重定位目录后重试。';
+errors.NARRATIVE_REFERENCE_LIMIT = '最多添加 8 个授权目录。';
+errors.NARRATIVE_AUTHORIZATION_EXPIRED = '授权有效期已过，请重新设置有效时间。';
+errors.NARRATIVE_SOURCE_CHANGED = '已预取素材的源文件改变，已停止自动续播并标记未知位置。';
+errors.NARRATIVE_UNKNOWN_POSITION = '播放位置未知，已禁止自动续播；请核对后清除未知位置。';
+errors.NARRATIVE_EXHAUSTED = '授权内容本轮已耗尽且未启用换轮，已按策略有界收尾。';
+errors.NARRATIVE_STATE_INCOMPATIBLE = '内容库状态版本不兼容，未静默迁移；请显式回滚或核对数据根。';
+errors.NARRATIVE_FILE_TOO_LARGE = '单个素材超过 2 MiB 上限，已跳过该文件。';
+errors.NARRATIVE_SCAN_LIMIT = '授权目录超出扫描上限，请缩小目录范围。';
 errors.BRIDGE_COMMENT_STALE = '这条评论已经处理或过期。';
 
 export function prepared(view: Pick<Event, 'visualPrepared' | 'ttsPrepared'>) { return view.visualPrepared && view.ttsPrepared; }
@@ -1851,10 +1860,119 @@ export function VideoLibrary() {
 }
 
 
+type NarrativeCatalog = {
+    config: {selection: string; on_exhaustion: string; default_weight: number};
+    references: {path: string; authorized_until_ms: number | null; status: string | null; files: number}[];
+    entries: number;
+    round: number;
+    used_in_round: number;
+    remaining_in_round: number;
+    history: number;
+    checkpoint: {content_id: string; round: number; sentence_index: number; pending: boolean; unknown: boolean} | null;
+};
+
+const narrativeStatus: Record<string, string> = {
+    NARRATIVE_REFERENCE_UNAVAILABLE: '目录失效，请重定位',
+    NARRATIVE_UNAUTHORIZED: '授权已过期',
+    NARRATIVE_SCAN_LIMIT: '超出扫描上限',
+    NARRATIVE_FILE_TOO_LARGE: '含超限文件',
+};
+
+export function NarrativeLibraryPanel() {
+    const [catalog, setCatalog] = useState<NarrativeCatalog | null>(null);
+    const [path, setPath] = useState('');
+    const [until, setUntil] = useState('');
+    const [relocateFrom, setRelocateFrom] = useState('');
+    const [relocateTo, setRelocateTo] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+
+    async function apply(request: Record<string, unknown>) {
+        if (!native) return;
+        setBusy(true);
+        setError('');
+        try {
+            setCatalog(await native.core.invoke<NarrativeCatalog>('v561_narrative_library', {request}));
+        } catch (reason) {
+            setError(message(reason));
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    useEffect(() => { void apply({action: 'list'}); }, []);
+
+    const config = catalog?.config ?? {selection: 'random_without_replacement', on_exhaustion: 'rotate', default_weight: 1};
+    return <div className="card">
+        <h2>授权内容库</h2>
+        <p className="hint">仅索引显式授权的 TXT/Markdown 目录，同文多路径按稳定内容身份去重；不复制目录，不影响手输讲稿的纯语音入口。</p>
+        <form onSubmit={event => { event.preventDefault(); void apply({action: 'add-reference', path: path.trim(),
+            authorized_until_ms: until.trim() ? Number(until.trim()) : null}).then(() => { setPath(''); setUntil(''); }); }}>
+            <label htmlFor="narrative-path">授权目录绝对路径</label>
+            <input id="narrative-path" value={path} onChange={e => setPath(e.target.value)} placeholder="D:\\stories" disabled={busy}/>
+            <label htmlFor="narrative-until">授权截止毫秒时间戳（可选）</label>
+            <input id="narrative-until" value={until} onChange={e => setUntil(e.target.value)} placeholder="留空为长期有效" disabled={busy}/>
+            <div className="actions">
+                <button type="submit" disabled={!native || busy || !path.trim()}>添加授权目录</button>
+                <button type="button" disabled={!native || busy} onClick={() => void apply({action: 'refresh'})}>复检并重建索引</button>
+            </div>
+        </form>
+        {catalog && <>
+            <div className="actions">
+                <label htmlFor="narrative-selection">选材策略</label>
+                <select id="narrative-selection" value={config.selection} disabled={busy}
+                    onChange={e => void apply({action: 'set-config', config: {...config, selection: e.target.value}})}>
+                    <option value="random_without_replacement">随机无放回</option>
+                    <option value="sequential">顺序</option>
+                    <option value="interest_weighted">兴趣加权</option>
+                </select>
+                <label htmlFor="narrative-exhaustion">耗尽策略</label>
+                <select id="narrative-exhaustion" value={config.on_exhaustion} disabled={busy}
+                    onChange={e => void apply({action: 'set-config', config: {...config, on_exhaustion: e.target.value}})}>
+                    <option value="rotate">换轮继续</option>
+                    <option value="end">有界结束</option>
+                </select>
+                <label htmlFor="narrative-weight">默认权重</label>
+                <input id="narrative-weight" type="number" min={1} max={100} value={config.default_weight} disabled={busy}
+                    onChange={e => void apply({action: 'set-config', config: {...config, default_weight: Number(e.target.value)}})}/>
+            </div>
+            <p role="status">有效条目 {catalog.entries} · 第 {catalog.round} 轮 · 本轮已播 {catalog.used_in_round} · 剩余 {catalog.remaining_in_round} · 已提交句 {catalog.history}</p>
+            {catalog.checkpoint && <p role="status">断点 {catalog.checkpoint.content_id.slice(0, 12)} · 第 {catalog.checkpoint.sentence_index + 1} 句
+                {catalog.checkpoint.pending ? ' · 待提交' : ''}{catalog.checkpoint.unknown ? ' · 位置未知，已禁止自动续播' : ''}</p>}
+            <ul>
+                {catalog.references.map(reference => <li key={reference.path}>
+                    <span>{reference.path} · {reference.files} 个文件{reference.status ? ` · ${narrativeStatus[reference.status] ?? reference.status}` : ''}</span>
+                    <button type="button" disabled={!native || busy}
+                        onClick={() => { setRelocateFrom(reference.path); setRelocateTo(reference.path); }}>重定位</button>
+                    <button type="button" disabled={!native || busy}
+                        onClick={() => void apply({action: 'remove-reference', path: reference.path})}>撤权移除</button>
+                </li>)}
+            </ul>
+            {relocateFrom && <div className="actions">
+                <label htmlFor="narrative-relocate">重定位到新目录</label>
+                <input id="narrative-relocate" value={relocateTo} onChange={e => setRelocateTo(e.target.value)} disabled={busy}/>
+                <button type="button" disabled={!native || busy || !relocateTo.trim()}
+                    onClick={() => void apply({action: 'relocate-reference', from: relocateFrom, to: relocateTo.trim()})
+                        .then(() => { setRelocateFrom(''); setRelocateTo(''); })}>确认重定位</button>
+                <button type="button" disabled={busy} onClick={() => setRelocateFrom('')}>取消</button>
+            </div>}
+            <div className="actions">
+                <button type="button" disabled={!native || busy} onClick={() => void apply({action: 'rollback'})}>回滚上一份配置</button>
+                <button type="button" disabled={!native || busy || !catalog.checkpoint?.unknown}
+                    onClick={() => void apply({action: 'clear-unknown'})}>清除未知位置</button>
+                <button type="button" className="primary" disabled={!native || busy || catalog.entries === 0}
+                    onClick={() => void apply({action: 'list'})}>刷新状态</button>
+            </div>
+        </>}
+        {error && <p role="alert">{error}</p>}
+    </div>;
+}
+
 const settingsSections = [
     ['platform', '直播平台'],
     ['models', '模型'],
     ['knowledge', '知识库'],
+    ['narrative', '内容库'],
     ['video', '视频库'],
 ] as const;
 type SettingsSection = typeof settingsSections[number][0];
@@ -1873,6 +1991,7 @@ export function WorkbenchSettings({video}: {video: ReactNode}) {
         platform: <><DanmakuBridgeSettings/><ChatConnections/><ConversationSettings/><GiftThanksSettings/></>,
         models: <ModelTabs video={video}/>,
         knowledge: <><ConfirmedFaqSettings/><KnowledgeImport/></>,
+        narrative: <NarrativeLibraryPanel/>,
         video: <VideoLibrary/>,
     };
 
@@ -2192,6 +2311,7 @@ export function Voice() {
             <div className="actions">
                 <button className="primary large" disabled={!native || !text.trim()}
                     onClick={() => void act('v561_live_begin_audio', { text })}>▶ 一键开播（纯语音）</button>
+                <button disabled={!native || view.busy} onClick={() => void act('v561_live_begin_library')}>▶ 授权内容库开播</button>
                 <button disabled={!native || view.busy} onClick={() => void enterTrial()}>开始本机语音问答</button>
             </div>
         </section> : <>

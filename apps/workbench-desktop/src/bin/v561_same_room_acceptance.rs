@@ -2,6 +2,46 @@ use super::*;
 use std::time::{Duration, Instant};
 
 #[test]
+#[ignore = "requires active local danmaku stream with real chat, no model calls"]
+fn real_desktop_passive_inbox() {
+    let root = tempfile::tempdir().unwrap();
+    let live = Live {
+        controller: Mutex::new(None),
+        runtime: root.path().to_owned(),
+        data: Ok(V561DataRoot::open(root.path()).unwrap()),
+        importing: Arc::default(),
+        trial: Mutex::default(),
+        live_inbox: Mutex::default(),
+        error: Mutex::default(),
+        drill: Mutex::default(),
+        recording: Mutex::default(),
+    };
+    let act = |action| live_inbox_action(&live, action, None, None).unwrap();
+    let start = act(LiveInboxAction::Start);
+    assert!(start.listening && start.direct);
+    let began = Instant::now();
+    let received = loop {
+        let view = act(LiveInboxAction::Status);
+        assert!(!view.smart_review && !view.auto_speak && !view.avatar_auto);
+        let rows = serde_json::to_value(&view.comments).unwrap();
+        let chats = rows.as_array().unwrap().iter().filter(|row| {
+            row["display"]["kind"] == "Chat"
+                && row["display"]["body"].as_str().is_some_and(|s| !s.trim().is_empty())
+        }).count();
+        if view.stream_connected && chats > 0 {
+            println!("port={:?} rows={} chats={chats}", view.stream_port, view.comments.len());
+            break true;
+        }
+        if began.elapsed() >= Duration::from_secs(45) {
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    };
+    assert!(!act(LiveInboxAction::Stop).listening);
+    assert!(received, "no visible direct chat within 45 seconds");
+}
+
+#[test]
 #[ignore = "operator-authorized real room and local voice device"]
 fn real_same_room_voice_receipt_and_stop() {
     let root = PathBuf::from(std::env::var_os("NAI_SAME_ROOM_ROOT").expect("验收数据目录"));

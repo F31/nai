@@ -143,6 +143,7 @@ pub enum V561WorkbenchSetting {
     ViewerGiftMemory,
     ConfirmedFaqCatalog,
     VoiceServiceManage,
+    NarrativeLibrary,
 }
 
 impl V561WorkbenchSetting {
@@ -165,6 +166,7 @@ impl V561WorkbenchSetting {
             Self::ViewerGiftMemory => "workbench.chat.viewer_gift_memory",
             Self::ConfirmedFaqCatalog => "workbench.knowledge.confirmed_faq",
             Self::VoiceServiceManage => "workbench.speech_service_manage",
+            Self::NarrativeLibrary => "workbench.narrative_library",
         }
     }
 }

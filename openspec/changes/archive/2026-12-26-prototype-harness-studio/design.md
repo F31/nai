@@ -1,0 +1,1 @@
+Use a program, preview and event workspace. Share local demo state across setup, rules, content and review. Keep real credentials and network services out. Distinguish runtime evidence from demonstration.

@@ -18,6 +18,8 @@ mod confirmed_faq;
 mod v561_chat;
 mod v561_faq_catalog;
 mod v561_danmaku_bridge;
+mod v561_live_director;
+mod v561_narrative_library;
 mod v561_gift_thanks;
 mod v561_viewer_memory;
 #[cfg(test)]
@@ -28,6 +30,13 @@ mod v561_tts_settings;
 mod v561_video_library;
 mod v561_voice_library;
 mod v561_visual_settings;
+
+use v561_live_director::{
+    DirectorRequest, DirectorTask, LiveDirector, PlaybackReceipt, PlaybackState, director_now,
+};
+use v561_narrative_library::{
+    CatalogView, LibraryStore, NarrativeLibrary, Request as LibraryRequest,
+};
 
 fn data_path(data: &V561DataRoot, path: &str) -> Result<PathBuf, String> {
     data.resolve(path)
@@ -140,6 +149,39 @@ fn persist_setting_state(
     data.workbench_setting(key)
         .map_err(|_| "MODEL_DB_IO")?
         .ok_or("MODEL_DB_IO".into())
+}
+
+struct SqliteLibraryStore<'a> {
+    data: &'a V561DataRoot,
+}
+
+impl LibraryStore for SqliteLibraryStore<'_> {
+    fn load(&self) -> std::result::Result<Option<serde_json::Value>, &'static str> {
+        self.data
+            .workbench_setting(V561WorkbenchSetting::NarrativeLibrary)
+            .map_err(|_| "NARRATIVE_IO")
+    }
+
+    fn save_if_revision(
+        &mut self,
+        expected: Option<&serde_json::Value>,
+        value: &serde_json::Value,
+    ) -> std::result::Result<serde_json::Value, &'static str> {
+        if !self
+            .data
+            .compare_workbench_setting(V561WorkbenchSetting::NarrativeLibrary, expected, value)
+            .map_err(|_| "NARRATIVE_IO")?
+        {
+            return Err("NARRATIVE_CONFLICT");
+        }
+        self.load()?.ok_or("NARRATIVE_IO")
+    }
+}
+
+fn narrative_library(
+    data: &V561DataRoot,
+) -> std::result::Result<NarrativeLibrary<SqliteLibraryStore<'_>>, String> {
+    NarrativeLibrary::open(SqliteLibraryStore { data }).map_err(|code| code.to_owned())
 }
 
 fn text_model_state(data: &V561DataRoot) -> Result<Option<serde_json::Value>, String> {
@@ -1152,9 +1194,18 @@ struct LiveInbox {
     automatic_follow_in_flight: bool,
     automatic_like_in_flight: bool,
     next_auto_gift: Option<std::time::Instant>,
+    director: LiveDirector,
+    director_request: u64,
+    program_receipt: Option<PlaybackState>,
+    pending_candidate: Option<v561_narrative_library::Candidate>,
 }
 
-const LIVE_REVIEW_QUEUE_LIMIT: usize = 4;
+/// 授权内容库当前播报位置的游标，供视图与断点核对使用。
+#[derive(Clone, Debug)]
+struct ProgramCursor {
+    content_id: String,
+    round: u32,
+}
 
 /// 纯语音直播的讲稿播报：按句循环，回复优先，失败即终止并如实记录。
 struct Narration {
@@ -1162,38 +1213,21 @@ struct Narration {
     next: usize,
     current: Option<usize>,
     failure: Option<String>,
+    program: Option<ProgramCursor>,
 }
 
-const NARRATION_SENTENCE_LIMIT: usize = 64;
+#[cfg(test)]
+const NARRATION_SENTENCE_LIMIT: usize = v561_narrative_library::NARRATION_SENTENCE_LIMIT;
 
 fn split_narration(text: &str) -> Vec<String> {
-    let mut sentences: Vec<String> = Vec::new();
-    let mut current = String::new();
-    for ch in text.chars() {
-        current.push(ch);
-        if matches!(ch, '。' | '！' | '？' | '；' | '!' | '?' | ';' | '\n') {
-            let trimmed = current.trim();
-            if !trimmed.is_empty() {
-                sentences.push(trimmed.to_owned());
-            }
-            current.clear();
-        }
-    }
-    let trimmed = current.trim();
-    if !trimmed.is_empty() {
-        sentences.push(trimmed.to_owned());
-    }
-    if sentences.len() > NARRATION_SENTENCE_LIMIT {
-        let tail = sentences.split_off(NARRATION_SENTENCE_LIMIT - 1).concat();
-        sentences.push(tail);
-    }
-    sentences
+    v561_narrative_library::split_sentences(text)
 }
 
 fn narration_ready(inbox: &LiveInbox, trial_opened: bool) -> bool {
     let Some(narration) = &inbox.narration else {
         return false;
     };
+    let now = director_now();
     narration.failure.is_none()
         && !trial_opened
         && inbox.spoken_event.is_none()
@@ -1201,16 +1235,94 @@ fn narration_ready(inbox: &LiveInbox, trial_opened: bool) -> bool {
         && inbox.review.is_none()
         && inbox.semantic.is_none()
         && inbox.smart_inflight.is_none()
-        && inbox.queued_reviews.is_empty()
+        && !inbox.director.main_protection_active(now)
+        && !inbox.director.unknown_position()
 }
 
-/// Speaks the next narration sentence through the voice slot. Replies take
-/// priority: this only runs when no review, audit or playback is in flight.
+fn wall_clock_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+fn next_program_candidate(
+    data: &V561DataRoot,
+) -> Result<v561_narrative_library::Candidate, String> {
+    let mut library = narrative_library(data)?;
+    let now = wall_clock_ms();
+    library.refresh(now).map_err(|code| code.to_owned())?;
+    let seed = now ^ u64::from(library.catalog(now).round);
+    match library.next_candidate(now, seed) {
+        Ok(candidate) => Ok(candidate),
+        Err("NARRATIVE_ROUND_ROTATED") => {
+            library.next_candidate(now, seed.wrapping_add(1)).map_err(|code| code.to_owned())
+        }
+        Err(code) => Err(code.to_owned()),
+    }
+}
+
+/// 仅在设备 Complete 回执后提交断点与历史；部分/未知位置显式阻断续播。
+fn commit_program_receipt(live: &Live, inbox: &mut LiveInbox) -> Result<(), String> {
+    let Some(state) = inbox.program_receipt.take() else {
+        return Ok(());
+    };
+    let Ok(data) = live.data.as_ref() else {
+        return Ok(());
+    };
+    let mut library = narrative_library(data)?;
+    let outcome = match state {
+        PlaybackState::Complete => library.commit_sentence(wall_clock_ms()),
+        PlaybackState::Partial | PlaybackState::Unknown => Err("NARRATIVE_UNKNOWN_POSITION"),
+        PlaybackState::Playing | PlaybackState::Submitted => return Ok(()),
+    };
+    match outcome {
+        Ok(None) => Ok(()),
+        Ok(Some(_)) => {
+            let candidate = next_program_candidate(data)?;
+            if let Some(narration) = inbox.narration.as_mut() {
+                narration.sentences = candidate.sentences.clone();
+                narration.next = 0;
+                narration.current = None;
+                narration.program = Some(ProgramCursor {
+                    content_id: candidate.content_id.clone(),
+                    round: candidate.round,
+                });
+            }
+            inbox.pending_candidate = Some(candidate);
+            Ok(())
+        }
+        Err(code) => {
+            let _ = library.mark_unknown();
+            if let Some(narration) = inbox.narration.as_mut() {
+                narration.failure = Some(code.to_owned());
+            }
+            Err(code.to_owned())
+        }
+    }
+}
+
+/// Speaks the next narration sentence through the single director permit.
+/// Queued reviews no longer starve the mainline indefinitely: bounded interaction
+/// protection decides when replies yield to narration.
 fn advance_narration(live: &Live) -> Result<(), String> {
     let trial = live.trial.try_lock().map_err(|_| "BUSY")?;
     let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
     inbox.settle_voice();
+    commit_program_receipt(live, &mut inbox)?;
     if !narration_ready(&inbox, trial.opened) {
+        return Ok(());
+    }
+    let now = director_now();
+    inbox.director_request += 1;
+    let request = DirectorRequest {
+        request_id: inbox.director_request,
+        epoch: inbox.director.epoch(),
+        task: DirectorTask::Narration,
+        has_mainline: true,
+        deadline: now + inbox.director.policy().candidate_deadline,
+    };
+    if inbox.director.can_grant(now, request) != Ok(()) {
         return Ok(());
     }
     let guard = live.controller.lock().map_err(|_| "STATE_FAILED")?;
@@ -1230,6 +1342,27 @@ fn advance_narration(live: &Live) -> Result<(), String> {
         .ok_or("STATE_FAILED")?;
     match voice_output(selected).and_then(|voice| voice.start(text).map(|_| voice)) {
         Ok(voice) => {
+            if let Err(reason) = inbox.director.commit_grant(director_now(), request) {
+                voice.stop();
+                if let Some(narration) = inbox.narration.as_mut() {
+                    narration.failure = Some(format!("{reason:?}"));
+                }
+                return Ok(());
+            }
+            if let (Some(candidate), Ok(data)) =
+                (inbox.pending_candidate.take(), live.data.as_ref())
+                && let Err(code) = narrative_library(data).and_then(|mut library| {
+                    library
+                        .mark_pending(&candidate, index)
+                        .map_err(|error| error.to_owned())
+                })
+            {
+                voice.stop();
+                if let Some(narration) = inbox.narration.as_mut() {
+                    narration.failure = Some(code);
+                }
+                return Ok(());
+            }
             if let Some(narration) = inbox.narration.as_mut() {
                 narration.current = Some(index);
                 narration.next = (index + 1) % narration.sentences.len();
@@ -1547,6 +1680,8 @@ impl LiveInbox {
     }
 
     fn close(&mut self) {
+        // Revoke every outstanding permit and invalidate stale generation results.
+        self.director.bump_epoch();
         self.disable_auto_gifts();
         self.disable_auto_welcome();
         self.disable_auto_follow();
@@ -1676,7 +1811,65 @@ impl LiveInbox {
         }
     }
 
+    /// Reconciles the director's active permit against the device view, including
+    /// narration sentences (which have no spoken_event).
+    fn settle_director(&mut self) {
+        let Some(permit) = self.director.active_permit() else {
+            return;
+        };
+        let Some(event) = self.voice.as_ref().map(|voice| voice.status()) else {
+            let _ = self.director.settle(PlaybackReceipt {
+                permit_id: permit.id,
+                epoch: permit.epoch,
+                state: PlaybackState::Unknown,
+                played_samples: 0,
+                expected_samples: 0,
+            });
+            return;
+        };
+        let view = LiveVoiceView::from(event.clone());
+        let played = event.played_samples.unwrap_or(0);
+        let expected = event.samples.unwrap_or(0);
+        if view.busy {
+            let state = if played > 0 {
+                PlaybackState::Playing
+            } else {
+                PlaybackState::Submitted
+            };
+            let _ = self.director.settle(PlaybackReceipt {
+                permit_id: permit.id,
+                epoch: permit.epoch,
+                state,
+                played_samples: played,
+                expected_samples: expected,
+            });
+            return;
+        }
+        let state = if view.completed {
+            PlaybackState::Complete
+        } else if played > 0 {
+            PlaybackState::Partial
+        } else {
+            PlaybackState::Unknown
+        };
+        let _ = self.director.settle(PlaybackReceipt {
+            permit_id: permit.id,
+            epoch: permit.epoch,
+            state,
+            played_samples: played,
+            expected_samples: expected,
+        });
+        if self
+            .narration
+            .as_ref()
+            .is_some_and(|narration| narration.program.is_some())
+        {
+            self.program_receipt = Some(state);
+        }
+    }
+
     fn settle_voice(&mut self) {
+        self.settle_director();
         let (Some((id, origin)), Some(voice)) = (self.spoken_event, self.voice.as_ref()) else {
             return;
         };
@@ -1881,6 +2074,7 @@ struct LiveInboxView {
     mixed: bool,
     queued_reviews: usize,
     review_queue_full: bool,
+    last_played_sample: Option<u64>,
     conversation_preferences: Option<ConversationPreferences>,
     gift_policy: Option<v561_gift_thanks::Policy>,
     auto_gifts: bool,
@@ -1898,6 +2092,13 @@ struct NarrationView {
     position: Option<usize>,
     total: usize,
     failure: Option<String>,
+    program: Option<ProgramView>,
+}
+
+#[derive(serde::Serialize)]
+struct ProgramView {
+    content_id: String,
+    round: u32,
 }
 
 #[derive(serde::Serialize)]
@@ -2487,7 +2688,7 @@ async fn advance_smart_review(live: &Live) {
         }
         dispatch_review(live, &mut inbox, now);
         if (!inbox.voice_mode && (inbox.review.is_some() || inbox.avatar_reply.is_some()))
-            || inbox.queued_reviews.len() >= LIVE_REVIEW_QUEUE_LIMIT
+            || !inbox.director.spoken_admission_open(inbox.queued_reviews.len())
             || inbox.semantic.is_some() || inbox.smart_inflight.is_some()
         {
             return;
@@ -2739,11 +2940,15 @@ fn live_inbox_action(
                 if !inbox.smart_review {
                     return Err("BRIDGE_DISABLED".into());
                 }
+                inbox.director.set_muted(false);
+                inbox.director.set_takeover(false);
                 inbox.auto_speak = true;
             } else {
                 if inbox.semantic.is_some() && !inbox.smart_review {
                     return Err("BUSY".into());
                 }
+                inbox.director.set_muted(false);
+                inbox.director.set_takeover(false);
                 inbox.load_conversation_preferences(live)?;
                 if let (Some(bridge), Some(prefs)) = (&inbox.bridge, &inbox.conversation_preferences) {
                     if let Some(review) = &inbox.review {
@@ -2756,6 +2961,9 @@ fn live_inbox_action(
         }
         LiveInboxAction::DisableSmart => inbox.disable_smart_review(),
         LiveInboxAction::DisableAutoSpeak => {
+            // Safety mute and manual takeover outrank every autonomous action.
+            inbox.director.set_muted(true);
+            inbox.director.set_takeover(true);
             if inbox.avatar_round.is_some() {
                 inbox.disable_smart_review();
             }
@@ -2831,6 +3039,10 @@ fn live_inbox_view(inbox: &LiveInbox, now: std::time::Instant) -> Result<LiveInb
             position: narration.current.map(|index| index + 1),
             total: narration.sentences.len(),
             failure: narration.failure.clone(),
+            program: narration.program.as_ref().map(|program| ProgramView {
+                content_id: program.content_id.clone(),
+                round: program.round,
+            }),
         }),
         address: inbox.address.ok_or("BRIDGE_ADDRESS_IO")?.url(),
         listening: active.is_some(),
@@ -2854,7 +3066,8 @@ fn live_inbox_view(inbox: &LiveInbox, now: std::time::Instant) -> Result<LiveInb
         conversation: inbox.conversation,
         mixed: inbox.mixed,
         queued_reviews: inbox.queued_reviews.len(),
-        review_queue_full: inbox.queued_reviews.len() >= LIVE_REVIEW_QUEUE_LIMIT,
+        review_queue_full: !inbox.director.spoken_admission_open(inbox.queued_reviews.len()),
+        last_played_sample: inbox.director.last_played_sample(),
         conversation_preferences: inbox.conversation_preferences.clone(),
         gift_policy: inbox.gift_policy.clone(),
         auto_gifts: inbox.auto_gifts,
@@ -3079,6 +3292,8 @@ fn review_live_comment(
 
 #[cfg(test)]
 mod live_inbox_tests {
+    use v561_live_director::DirectorPolicy;
+
     #[test]
     fn avatar_requires_prepared_round_and_binds_review_to_request() {
         let mut view = Event {
@@ -3542,7 +3757,7 @@ mod live_inbox_tests {
         tauri::async_runtime::block_on(advance_smart_review(&live));
         let mixed = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
         assert!(mixed.review.is_some_and(|candidate| !candidate.conversation && candidate.answer == "测试答复"));
-        for index in 0..=LIVE_REVIEW_QUEUE_LIMIT {
+        for index in 0..=DirectorPolicy::DEFAULT.spoken_queue_limit {
             let comment = serde_json::json!({
                 "platform": "抖音", "content": "直播页样例", "uid": format!("queue-{index}"),
             });
@@ -3552,13 +3767,13 @@ mod live_inbox_tests {
         }
         let full = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
         assert!(full.review_queue_full);
-        assert_eq!(full.queued_reviews, LIVE_REVIEW_QUEUE_LIMIT);
+        assert_eq!(full.queued_reviews, DirectorPolicy::DEFAULT.spoken_queue_limit);
         let rows = serde_json::to_value(&full.comments).unwrap();
         assert_eq!(rows.as_array().unwrap().last().unwrap()["state"], "pending");
         live.live_inbox.lock().unwrap().review.as_mut().unwrap().event.expires = std::time::Instant::now();
         let freed = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
         assert!(!freed.review_queue_full);
-        assert_eq!(freed.queued_reviews, LIVE_REVIEW_QUEUE_LIMIT - 1);
+        assert_eq!(freed.queued_reviews, DirectorPolicy::DEFAULT.spoken_queue_limit - 1);
         assert_eq!(freed.review.unwrap().comment_id, full.comments[1].event.id);
         live.live_inbox.lock().unwrap().last_smart_review = None;
         tauri::async_runtime::block_on(advance_smart_review(&live));
@@ -3636,6 +3851,7 @@ mod live_inbox_tests {
             next: 0,
             current: None,
             failure: None,
+            program: None,
         });
         assert!(narration_ready(&inbox, false));
         assert!(!narration_ready(&inbox, true));
@@ -3666,7 +3882,9 @@ mod live_inbox_tests {
             social_members: Vec::new(),
             smart_managed: true,
         });
-        assert!(!narration_ready(&inbox, false));
+        // A queued review no longer starves the mainline indefinitely; bounded
+        // interaction protection is arbitrated by LiveDirector instead.
+        assert!(narration_ready(&inbox, false));
     }
 
     #[test]
@@ -3695,6 +3913,7 @@ mod live_inbox_tests {
             next: 0,
             current: None,
             failure: None,
+            program: None,
         });
         assert_eq!(
             begin_audio_live(&live, "大家好。".into()),
@@ -3709,6 +3928,10 @@ mod live_inbox_tests {
         assert_eq!(
             begin_audio_live(&live, "大家好。".into()),
             Err("TRIAL_ACTIVE".into())
+        );
+        assert_eq!(
+            begin_program_live(&live),
+            Err("NARRATIVE_REFERENCE_UNAVAILABLE".into())
         );
     }
 
@@ -3795,6 +4018,30 @@ fn begin_audio_live(live: &Live, text: String) -> Result<(), String> {
     if sentences.is_empty() {
         return Err("TEXT_INVALID".into());
     }
+    begin_narration(live, sentences, None, None)
+}
+
+fn begin_program_live(live: &Live) -> Result<(), String> {
+    let data = live.data.as_ref().map_err(|error| error.clone())?;
+    let candidate = next_program_candidate(data)?;
+    let cursor = ProgramCursor {
+        content_id: candidate.content_id.clone(),
+        round: candidate.round,
+    };
+    begin_narration(
+        live,
+        candidate.sentences.clone(),
+        Some(cursor),
+        Some(candidate),
+    )
+}
+
+fn begin_narration(
+    live: &Live,
+    sentences: Vec<String>,
+    program: Option<ProgramCursor>,
+    candidate: Option<v561_narrative_library::Candidate>,
+) -> Result<(), String> {
     let mode = {
         let trial = live.trial.try_lock().map_err(|_| "BUSY")?;
         if trial.opened
@@ -3826,7 +4073,9 @@ fn begin_audio_live(live: &Live, text: String) -> Result<(), String> {
             next: 0,
             current: None,
             failure: None,
+            program,
         });
+        inbox.pending_candidate = candidate;
         let _ = inbox.load_conversation_preferences(live);
         inbox
             .conversation_preferences
@@ -3855,7 +4104,41 @@ fn v561_live_begin_audio(text: String, live: tauri::State<Live>) -> Result<(), S
 }
 
 #[tauri::command]
+fn v561_live_begin_library(live: tauri::State<Live>) -> Result<(), String> {
+    begin_program_live(&live)
+}
+
+#[tauri::command]
+fn v561_narrative_library(
+    request: LibraryRequest,
+    live: tauri::State<Live>,
+) -> Result<CatalogView, String> {
+    let data = live.data.as_ref().map_err(|error| error.clone())?;
+    let now = wall_clock_ms();
+    let mut library = narrative_library(data)?;
+    let view = match request {
+        LibraryRequest::List => library.catalog(now),
+        LibraryRequest::SetConfig { config } => library.set_config(config)?,
+        LibraryRequest::AddReference {
+            path,
+            authorized_until_ms,
+        } => library.add_reference(path, authorized_until_ms, now)?,
+        LibraryRequest::RemoveReference { path } => library.remove_reference(&path, now)?,
+        LibraryRequest::RelocateReference { from, to } => {
+            library.relocate_reference(&from, to, now)?
+        }
+        LibraryRequest::Refresh => library.refresh(now)?,
+        LibraryRequest::Rollback => library.rollback()?,
+        LibraryRequest::ClearUnknown => library.clear_unknown()?,
+    };
+    Ok(view)
+}
+
+#[tauri::command]
 fn v561_live_stop(live: tauri::State<Live>) {
+    if let Ok(mut inbox) = live.live_inbox.lock() {
+        inbox.director.terminate();
+    }
     if let Ok(c) = controller(&live) {
         c.stop();
     }
@@ -4737,6 +5020,8 @@ fn main() {
             v561_live_prepare,
             v561_live_begin_local,
             v561_live_begin_audio,
+            v561_live_begin_library,
+            v561_narrative_library,
             v561_local_scene,
             v561_live_start,
             v561_live_prepare_content,
@@ -4770,4 +5055,34 @@ fn main() {
                 close_live_inbox(&live);
             }
         });
+}
+
+#[cfg(test)]
+mod narrative_library_store_tests {
+    use super::*;
+
+    #[test]
+    fn sqlite_store_persists_authorization_checkpoint_and_rollback() {
+        let root = tempfile::tempdir().unwrap();
+        let library = tempfile::tempdir().unwrap();
+        fs::write(library.path().join("a.txt"), "第一句。第二句！").unwrap();
+        let data = V561DataRoot::open(root.path()).unwrap();
+        let mut opened = narrative_library(&data).unwrap();
+        opened
+            .add_reference(library.path().to_owned(), None, 10)
+            .unwrap();
+        let candidate = opened.next_candidate(11, 3).unwrap();
+        opened.mark_pending(&candidate, 0).unwrap();
+        assert_eq!(opened.commit_sentence(12), Ok(None));
+        let reopened = V561DataRoot::open(root.path()).unwrap();
+        let mut after = narrative_library(&reopened).unwrap();
+        let view = after.catalog(13);
+        assert_eq!(view.history, 1);
+        assert_eq!(view.round, 1);
+        assert_eq!(view.checkpoint.unwrap().sentence_index, 1);
+        after.rollback().unwrap();
+        let rolled = after.catalog(14);
+        assert_eq!(rolled.history, 1);
+        assert!(rolled.checkpoint.unwrap().unknown);
+    }
 }
