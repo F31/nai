@@ -1,0 +1,514 @@
+// V6.1 night-studio 16-page walkthrough check (P0 1.1 / P8 9.1 evidence).
+//
+// Visits every page of the six-entry rail through the real shell (rail button
+// -> in-group subnav button), asserts the page heading and subnav state,
+// records interactive controls, shell banners, horizontal overflow and occluded
+// controls, exercises the policy/media/model tabs including their declared
+// "not connected" placeholder notes, and saves one 1440x900 screenshot per
+// page and per placeholder tab. Output: <out>/pages.json and <out>/<host>-NN.png.
+//
+// Usage:
+//   node scripts/check-v561-pages.mjs --host browser
+//   node scripts/check-v561-pages.mjs --host webview2
+//   node scripts/check-v561-pages.mjs --host both
+// Options: --dist <dir> --out <dir> --exe <path> --json <path>
+// WebView2 extra browser args: set NAI_V561_WEBVIEW2_EXTRA_ARGS (e.g. --no-sandbox
+// in non-interactive sessions where the WebView2 sandbox stalls before navigation).
+import {spawn, execFileSync} from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+
+const args = process.argv.slice(2);
+const option = (name, fallback) => {
+  const i = args.indexOf(name);
+  return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
+};
+const host = option('--host', 'browser');
+const dist = path.resolve(option('--dist', 'target-windows/v561-voice-ui'));
+const out = path.resolve(option('--out', 'target-windows/tmp/v561-pages'));
+const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-v561-voice-workbench.exe'));
+const jsonOut = path.resolve(option('--json', path.join(out, 'pages.json')));
+const WIDTH = 1440;
+const HEIGHT = 900;
+
+// Page order matches the prototype's six-entry rail and in-group subnav.
+// `tabs` lists the tabs a page must expose; `off` marks placeholder tabs whose
+// visible note must admit that the backend capability is not connected yet.
+// `selfLink` is an in-page button that must switch the tab (not reload the page).
+const PAGES = [
+  {name: '直播工作台', rail: '场控', sub: null, live: true},
+  {name: '直播方案', rail: '方案', sub: '直播方案'},
+  {name: '私有彩排', rail: '方案', sub: '私有彩排'},
+  {name: '自主直播策略', rail: '智能体', sub: '自主直播策略', tabs: [
+    {label: '基础策略'}, {label: '内容选择'}, {label: '互动规则'}, {label: 'AI 创作'},
+    {label: '直播节奏', off: '未接入', selfLink: '安全与接管'},
+    {label: '安全与接管'},
+  ]},
+  {name: '记忆中心', rail: '智能体', sub: '记忆中心'},
+  {name: '知识库', rail: '内容', sub: '知识库'},
+  {name: '媒体素材', rail: '内容', sub: '媒体素材', tabs: [
+    {label: '视频库'}, {label: '图片', off: '尚未接入'}, {label: '音频', off: '尚未接入'}, {label: '预录动作', off: '尚未接入'},
+  ]},
+  {name: '直播复盘', rail: '复盘', sub: '直播复盘'},
+  {name: '直播平台', rail: '设置', sub: '直播平台'},
+  {name: '模型配置', rail: '设置', sub: '模型配置', tabs: [
+    {label: 'TTS 语音模型'}, {label: 'LLM 文本模型'}, {label: '视频模型'}, {label: '任务分配', off: '尚未接入'},
+  ]},
+  {name: '系统设置', rail: '设置', sub: '系统设置'},
+  {name: '角色与人设', rail: '智能体', sub: '角色与人设'},
+  {name: '技能管理', rail: '智能体', sub: '技能管理'},
+  {name: '内容库', rail: '内容', sub: '内容库'},
+  {name: 'AI 创作', rail: '内容', sub: 'AI 创作'},
+  {name: '运行记录', rail: '复盘', sub: '运行记录'},
+];
+
+// Non-native previews show one shell banner; anything else is a real diagnostic.
+const PREVIEW_BANNER = '网页预览不会调用模型';
+// A fresh WebView2 data root has no video configuration yet, so the shell
+// shows the setup diagnostic (VIDEO_CONFIG_REQUIRED) until a config is chosen.
+const SETUP_BANNERS = ['视频尚未配置'];
+
+const measureExpression = `(() => {
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const clipped = el => {
+    const r = el.getBoundingClientRect();
+    if (getComputedStyle(el).position === 'fixed') return {left: r.left, top: r.top, right: r.right, bottom: r.bottom};
+    let left = r.left, top = r.top, right = r.right, bottom = r.bottom;
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (p === document.body) continue;
+      const ps = getComputedStyle(p);
+      if (ps.overflowX !== 'visible' || ps.overflowY !== 'visible') {
+        const pr = p.getBoundingClientRect();
+        left = Math.max(left, pr.left); top = Math.max(top, pr.top);
+        right = Math.min(right, pr.right); bottom = Math.min(bottom, pr.bottom);
+      }
+    }
+    return {left, top, right, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top)};
+  };
+  const visible = el => {
+    const details = el.closest('details');
+    if (details && !details.open && !el.closest('summary')) return false;
+    if (el.closest('[hidden]')) return false;
+    const r = clipped(el);
+    const cs = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none';
+  };
+  const describe = el => (el.textContent || el.getAttribute('aria-label') || el.getAttribute('placeholder') || '').replace(/\\s+/g, ' ').trim().slice(0, 32);
+  const interactive = [...document.querySelectorAll('button, a[href], input, select, textarea, summary, [role="tab"], [role="button"]')].filter(visible);
+  const occluded = [];
+  for (const el of interactive) {
+    const r = clipped(el);
+    if (r.right > vw + 1 || r.left < -1) continue;
+    if (r.top < 0 || r.bottom > vh) continue;
+    const cx = Math.min(Math.max(r.left + r.width / 2, 0), vw - 1);
+    const cy = Math.min(Math.max(r.top + r.height / 2, 0), vh - 1);
+    const top = document.elementFromPoint(cx, cy);
+    if (top && top !== el && !el.contains(top) && !top.contains(el)) {
+      occluded.push({tag: el.tagName.toLowerCase(), text: describe(el), cover: top.tagName.toLowerCase() + (top.className ? '.' + String(top.className).split(' ')[0] : '')});
+    }
+  }
+  const de = document.documentElement;
+  const h1 = document.querySelector('.panel .title h1') || document.querySelector('.title h1');
+  const sub = document.querySelector('.subnav button.subactive');
+  const panel = document.querySelector('.panel');
+  const banners = [...document.querySelectorAll('.banners > *')].filter(visible).map(el => ({role: el.getAttribute('role') || '', text: describe(el)}));
+  return {
+    viewport: {width: vw, height: vh},
+    heading: h1 ? h1.textContent.trim() : null,
+    subactive: sub ? sub.textContent.trim() : null,
+    overflow: de.scrollWidth - de.clientWidth,
+    occluded,
+    interactive: interactive.length,
+    banners,
+    alerts: [...document.querySelectorAll('[role="alert"]')].filter(visible).map(describe),
+    cards: panel ? panel.querySelectorAll('.card').length : 0,
+    notes: panel ? [...panel.querySelectorAll('.note')].map(el => (el.textContent || '').replace(/\\s+/g, ' ').trim()) : [],
+    tabs: [...document.querySelectorAll('[role="tab"]')].map(b => ({text: b.textContent.trim(), selected: b.getAttribute('aria-selected') === 'true'})),
+    live: {
+      nightgrid: !!document.querySelector('.nightgrid'),
+      player: !!document.querySelector('.player'),
+      director: !!document.querySelector('.director'),
+      rightpane: !!document.querySelector('.rightpane'),
+    },
+    modal: !!document.querySelector('.modal-layer'),
+  };
+})()`;
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const {port} = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+const mime = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2'};
+
+function serveDist(root) {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      try {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        let rel = decodeURIComponent(url.pathname);
+        if (rel === '/') rel = '/v561-voice.html';
+        const file = path.resolve(root, '.' + rel);
+        if (!file.startsWith(root + path.sep) && file !== root) {
+          res.writeHead(403);
+          res.end();
+          return;
+        }
+        const body = fs.readFileSync(file);
+        res.writeHead(200, {'Content-Type': mime[path.extname(file)] || 'application/octet-stream'});
+        res.end(body);
+      } catch {
+        res.writeHead(404);
+        res.end('not found');
+      }
+    });
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve({server, port: server.address().port}));
+  });
+}
+
+class Cdp {
+  constructor(ws) {
+    this.ws = ws;
+    this.nextId = 1;
+    this.pending = new Map();
+    this.listeners = new Map();
+    ws.addEventListener('message', event => {
+      const msg = JSON.parse(event.data);
+      if (msg.id && this.pending.has(msg.id)) {
+        const {resolve, reject} = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) reject(new Error(JSON.stringify(msg.error)));
+        else resolve(msg.result);
+      } else if (msg.method) {
+        for (const fn of this.listeners.get(msg.method) || []) fn(msg.params);
+      }
+    });
+  }
+  static async connect(wsUrl) {
+    const ws = new WebSocket(wsUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener('open', resolve, {once: true});
+      ws.addEventListener('error', () => reject(new Error('websocket connect failed')), {once: true});
+    });
+    return new Cdp(ws);
+  }
+  send(method, params = {}, timeoutMs = 15000) {
+    return new Promise((resolve, reject) => {
+      const id = this.nextId++;
+      const timer = setTimeout(() => {
+        if (this.pending.delete(id)) reject(new Error(`CDP timeout: ${method}`));
+      }, timeoutMs);
+      this.pending.set(id, {
+        resolve: value => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject: error => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
+      this.ws.send(JSON.stringify({id, method, params}));
+    });
+  }
+  on(method, fn) {
+    if (!this.listeners.has(method)) this.listeners.set(method, []);
+    this.listeners.get(method).push(fn);
+  }
+  async evaluate(expression) {
+    const result = await this.send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true});
+    if (result.exceptionDetails) throw new Error('evaluate failed: ' + (result.exceptionDetails.exception?.description || result.exceptionDetails.text));
+    return result.result.value;
+  }
+  close() {
+    try {
+      this.ws.close();
+    } catch {}
+  }
+}
+
+function chromeExecutable() {
+  const candidates = [
+    process.env.CHROME_PATH,
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+    'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+  ].filter(Boolean);
+  for (const candidate of candidates) if (fs.existsSync(candidate)) return candidate;
+  throw new Error('No Chrome/Edge executable found; set CHROME_PATH');
+}
+
+async function browserVersion(port) {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/json/version`);
+    const data = await response.json();
+    return data.Browser || null;
+  } catch {
+    return null;
+  }
+}
+
+async function waitForTarget(port, accept, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError = '';
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/json/list`);
+      const targets = await response.json();
+      const target = targets.find(t => t.type === 'page' && accept(t));
+      if (target && target.webSocketDebuggerUrl) return target;
+    } catch (error) {
+      lastError = String(error?.message || error);
+    }
+    await sleep(300);
+  }
+  throw new Error('DevTools target not available: ' + lastError);
+}
+
+async function waitForShell(cdp, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      if (await cdp.evaluate(`!!document.querySelector('#side .rail')`)) return;
+    } catch {}
+    await sleep(250);
+  }
+  throw new Error('night shell did not render');
+}
+
+async function clickButton(cdp, scope, text) {
+  const clicked = await cdp.evaluate(`(() => {
+    const root = document.querySelector(${JSON.stringify(scope)});
+    if (!root) return false;
+    const b = [...root.querySelectorAll('button')].find(x => x.textContent.trim() === ${JSON.stringify(text)} || (x.getAttribute('aria-label') || '') === ${JSON.stringify(text)});
+    if (!b) return false;
+    b.click();
+    return true;
+  })()`);
+  if (!clicked) throw new Error(`button not found: ${scope} > ${text}`);
+}
+
+async function clickTab(cdp, label) {
+  const clicked = await cdp.evaluate(`(() => {
+    const b = [...document.querySelectorAll('[role="tab"]')].find(x => x.textContent.trim() === ${JSON.stringify(label)});
+    if (!b) return false;
+    b.click();
+    return true;
+  })()`);
+  if (!clicked) throw new Error('tab not found: ' + label);
+}
+
+async function inspectPage(cdp, index, page, hostLabel, results) {
+  const tag = `${hostLabel}-${String(index).padStart(2, '0')}`;
+  const failures = [];
+  await clickButton(cdp, '#side .rail', page.rail);
+  await sleep(250);
+  if (page.sub) {
+    await clickButton(cdp, '.subnav', page.sub);
+    await sleep(350);
+  }
+  await sleep(350);
+  const metrics = await cdp.evaluate(measureExpression);
+  const shot = await cdp.send('Page.captureScreenshot', {format: 'png'});
+  const file = path.join(out, `${tag}.png`);
+  fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
+  if (page.live) {
+    const ok = metrics.live.nightgrid && metrics.live.player && metrics.live.director && metrics.live.rightpane;
+    if (!ok) failures.push('live workbench regions missing');
+  } else {
+    if (metrics.heading !== page.name) failures.push(`heading ${JSON.stringify(metrics.heading)}`);
+    if (metrics.subactive !== page.name) failures.push(`subnav ${JSON.stringify(metrics.subactive)}`);
+  }
+  if (metrics.overflow > 0) failures.push(`overflow ${metrics.overflow}px`);
+  if (metrics.occluded.length) failures.push(`occluded ${metrics.occluded.length}`);
+  const unexpected = metrics.banners.filter(b => !(hostLabel === 'browser' && b.text.includes(PREVIEW_BANNER)) && !(hostLabel === 'webview2' && SETUP_BANNERS.some(known => b.text.includes(known))));
+  if (unexpected.length) failures.push(`banner: ${unexpected.map(b => b.text).join(' | ')}`);
+  const tabRecords = [];
+  let tabIndex = 0;
+  for (const tab of page.tabs || []) {
+    tabIndex += 1;
+    await clickTab(cdp, tab.label);
+    await sleep(300);
+    const tm = await cdp.evaluate(measureExpression);
+    const record = {label: tab.label, selected: tm.tabs.some(t => t.text === tab.label && t.selected), cards: tm.cards, overflow: tm.overflow, offOk: null};
+    if (!record.selected) failures.push(`tab not selected: ${tab.label}`);
+    if (tm.overflow > 0) failures.push(`tab overflow: ${tab.label} ${tm.overflow}px`);
+    if (tab.off) {
+      record.offOk = tm.notes.some(note => note.includes(tab.off));
+      record.note = tm.notes.find(note => note.includes(tab.off)) || null;
+      if (!record.offOk) failures.push(`placeholder note missing on tab ${tab.label}`);
+      const tabShot = await cdp.send('Page.captureScreenshot', {format: 'png'});
+      const tabFile = path.join(out, `${tag}-tab${tabIndex}.png`);
+      fs.writeFileSync(tabFile, Buffer.from(tabShot.data, 'base64'));
+      record.screenshot = path.relative(process.cwd(), tabFile);
+    }
+    if (tab.selfLink) {
+      const clicked = await cdp.evaluate(`(() => {
+        const b = [...document.querySelectorAll('.panel .card button')].find(x => x.textContent.trim() === ${JSON.stringify(tab.selfLink)});
+        if (!b) return false;
+        b.click();
+        return true;
+      })()`);
+      await sleep(300);
+      const selected = clicked ? await cdp.evaluate(`(() => { const b = document.querySelector('[role="tab"][aria-selected="true"]'); return b ? b.textContent.trim() : null; })()`) : null;
+      record.selfLink = tab.selfLink;
+      record.selfLinkOk = selected === tab.selfLink;
+      if (!record.selfLinkOk) failures.push(`in-page link ${tab.selfLink} did not switch tab (selected ${JSON.stringify(selected)})`);
+    }
+    tabRecords.push(record);
+  }
+  const record = {host: hostLabel, index, page: page.name, rail: page.rail, sub: page.sub, screenshot: path.relative(process.cwd(), file), ...metrics, tabs: tabRecords, failures};
+  results.push(record);
+  console.log(`[${hostLabel}] ${String(index).padStart(2, '0')} ${page.name}: heading=${page.live ? '(live)' : metrics.heading} cards=${metrics.cards} overflow=${metrics.overflow} occluded=${metrics.occluded.length} banners=${metrics.banners.length} tabs=${tabRecords.length} ${failures.length ? 'FAIL(' + failures.join('; ') + ')' : 'ok'}`);
+}
+
+async function runOnCdp(cdp, url, hostLabel, results) {
+  await cdp.send('Page.enable');
+  await cdp.send('Runtime.enable');
+  const exceptions = [];
+  cdp.on('Runtime.exceptionThrown', params => exceptions.push(params.exceptionDetails?.text || 'exception'));
+  await cdp.send('Emulation.setDeviceMetricsOverride', {width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false});
+  if (url) {
+    await cdp.send('Page.navigate', {url});
+    await sleep(1200);
+  } else {
+    await sleep(1500);
+  }
+  await waitForShell(cdp, 30000);
+  for (let i = 0; i < PAGES.length; i++) {
+    try {
+      await inspectPage(cdp, i, PAGES[i], hostLabel, results);
+    } catch (error) {
+      const message = String(error?.message || error);
+      results.push({host: hostLabel, index: i, page: PAGES[i].name, failures: [message]});
+      console.log(`[${hostLabel}] ${String(i).padStart(2, '0')} ${PAGES[i].name}: FAIL(${message})`);
+    }
+  }
+  console.log(`[${hostLabel}] runtime exceptions: ${exceptions.length}${exceptions.length ? ' -> ' + exceptions.slice(0, 3).join('; ') : ''}`);
+  return exceptions;
+}
+
+async function runBrowser(results) {
+  const {server, port: httpPort} = await serveDist(dist);
+  const port = await freePort();
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nai-v561-pages-'));
+  const child = spawn(chromeExecutable(), [
+    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+    '--disable-extensions', '--hide-scrollbars', `--user-data-dir=${profile}`,
+    `--remote-debugging-port=${port}`, 'about:blank',
+  ], {stdio: 'ignore'});
+  try {
+    const target = await waitForTarget(port, () => true, 20000);
+    const version = await browserVersion(port);
+    const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
+    try {
+      const exceptions = await runOnCdp(cdp, `http://127.0.0.1:${httpPort}/v561-voice.html`, 'browser', results);
+      const modalMute = await cdp.evaluate(`(async () => {
+        const guide = document.querySelector('.headtools .demoLabel');
+        if (!guide) return {opened: false, triggered: false, modalKept: false};
+        guide.click();
+        await new Promise(r => setTimeout(r, 300));
+        const opened = !!document.querySelector('.modal-layer');
+        window.dispatchEvent(new KeyboardEvent('keydown', {key: 'm', code: 'KeyM', altKey: true, bubbles: true, cancelable: true}));
+        await new Promise(r => setTimeout(r, 350));
+        const triggered = [...document.querySelectorAll('[role="alert"]')].some(el => {
+          const text = el.textContent || '';
+          return text.includes('静音') && text.includes('未收到');
+        });
+        const modalKept = !!document.querySelector('.modal-layer');
+        const close = document.querySelector('.modal-close');
+        if (close) close.click();
+        return {opened, triggered, modalKept};
+      })()`);
+      const modalMuteOk = modalMute.opened && modalMute.triggered && modalMute.modalKept;
+      console.log(`[browser] Alt+M with modal open: ${modalMuteOk ? 'ok' : 'FAIL'} ${JSON.stringify(modalMute)}`);
+      return {host: 'browser', status: modalMuteOk ? 'completed' : 'failed', browserVersion: version, exceptions, modalMute};
+    } finally {
+      cdp.close();
+    }
+  } catch (error) {
+    console.log(`[browser] FAILED: ${error.message}`);
+    return {host: 'browser', status: 'failed', error: error.message};
+  } finally {
+    try {
+      execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {stdio: 'ignore'});
+    } catch {}
+    server.close();
+    try {
+      fs.rmSync(profile, {recursive: true, force: true});
+    } catch {}
+  }
+}
+
+async function runWebView2(results) {
+  if (!fs.existsSync(exe)) {
+    console.log(`[webview2] FAILED: executable missing: ${exe}`);
+    return {host: 'webview2', status: 'failed', error: 'executable missing'};
+  }
+  const port = await freePort();
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nai-v561-pages-wv-'));
+  const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nai-v561-pages-data-'));
+  const extraArgs = (process.env.NAI_V561_WEBVIEW2_EXTRA_ARGS || '').trim();
+  const child = spawn(exe, ['--data-root', dataRoot], {
+    stdio: 'ignore',
+    env: {
+      ...process.env,
+      LOCALAPPDATA: profile,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}${extraArgs ? ' ' + extraArgs : ''}`,
+    },
+  });
+  let exit = null;
+  child.on('exit', (code, signal) => {
+    exit = {code, signal};
+  });
+  try {
+    const target = await waitForTarget(port, t => t.type === 'page' && (t.url || '').includes('v561-voice'), 30000);
+    const version = await browserVersion(port);
+    const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
+    try {
+      const exceptions = await runOnCdp(cdp, null, 'webview2', results);
+      return {host: 'webview2', status: exit ? 'failed' : 'completed', browserVersion: version, exceptions, targetUrl: target.url};
+    } finally {
+      cdp.close();
+    }
+  } catch (error) {
+    console.log(`[webview2] FAILED: ${error.message}${exit ? ' (exit ' + JSON.stringify(exit) + ')' : ''}`);
+    return {host: 'webview2', status: 'failed', browserVersion: await browserVersion(port), error: error.message};
+  } finally {
+    try {
+      execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {stdio: 'ignore'});
+    } catch {}
+    try {
+      fs.rmSync(profile, {recursive: true, force: true});
+    } catch {}
+    try {
+      fs.rmSync(dataRoot, {recursive: true, force: true});
+    } catch {}
+  }
+}
+
+fs.mkdirSync(out, {recursive: true});
+const results = [];
+const hosts = [];
+if (host === 'browser' || host === 'both') hosts.push(await runBrowser(results));
+if (host === 'webview2' || host === 'both') hosts.push(await runWebView2(results));
+const summary = {generatedAt: new Date().toISOString(), dist, exe, pages: PAGES.map(p => p.name), hosts, results};
+fs.writeFileSync(jsonOut, JSON.stringify(summary, null, 2));
+console.log(`results: ${jsonOut}`);
+const failed = hosts.some(h => h.status !== 'completed') || results.some(r => (r.failures || []).length) || hosts.some(h => (h.exceptions || []).length);
+console.log(`pages: ${results.filter(r => !(r.failures || []).length).length}/${results.length} clean; hosts=${hosts.map(h => h.host + ':' + h.status).join(',')}`);
+process.exitCode = failed ? 1 : 0;
+

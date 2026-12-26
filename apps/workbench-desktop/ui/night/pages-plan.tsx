@@ -141,7 +141,7 @@ export function PolicyPage() {
                 <Note>当前版本未接入独立的节奏参数（冷场触发、回复间隔等）。讲解与互动节奏由内容库、故事播放与无人值守安全约束直接决定，本页不提供无效的演示滑块。</Note>
                 <div className="actions">
                     <button onClick={() => go(13)}>查看内容库</button>
-                    <button onClick={() => go(3)}>安全与接管</button>
+                    <button onClick={() => setTab('safety')}>安全与接管</button>
                 </div>
             </Card>}
             {tab === 'safety' && <UnattendedSafetyPanel />}
