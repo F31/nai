@@ -4,7 +4,7 @@
 
 ## 2026-12-26 P4 原创故事技能与点题投票
 
-独立包 `add-storytelling-skill` 新增纯 Rust `v561_storytelling_skill.rs`：大纲与逐段语义句守门、可靠 UID 改票（仅计最后一票、平票沿原分支）、版本化分支与旧预取/在途结果零出声、额度耗尽转授权备用或有界收尾且与事实库隔离。宿主接入已授权文本模型生成端口、CAS 设置与 `v561_story_skill` 命令面，UI04 增加「AI 创作」面板。clippy（含 `--tests`）、119 项桌面串行回归、隔离冒烟、前端检查/构建、schema、OpenSpec 201/0 通过；真实生成场次与故事段设备 `Complete` 自动归位待验证。详见 [P4 实施记录](reports/2026-12-26-v61-p4-storytelling.md)。
+独立包 `add-storytelling-skill` 新增纯 Rust `v561_storytelling_skill.rs`：大纲与逐段语义句守门、可靠 UID 改票（仅计最后一票、平票沿原分支）、版本化分支与旧预取/在途结果零出声、额度耗尽转授权备用或有界收尾且与事实库隔离。宿主接入已授权文本模型生成端口、CAS 设置与 `v561_story_skill` 命令面，UI04 增加「AI 创作」面板。clippy（含 `--tests`）、119 项桌面串行回归、隔离冒烟、前端检查/构建、schema、OpenSpec 201/0 通过；真实生成场次与故事段设备 `Complete` 自动归位待验证。提交 `059c4bd` 已推送，CI run `51928120629` 双平台 `completed/success`（40 位 `head_sha` 一致、22 步按名字全绿）。详见 [P4 实施记录](reports/2026-12-26-v61-p4-storytelling.md)。
 
 ## 2026-12-26 P3 互动候选统一许可与回执归位
 

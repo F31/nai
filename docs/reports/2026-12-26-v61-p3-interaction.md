@@ -37,4 +37,10 @@
 - `orchestrate-live-interaction` 已勾 1.1/1.2/2.1；**2.2（获准本机 30 分钟真实混合场）未勾，实施包保持活动、未归档**。真实评论→句末插播→设备 `Complete`→准确归位→停止与复盘的现场证据仍需操作员同场执行，不以虚拟时钟单测或桩冒充。
 - `introduce-live-director` 2.2 的代码接线已由本包完成，但其「真实混合场证据」前提尚未满足，保持未勾；2.3 归档同理。
 - 本机 `cargo xtask check --profile workbench` 仍停在 symlink `os error 1314`（无特权、CI unix 分支已通过），断言未放宽。
-- 工作树包含 P3 实施包（未提交）、本轮代码改动与报告；按里程碑闭环待显式提交后观测 CI。
+
+## 5. 提交与 CI 完成态回填
+
+- 提交 `f1d4f0cb521491a29ac56a0de353302fff0401bd`（`feat(v61): unify live interaction permit and playback receipt`，8 文件 / +425 −26）已推送 `c7e2895..f1d4f0c HEAD -> main`。
+- CI run `51924796678`：唯一查询参数 `cb=<纳秒>` + `Cache-Control: no-cache`，40 位 `head_sha=f1d4f0cb521491a29ac56a0de353302fff0401bd` 与推送 SHA 一致；触发确认 1 次（`queued`/`in_progress`）、完成态 2 次（09:26:25Z 与 09:26:51Z 均 `completed/success`），观测窗口 30.4 分钟（08:56:25Z→09:26:51Z），作业终态 `completed/success`。
+- 双平台按名字核对全部 22 步：`foundation (ubuntu-24.04)` 08:56:28Z→09:05:19Z、`foundation (windows-latest)` 08:56:29Z→09:24:12Z；Windows step 12「Workbench engineering scope」、14「Windows native engine and host」、15「Build V5.6.1 voice desktop frontend」、16「Windows independent desktop build and smoke」、17「OpenSpec validation」、18「Scan repository and diagnostics」全绿；Ubuntu step 12/13/17/18 与三个平台专属 skipped 步符合预期。
+- 34 ACC 仍 2 passed / 1 blocked / 31 pending；实施包未归档，真机证据缺口不变。

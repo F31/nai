@@ -40,7 +40,11 @@
 ## 4. P3 提交与 CI 观测
 
 - P3 提交 `f1d4f0cb521491a29ac56a0de353302fff0401bd`（`feat(v61): unify live interaction permit and playback receipt`），8 文件 / +425 −26，已推送 `c7e2895..f1d4f0c HEAD -> main`。
-- CI run `51924796678` 触发确认：`in_progress`，40 位 `head_sha=f1d4f0cb521491a29ac56a0de353302fff0401bd` 与本地一致；唯一查询参数 `cb=<纳秒>` + `Cache-Control: no-cache`。完成态待下一轮稀疏单点读数回填。
+- CI run `51924796678` 完成态已回填至 [P3 实施记录](2026-12-26-v61-p3-interaction.md) §5：双平台 `completed/success`，完成态 2 次，40 位 `head_sha` 一致，22 步按名字全绿。
+- P4 提交 `059c4bd`（`feat(v61): add C02 storytelling skill and topic voting`，11 文件 / +1796）已推送 `f1d4f0c..059c4bd HEAD -> main`。
+- CI run `51928120629`：唯一查询参数 `cb=<纳秒>` + `Cache-Control: no-cache`，触发确认 `queued`、40 位 `head_sha=059c4bd0fdb662ac93a90eb23eefb07b50c7e763` 与推送 SHA 一致；后台稀疏观测于 09:51:48Z 读到 `completed/success`，jobs 端点双平台 `completed/success` 终态确认，观测窗口 25.1 分钟（09:27:05Z→09:52:13Z；第二次 detail 读数遇匿名配额限制未再轮询）。
+- 按名字核对全部 22 步：`foundation (windows-latest)` 09:27:08Z→09:50:10Z、`foundation (ubuntu-24.04)` 09:27:09Z→09:38:18Z；Windows step 12「Workbench engineering scope」、14「Windows native engine and host」、15「Build V5.6.1 voice desktop frontend」、16「Windows independent desktop build and smoke」、17「OpenSpec validation」、18「Scan repository and diagnostics」全绿；Ubuntu step 12/13/17/18 全绿，平台专属步 skipped 符合预期。
+- 34 ACC 仍 2 passed / 1 blocked / 31 pending；实施包未归档，真实生成场次与设备 `Complete` 自动归位缺口不变。
 
 ## 5. 未闭环与边界
 
