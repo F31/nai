@@ -1,6 +1,6 @@
 ## 2026-12-26 V6.1 P8 UI01 安全键与底部导航修复
 
-新增独立安全命令 `v561_live_safety`（`Mute`/`Takeover` 分别置标志、撤权、取消在途并停止出声），`LiveInboxView` 暴露 `muted/takeover`；前端直播与设置页常驻「静音/接管/结束」安全条，2.5 秒无回执显示未知，全局 `Alt+M` 触发独立静音。CSS 堆叠断点统一到 851/850，≤850 启用固定底部导航与主滚动区（内容不进入导航条下方）。视口脚本补齐滚动裁剪可见性判定与键盘静音检查：Chrome 18/18 场景通过（溢出/越界/遮挡 0，异常 0，851 双栏、850 单栏+底导，安全键齐全），`Alt+M` 未知回执文案通过；桌面串行回归 **161 passed / 0 failed / 6 ignored**、clippy、冒烟、前端检查/构建、schema 35/327、secrets 4000 文件、OpenSpec 204/0 均通过。WebView2 宿主仍 CDP 超时（`Page.enable` 与直接 `Runtime.evaluate` 无响应），9.1 未勾、未改 34 ACC。详见 [P8 UI01 记录](reports/2026-12-26-v61-p8-ui01.md)。
+新增独立安全命令 `v561_live_safety`（`Mute`/`Takeover` 分别置标志、撤权、取消在途并停止出声），`LiveInboxView` 暴露 `muted/takeover`；前端直播与设置页常驻「静音/接管/结束」安全条，2.5 秒无回执显示未知，全局 `Alt+M` 触发独立静音。CSS 堆叠断点统一到 851/850，≤850 启用固定底部导航与主滚动区（内容不进入导航条下方）。视口脚本补齐滚动裁剪可见性判定与键盘静音检查：Chrome 18/18 场景通过（溢出/越界/遮挡 0，异常 0，851 双栏、850 单栏+底导，安全键齐全），`Alt+M` 未知回执文案通过；桌面串行回归 **161 passed / 0 failed / 6 ignored**、clippy、冒烟、前端检查/构建、schema 35/327、secrets 4000 文件、OpenSpec 204/0 均通过。WebView2 宿主仍 CDP 超时（`Page.enable` 与直接 `Runtime.evaluate` 无响应），9.1 未勾、未改 34 ACC。提交 `0f26a85` 已推送，CI run `51963371321` 双平台 `completed/success`（40 位 `head_sha` 一致、22 步全绿、窗口约 42 分钟）；前序回填提交 `370f152` CI run `51962294293` 双平台 `completed/success`（22 步全绿）。详见 [P8 UI01 记录](reports/2026-12-26-v61-p8-ui01.md)。
 
 ## 2026-12-26 V6.1 P8 视口与缩放预检（9.1 未通过）
 
