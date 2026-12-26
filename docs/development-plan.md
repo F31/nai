@@ -1,6 +1,6 @@
 ## 2026-12-26 V6.1 P4 2.4 故事段出声与回执提交接线（真机场次待验证）
 
-`Narration` 来源显式化为 `Plain`/`Program`/`Story(StoryCursor)`，故事段与普通讲稿、授权内容库共用同一讲稿槽并复用 `LiveDirector` 单一许可（`play-paragraph` 先判槽可用再消费绑定版本预取，旧分支/旧版本零出声）；`settle_director` 记录 Story 回执，`commit_story_receipt` 仅 `Complete` 调 `StorySkill::commit_played` 自动提交已播历史并推进句游标，`Partial`/`Unknown` 记 `STORY_PLAYBACK_INCOMPLETE` 不写历史，旧分支返回 `STORY_STALE_BRANCH` 不写历史；`NarrationView` 增 `story` 标志，创作面板增设「播报当前段（单一许可）」与「刷新创作状态」。新增 4 项宿主测例，clippy、桌面串行回归 **165 passed / 0 failed / 6 ignored**、隔离冒烟、tsc+Vite（50 模块）、前端检查（130 模块）、浏览器视口 18/18、schema 35/327、secrets、OpenSpec 204/0、34 ACC 2/1/31 通过；2.3/2.4 真实生成场次联动仍待操作员，实施包保持活动未归档。详见 [P4 2.4 接线记录](reports/2026-12-26-v61-p4-story-playback.md)。
+`Narration` 来源显式化为 `Plain`/`Program`/`Story(StoryCursor)`，故事段与普通讲稿、授权内容库共用同一讲稿槽并复用 `LiveDirector` 单一许可（`play-paragraph` 先判槽可用再消费绑定版本预取，旧分支/旧版本零出声）；`settle_director` 记录 Story 回执，`commit_story_receipt` 仅 `Complete` 调 `StorySkill::commit_played` 自动提交已播历史并推进句游标，`Partial`/`Unknown` 记 `STORY_PLAYBACK_INCOMPLETE` 不写历史，旧分支返回 `STORY_STALE_BRANCH` 不写历史；`NarrationView` 增 `story` 标志，创作面板增设「播报当前段（单一许可）」与「刷新创作状态」。新增 4 项宿主测例，clippy、桌面串行回归 **165 passed / 0 failed / 6 ignored**、隔离冒烟、tsc+Vite（50 模块）、前端检查（130 模块）、浏览器视口 18/18、schema 35/327、secrets、OpenSpec 204/0、34 ACC 2/1/31 通过；2.3/2.4 真实生成场次联动仍待操作员，实施包保持活动未归档。提交 `523c947` 已推送，CI run `51986407135` 双平台 `completed/success`（40 位 `head_sha` 一致、22 步全绿、窗口约 35.5 分钟）。详见 [P4 2.4 接线记录](reports/2026-12-26-v61-p4-story-playback.md)。
 
 ## 2026-12-26 V6.1 P8 UI01 安全键与底部导航修复
 

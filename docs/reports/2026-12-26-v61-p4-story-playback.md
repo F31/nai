@@ -38,7 +38,7 @@ WebView2 宿主视口测量仍受本会话非交互桌面限制（`CDP timeout: 
 ## 4. 提交与 CI 观测
 
 - 前序回填提交 `ad5e768`（`docs(reports): backfill CI success for P8 UI01 backfill commit`，1 文件 +1）已推送 `680e0d0..ad5e768`；CI run `51982051612` 双平台 `completed/success`，40 位 `head_sha=ad5e76810674383e346e73ac66fac79a429d4e48` 与本地一致；Ubuntu `17:23:31Z→17:32:36Z`、Windows `17:23:30Z→17:57:02Z`，jobs 各 22 步全绿（`BAD []`）；完成态 17:58:03Z 读到、17:59:06Z jobs 终态确认。
-- 本轮提交将代码与报告一并推送，其 CI 结果在完成后回填。
+- 本轮提交 `523c947`（`feat(v61): wire story playback through director permit and receipts`，5 文件 +436 −43）已推送 `ad5e768..523c947`，跟踪引用已更新；CI run `51986407135` 双平台 `completed/success`，40 位 `head_sha=523c947d06485027ae8f6ae7befd487ebea04e15` 与本地一致；Ubuntu `18:00:07Z→18:10:50Z`、Windows `18:00:07Z→18:33:53Z`，jobs 各 22 步全绿（`BAD []`）；完成态 18:34:32Z 读到、18:35:37Z jobs 终态确认，自触发至最后确认窗口约 35.5 分钟。
 
 ## 5. 未闭环与下一步
 
