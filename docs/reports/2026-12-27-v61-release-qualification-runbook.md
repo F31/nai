@@ -90,4 +90,5 @@
 
 ## 6. 提交与 CI
 
-- 本轮提交：`docs(openspec): add qualify-autonomous-live change and release runbook`（新增 `openspec/changes/qualify-autonomous-live/`、本报告、`docs/development-plan.md` 与本日记忆日志），已推送并观测 CI 一次；结果待回填。
+- 本轮提交 `2b893e2`（`docs(openspec): add qualify-autonomous-live change and release runbook`，6 文件 +198）已推送 `eb405dd..2b893e2`，跟踪引用已更新。
+- 推送后 12 秒查询 `actions/runs?head_sha=2b893e2…` 返回 `API rate limit exceeded for 104.28.167.64`（匿名配额打满、无 run 信息）；按约定配额打满不轮询，**本轮未确认 CI 触发，也未宣称 CI 结果**；待配额恢复后补观测并回填。
