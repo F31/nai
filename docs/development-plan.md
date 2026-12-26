@@ -1,3 +1,7 @@
+## 2026-12-27 V6.1 P8 实施包补建与发布核对口径（9.1 WebView2 仍未取得读数）
+
+补建缺失的 P8 实施包 `openspec/changes/qualify-autonomous-live/`（proposal/design/tasks/specs，严格校验通过、`--all` 204→205 通过），登记 2026-12-26 已交付的视口脚本与 UI01 外壳修复为已勾任务，1.2（WebView2 宿主测量）、2.3（宿主复测 850/851 与安全键）、3.1–3.3（长稳/发布核对/归档）保持未勾。9.1 WebView2 宿主复测仍 `CDP timeout: Page.enable`；另以隔离 `LOCALAPPDATA`（端口 9377）与默认 `LOCALAPPDATA`（端口 9378）两种配置探测：数据根均已初始化、`/json/list` 秒回单个 `page` 目标但 `url=""`/`title=""`、`Runtime.evaluate` 与 `Page.enable` 10–12 秒超时、30 秒仍为空 `url`，判为本会话非交互桌面限制，未改代码掩盖。9.3 预核对报告汇总 34 项 ACC 逐项状态与操作员下一步（仍 2 passed / 1 blocked / 31 pending，registry 未改）。本轮不改生产代码、不改 ACC、不勾操作员任务。详见 [发布核对口径](reports/2026-12-27-v61-release-qualification-runbook.md)。
+
 ## 2026-12-26 V6.1 P4 2.4 故事段出声与回执提交接线（真机场次待验证）
 
 `Narration` 来源显式化为 `Plain`/`Program`/`Story(StoryCursor)`，故事段与普通讲稿、授权内容库共用同一讲稿槽并复用 `LiveDirector` 单一许可（`play-paragraph` 先判槽可用再消费绑定版本预取，旧分支/旧版本零出声）；`settle_director` 记录 Story 回执，`commit_story_receipt` 仅 `Complete` 调 `StorySkill::commit_played` 自动提交已播历史并推进句游标，`Partial`/`Unknown` 记 `STORY_PLAYBACK_INCOMPLETE` 不写历史，旧分支返回 `STORY_STALE_BRANCH` 不写历史；`NarrationView` 增 `story` 标志，创作面板增设「播报当前段（单一许可）」与「刷新创作状态」。新增 4 项宿主测例，clippy、桌面串行回归 **165 passed / 0 failed / 6 ignored**、隔离冒烟、tsc+Vite（50 模块）、前端检查（130 模块）、浏览器视口 18/18、schema 35/327、secrets、OpenSpec 204/0、34 ACC 2/1/31 通过；2.3/2.4 真实生成场次联动仍待操作员，实施包保持活动未归档。提交 `523c947` 已推送，CI run `51986407135` 双平台 `completed/success`（40 位 `head_sha` 一致、22 步全绿、窗口约 35.5 分钟）。详见 [P4 2.4 接线记录](reports/2026-12-26-v61-p4-story-playback.md)。

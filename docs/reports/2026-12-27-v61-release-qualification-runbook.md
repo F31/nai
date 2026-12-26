@@ -1,0 +1,93 @@
+# 2026-12-27 V6.1 P8 发布核对口径与操作员执行清单（9.3 预核对）
+
+本轮补建夜航总规格缺失的 P8 实施包 `qualify-autonomous-live`（记录 2026-12-26 已交付的视口脚本与 UI01 外壳修复、登记剩余操作员任务），并整理 9.3 面向 `tests/v561/registry.yaml` 的发布核对口径。**本轮不改生产代码、不改 34 项 ACC 状态、不勾选任何操作员任务**；核对表只陈述现状与缺口，不代表验收通过。
+
+## 1. 本轮结果
+
+- 新增 `openspec/changes/qualify-autonomous-live/`（proposal/design/tasks/specs）：将 P8 的 9.1–9.3 纳入独立实施包，任务 1.1、2.1、2.2 已按前轮实测勾选，1.2、2.3、3.1–3.3 保持未勾。
+- 9.1 WebView2 宿主复测仍失败，判据与两种配置探测见 §2；9.1 保持未勾。
+- 34 项 ACC 仍 **2 passed / 1 blocked / 31 pending**（`tests/v561/registry.yaml` 未改），无任何一项满足放行条件，发布组合 T/E/U 未通过。
+
+## 2. 本轮实测读数
+
+| 检查 | 结果 |
+| --- | --- |
+| `./node_modules/.bin/openspec validate qualify-autonomous-live --strict --no-interactive` | `Change 'qualify-autonomous-live' is valid` |
+| `./node_modules/.bin/openspec validate --all --strict --no-interactive` | **205 passed / 0 failed**（204 → 205，仅新增本包） |
+| `node scripts/check-v561-registry.mjs` | `v561 registry OK: 34 ACC, stages=M0/M1/M2/M3, blocked=1, passed=2, pending=31`（未变） |
+| `node scripts/check-v561-viewports.mjs --host webview2 --out target-windows/tmp/v561-p4-2-4-webview2 --json` | `[webview2] FAILED: CDP timeout: Page.enable` |
+| WebView2 探测 A：隔离 `LOCALAPPDATA` + `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9377` + 隔离 `--data-root` | 数据根已初始化（`config.json`/`nai.db`/`logs`/`recordings` 出现，应用启动越过初始化）；`/json/list` 在 3 秒内返回单个 `page` 目标但 `url=""`/`title=""`；`Runtime.evaluate` 12 秒超时、`Page.enable` 12 秒超时；30 秒后目标仍为空 `url` |
+| WebView2 探测 B：默认 `LOCALAPPDATA` + 端口 9378 + 隔离 `--data-root` | 同签名：`page` 目标 `url=""`/`title=""`，`Runtime.evaluate` 10 秒超时，进程存活未退出 |
+
+结论：失败点不在数据根初始化或本地配置（探测 A/B 均越过启动初始化），而在本会话的 WebView2 页面导航/渲染无响应（`page` 目标始终未导航、CDP 命令无回包），与 P8 首轮判断一致；属宿主环境限制，未改生产代码掩盖，未以浏览器结果替代宿主测量。9.1 的 WebView2 部分需在可交互 Windows 桌面重跑。
+
+## 3. 34 项 ACC 发布核对表（只读 `tests/v561/registry.yaml` 现测）
+
+### 3.1 分组汇总
+
+| 组 | 总数 | passed | blocked | pending |
+| --- | --- | --- | --- | --- |
+| SETUP | 4 | 2 | 1 | 1 |
+| TTS | 4 | 0 | 0 | 4 |
+| HEAD | 5 | 0 | 0 | 5 |
+| PIPE | 4 | 0 | 0 | 4 |
+| LIVE | 5 | 0 | 0 | 5 |
+| OUT | 3 | 0 | 0 | 3 |
+| REL | 3 | 0 | 0 | 3 |
+| RES | 3 | 0 | 0 | 3 |
+| UX | 3 | 0 | 0 | 3 |
+| **合计** | **34** | **2** | **1** | **31** |
+
+### 3.2 逐项现状与操作员下一步
+
+| ACC | 状态 | 环境 | 现测缺口 / 操作员动作 | 已有实现检查（不改变 ACC） |
+| --- | --- | --- | --- | --- |
+| ACC-V561-SETUP-01 | blocked | windows-target | 可用提交内存仅约 6.24 GiB，低于 FlashHead 加载组合约 16 GiB 前提；释放内存后按首次使用引导复验 5 分钟内进入待机 | 安装与首次窗口已验（registry blocked_reason） |
+| ACC-V561-SETUP-02 | passed | windows-target | 无 | 2026-12-03 同一 Windows MSI 逐项验证 |
+| ACC-V561-SETUP-03 | passed | windows-target | 无 | 2026-12-03 默认数据根与逃逸拒绝实测 |
+| ACC-V561-SETUP-04 | pending | windows-target | 执行卸载并选择保留数据根，重装后启动验证数据根可再用且不导入旧数据库 | 无真机证据 |
+| ACC-V561-TTS-01 | pending | real-local-tts | 用已部署 Fun-CosyVoice3-0.5B 合成中文短句并试听，记录采样率/声道/模型版本 | 本机 TTS 服务可用性有运行记录，未形成本项证据 |
+| ACC-V561-TTS-02 | pending | real-local-tts | 合成含长句、数字、型号、英文缩写文本，记录实际文本/音频/耗时 | 无本项证据 |
+| ACC-V561-TTS-03 | pending | real-local-tts | 播放中停止/静音并注入一次超时，核对旧音频不续播、超时如实报告 | 取消与旧音频阻断有单测（实现检查） |
+| ACC-V561-TTS-04 | pending | real-local-tts | 重复同一句并连续多句，核对同键缓存命中、参数不同不复用、预取不串句、队列有界 | 缓存/预取有单测（实现检查） |
+| ACC-V561-HEAD-01 | pending | windows-target | 合法肖像+CosyVoice 音频运行 FlashHead Lite 10 分钟，记录 VRAM/RAM/温度/功耗/FPS/首帧/首音 | 受 SETUP-01 内存缺口影响，未测 |
+| ACC-V561-HEAD-02 | pending | windows-target | 连续中文 30 分钟（数字/型号/停顿），人工盲评口型与身份保持 | 无本项证据 |
+| ACC-V561-HEAD-03 | pending | windows-target | 交替长句/静音/待机，核对停顿不张嘴、待机稳定、停止后无旧嘴型 | 无本项证据 |
+| ACC-V561-HEAD-04 | pending | windows-target | 侧脸/手遮嘴/超出认证角度素材，核对拒绝或切静默并记录原因 | 静态资源检查已有，非本项证据 |
+| ACC-V561-HEAD-05 | pending | windows-target | 目标机运行 FlashHead Pro 10 分钟；未达 ≥15–20 FPS 与温控则标不可用/实验 | 未测 |
+| ACC-V561-PIPE-01 | pending | windows-target | 播放 30 分钟含停顿与长句语音，记录 AV 偏差样本，判据 ≤120ms | 音画绑定有虚拟时钟单测（实现检查） |
+| ACC-V561-PIPE-02 | pending | windows-target | 1280×720@25fps 连续输出 30 分钟，实际 FPS ≥20、掉帧 <5% 并记录原因 | 无本项证据 |
+| ACC-V561-PIPE-03 | pending | simulated | 注入 >200ms 帧延迟、worker 停顿与停止，核对丢弃旧帧并显示安全帧 | 导演/安全帧单测（实现检查） |
+| ACC-V561-PIPE-04 | pending | simulated | 停止/切段/接管后投递旧 epoch 帧与音频，核对拒绝且不计完成 | `v561_live_director`/`v561_avatar_stage` 旧 epoch 单测（实现检查） |
+| ACC-V561-LIVE-01 | pending | real-local-tts | 输入主题/资料连续讲解 30 分钟，核对段衔接、暂停/继续/跳过、停止与资料不足说明 | 讲稿循环有宿主单测（实现检查） |
+| ACC-V561-LIVE-02 | pending | real-local-tts | 讲解中提出 5 个问题，核对回答后归位检查点、不重复已播段落、停止/接管可取消 | 单一许可虚拟时钟单测（实现检查） |
+| ACC-V561-LIVE-03 | pending | simulated | 向 `/api/events` 发送合法/红线/超量弹幕，核对入队/丢弃/限流计数且停止不被阻塞 | 导演队列有界单测（实现检查） |
+| ACC-V561-LIVE-04 | pending | windows-target | 触发挥手/点头/微笑等已授权片段，核对 ≤300ms 插播、播完回实时流、未知动作拒绝 | 无本项证据 |
+| ACC-V561-LIVE-05 | pending | windows-target | 直播中执行停止/静音/接管/恢复，记录停止 ≤200ms 与各动作语义 | 安全命令单测（实现检查）；真实测量未做 |
+| ACC-V561-OUT-01 | pending | windows-target | 打开/隐藏本机预览，核对 1280×720@25fps 且隐藏不影响 OBS/停止 | 无本项证据 |
+| ACC-V561-OUT-02 | pending | real-obs | OBS 捕获预览窗口与音频录 30 分钟，核对录像含画面与音频、音频路由真实 | 未接入真实 OBS 证据 |
+| ACC-V561-OUT-03 | pending | real-obs | 结束本场回放录像并打开报告，核对时长/大小可校验与报告字段 | 复盘证据有纯逻辑单测（实现检查） |
+| ACC-V561-REL-01 | pending | simulated | 直播中停止 CosyVoice 或注入超时，核对当前句失败提示、可进文字模式、不播替代音频 | 失败终止有单测（实现检查） |
+| ACC-V561-REL-02 | pending | simulated | 杀死/挂起 avatar worker，核对切安全帧、最多重启 2 次/场、失败降级/停止 | 资源阻断单测（实现检查） |
+| ACC-V561-REL-03 | pending | windows-target | 直播中断开输出设备，核对立即静音提示、不自动切默认设备、不伪造成功 | 无本项证据 |
+| ACC-V561-RES-01 | pending | windows-target | FlashHead Lite + CosyVoice + OBS 运行 30 分钟，无 OOM、温度 <87°C、记录曲线 | 未测 |
+| ACC-V561-RES-02 | pending | windows-target | 连续运行 2 小时，无持续掉帧/泄漏/降频，温度曲线可接受 | 未测 |
+| ACC-V561-RES-03 | pending | windows-target | 连续运行 4–8 小时，记录失败/降级/温度，未通过不发布 | 未测 |
+| ACC-V561-UX-01 | pending | real-user | 新用户完成选形象、试听、预览，3 步内完成并记录步骤/耗时/错误/求助 | 无真实用户证据 |
+| ACC-V561-UX-02 | pending | windows-target | 制造依赖缺失/降级/未知状态，核对五态文案不用绿色「已连接」覆盖未知 | 视口与阻断展示有检查，非本项证据 |
+| ACC-V561-UX-03 | pending | windows-target | 未确认许可时尝试开始须拒绝；UI 卡顿时全局停止热键可用、关键操作可键盘完成 | 浏览器测过 851/850、安全键与 `Alt+M` 未知回执，仅布局/交互检查 |
+
+## 4. 剩余操作员任务清单（夜航总规格与实施包未勾项）
+
+- 总规格：3.2（无弹幕真实本机语音连续 30 分钟，逐句比对选材序列/许可/设备回执/游标）、4.1（真实桥与筛选：端口顺延、断线重连、切房、欢迎冷却、礼物结算去重、冷场上限）、4.2（人设/技能权限/策略试算/无 FAQ 聊天/业务缺依据/注入/撤权/迟到回复/人工例外超时）、4.3（获准本机 30 分钟混合场：随机讲述、真实问题、句末插播、设备完播、归位、停止、复盘）、5.1（大纲→逐段审查→点题改票→平票→撤销→旧分支零出声）、5.2（额度耗尽与生成失败→备用授权/正常收尾/知识隔离）、6.1（跨场续讲、同名异人、无 UID、跨房、纠错、遗忘、预取失效）、6.2（D03 四类崩溃点真实重启/强杀与去重事务）、7.1（设备时钟停止、模型卡死、数据库锁、无人响应、硬截止、恢复重检并记录静音延迟）、7.2（复盘实际调用/失败/费用/脱敏/证据范围；回滚演习确认新增事实不丢失）、8.2（真实插播、归位、静音、画面丢失、旧 epoch 拒绝，保留帧序列与采样时钟）、9.1（WebView2 宿主 1440×900/1280×800/1024×768 与 125%/150% 缩放，见 §2）、9.2（10 分钟基线→30 分钟混合→2 小时干预→4–8 小时长稳）、9.3（本核对表落地为操作员勾选与放行记录）。
+- 各实施包：`introduce-live-director` 2.2/2.3、`add-narrative-library` 3.1、`orchestrate-live-interaction` 2.2、`add-storytelling-skill` 2.3/2.4、`persist-story-and-viewer-memory` 2.3、`add-unattended-safety` 2.3、`bind-director-to-avatar` 2.3、`qualify-autonomous-live` 1.2/2.3/3.1–3.3。
+
+## 5. 放行判据与收口
+
+- 阻断放行：任一项出现越权、双播、错分支、重复结算、部分冒充完播、泄露、停后复活，即阻断放行；实施包保持活动未归档。
+- 操作员每完成一项：把证据（截图/录像/日志/报告）落 `docs/reports/`，按 `tests/v561/registry.yaml` 的 `environment`/`evidence` 要求更新对应 ACC；执行 `node scripts/check-v561-registry.mjs` 与 `openspec validate --all --strict --no-interactive` 后，再勾选对应任务并更新计划顶部。
+- 本机自动化回归（桌面串行 165 passed / 0 failed / 6 ignored 等）只作实现检查，不替代真实环境证据，不升级 ACC。
+
+## 6. 提交与 CI
+
+- 本轮提交：`docs(openspec): add qualify-autonomous-live change and release runbook`（新增 `openspec/changes/qualify-autonomous-live/`、本报告、`docs/development-plan.md` 与本日记忆日志），已推送并观测 CI 一次；结果待回填。
