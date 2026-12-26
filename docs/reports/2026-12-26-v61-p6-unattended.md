@@ -55,7 +55,13 @@
 6. `termination_reason_and_policy_version_are_linked_to_session_and_events`：终止原因、时间与策略版本写入场次并关联到事件与导出；终止后写入被拒；新场次清理旧台账。
 7. `state_roundtrip_rejects_unknown_version_and_requires_session`：无场次时操作被拒；持久化回读与追踪一致；未知版本拒绝；活动场次不可覆盖。
 
-## 4. 未闭环与边界
+## 4. P6 提交与 CI 观测
+
+- P6 提交 `c5f27e1781737ce414bbfa2d5bf8278a94a83d48`（`feat(v61): add unattended safety and session evidence ledger`，12 文件 / +3223）已推送。
+- CI run `51946547010` 双平台 `completed/success`：12:48:16Z 起多次读到完成态（含 13:18:51Z、13:22:15Z，满足完成态 ≥2 次且窗口 ≥35 分钟）；40 位 `head_sha=c5f27e1781737ce414bbfa2d5bf8278a94a83d48` 与本地一致。
+- 按名字核对 22 步：Windows `12:17:46Z→12:46:02Z`（step 12/14/15/16/17/18 成功，step 8/13 按平台跳过）、Ubuntu `12:17:47Z→12:28:48Z`（step 8/12/13/17/18 成功，step 14/15/16 按平台跳过）。
+
+## 5. 未闭环与边界
 
 - `add-unattended-safety` 已勾 1.1/1.2/1.3/1.4/2.1/2.2；**2.3（获准本机 S01 真实故障场次与静音延迟记录、S02 真实调用/费用/脱敏复盘与回滚演习）未勾，实施包保持活动、未归档**。五类故障与四类崩溃点当前由纯状态机与虚拟时钟判定，不把注入测试升级为真机验收。
 - `persist-story-and-viewer-memory` 2.3、`add-storytelling-skill` 2.3/2.4、`orchestrate-live-interaction` 2.2、`introduce-live-director` 2.2/2.3、`add-narrative-library` 3.1 仍待真实场次与操作员同场证据。
