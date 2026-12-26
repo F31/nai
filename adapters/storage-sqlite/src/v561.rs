@@ -144,6 +144,7 @@ pub enum V561WorkbenchSetting {
     ConfirmedFaqCatalog,
     VoiceServiceManage,
     NarrativeLibrary,
+    StorySkill,
 }
 
 impl V561WorkbenchSetting {
@@ -167,6 +168,7 @@ impl V561WorkbenchSetting {
             Self::ConfirmedFaqCatalog => "workbench.knowledge.confirmed_faq",
             Self::VoiceServiceManage => "workbench.speech_service_manage",
             Self::NarrativeLibrary => "workbench.narrative_library",
+            Self::StorySkill => "workbench.story_skill",
         }
     }
 }

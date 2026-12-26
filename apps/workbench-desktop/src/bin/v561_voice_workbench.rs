@@ -20,6 +20,7 @@ mod v561_faq_catalog;
 mod v561_danmaku_bridge;
 mod v561_live_director;
 mod v561_narrative_library;
+mod v561_storytelling_skill;
 mod v561_gift_thanks;
 mod v561_viewer_memory;
 #[cfg(test)]
@@ -37,6 +38,9 @@ use v561_live_director::{
 };
 use v561_narrative_library::{
     CatalogView, LibraryStore, NarrativeLibrary, Request as LibraryRequest,
+};
+use v561_storytelling_skill::{
+    Config as StoryConfig, FallbackDecision, StoryGenerator, StorySkill, StoryStore, VoteOutcome,
 };
 
 fn data_path(data: &V561DataRoot, path: &str) -> Result<PathBuf, String> {
@@ -183,6 +187,105 @@ fn narrative_library(
     data: &V561DataRoot,
 ) -> std::result::Result<NarrativeLibrary<SqliteLibraryStore<'_>>, String> {
     NarrativeLibrary::open(SqliteLibraryStore { data }).map_err(|code| code.to_owned())
+}
+
+struct SqliteStoryStore<'a> {
+    data: &'a V561DataRoot,
+}
+
+impl StoryStore for SqliteStoryStore<'_> {
+    fn load(&self) -> std::result::Result<Option<serde_json::Value>, &'static str> {
+        self.data
+            .workbench_setting(V561WorkbenchSetting::StorySkill)
+            .map_err(|_| "STORY_IO")
+    }
+
+    fn save_if_revision(
+        &mut self,
+        expected: Option<&serde_json::Value>,
+        value: &serde_json::Value,
+    ) -> std::result::Result<serde_json::Value, &'static str> {
+        if !self
+            .data
+            .compare_workbench_setting(V561WorkbenchSetting::StorySkill, expected, value)
+            .map_err(|_| "STORY_IO")?
+        {
+            return Err("STORY_CONFLICT");
+        }
+        self.load()?.ok_or("STORY_IO")
+    }
+}
+
+/// 故事生成端口：仅使用已激活且已授权的本地/API 文本模型，不编造备用文本。
+struct ConfiguredStoryGenerator<'a> {
+    data: &'a V561DataRoot,
+}
+
+fn story_model(
+    data: &V561DataRoot,
+) -> std::result::Result<confirmed_faq::semantic::Config, &'static str> {
+    active_text_model(data)
+        .map_err(|_| "STORY_GENERATION_FAILED")?
+        .ok_or("STORY_GENERATION_FAILED")
+}
+
+fn parse_story_items(raw: &str, key: &str) -> std::result::Result<Vec<String>, &'static str> {
+    let value: serde_json::Value =
+        serde_json::from_str(raw).map_err(|_| "STORY_GENERATION_FAILED")?;
+    let items = value
+        .get(key)
+        .and_then(|value| value.as_array())
+        .ok_or("STORY_GENERATION_FAILED")?;
+    if items.is_empty() {
+        return Err("STORY_GENERATION_FAILED");
+    }
+    items
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .map(str::to_owned)
+                .ok_or("STORY_GENERATION_FAILED")
+        })
+        .collect()
+}
+
+impl StoryGenerator for ConfiguredStoryGenerator<'_> {
+    fn outline(&mut self, topic: &str, version: u64) -> std::result::Result<Vec<String>, &'static str> {
+        let config = story_model(self.data)?;
+        let system = "你是直播故事电台的大纲编辑。只输出 JSON 对象 {\"items\":[\"...\"]}，给出 3 到 8 个中文段落标题，内容原创、不含未确认业务事实。不要输出其它文字。".to_owned();
+        let input = serde_json::json!({"topic": topic, "branch_version": version}).to_string();
+        let raw = confirmed_faq::semantic::story_completion(config, system, input)?;
+        parse_story_items(&raw, "items")
+    }
+
+    fn paragraph(
+        &mut self,
+        topic: &str,
+        item: &str,
+        index: usize,
+        version: u64,
+    ) -> std::result::Result<Vec<String>, &'static str> {
+        let config = story_model(self.data)?;
+        let system = "你是直播故事电台的撰稿人。只输出 JSON 对象 {\"sentences\":[\"...\"]}，按给定段落标题原创 20 到 40 秒中文口播，拆为 3 到 8 秒的语义句（每句约 48 到 128 个汉字，不含标点）；不得编造业务事实、价格或承诺。".to_owned();
+        let input = serde_json::json!({
+            "topic": topic, "outline_item": item, "paragraph_index": index,
+            "branch_version": version,
+        })
+        .to_string();
+        let raw = confirmed_faq::semantic::story_completion(config, system, input)?;
+        parse_story_items(&raw, "sentences")
+    }
+}
+
+fn story_skill(
+    data: &V561DataRoot,
+) -> std::result::Result<StorySkill<ConfiguredStoryGenerator<'_>, SqliteStoryStore<'_>>, String> {
+    StorySkill::open(
+        StoryConfig::default(),
+        ConfiguredStoryGenerator { data },
+        SqliteStoryStore { data },
+    )
+    .map_err(|code| code.to_owned())
 }
 
 fn text_model_state(data: &V561DataRoot) -> Result<Option<serde_json::Value>, String> {
@@ -4197,6 +4300,142 @@ fn v561_narrative_library(
     Ok(view)
 }
 
+#[derive(serde::Deserialize)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+enum StoryRequest {
+    Status,
+    SetConfig { config: StoryConfig },
+    StartTopic { topic: String },
+    ProposePrompt { prompt: String },
+    BeginVoteRound { closes_at_ms: u64 },
+    CastVote { platform: String, room: String, uid: String, branch_id: String },
+    ResolveVote,
+    RevokeBranch { branch_id: String },
+    RevokeActive,
+    GenerateParagraph,
+    PreparePrefetch,
+    TakePrefetch { branch_id: String, version: u64 },
+    CommitPlayed {
+        branch_id: String,
+        version: u64,
+        paragraph_index: usize,
+        sentence_index: usize,
+    },
+    Fallback { reason: String, has_authorized_fallback: bool },
+    Rollback,
+}
+
+#[derive(serde::Serialize)]
+struct StoryResponse {
+    view: serde_json::Value,
+    outcome: Option<String>,
+    sentences: Option<Vec<String>>,
+    generator_ready: bool,
+    permit_open: bool,
+}
+
+#[tauri::command]
+fn v561_story_skill(
+    request: StoryRequest,
+    live: tauri::State<Live>,
+) -> Result<StoryResponse, String> {
+    let data = live.data.as_ref().map_err(|error| error.clone())?;
+    let now = wall_clock_ms();
+    let mut story = story_skill(data)?;
+    let mut outcome = None;
+    let mut sentences = None;
+    match request {
+        StoryRequest::Status => {}
+        StoryRequest::SetConfig { config } => {
+            story.set_config(config)?;
+        }
+        StoryRequest::StartTopic { topic } => {
+            story.start_topic(&topic, now)?;
+        }
+        StoryRequest::ProposePrompt { prompt } => {
+            story.propose_prompt(&prompt, now)?;
+        }
+        StoryRequest::BeginVoteRound { closes_at_ms } => {
+            story.begin_vote_round(closes_at_ms, now)?;
+        }
+        StoryRequest::CastVote {
+            platform,
+            room,
+            uid,
+            branch_id,
+        } => {
+            story.cast_vote(&platform, &room, &uid, &branch_id, now)?;
+        }
+        StoryRequest::ResolveVote => {
+            outcome = Some(match story.resolve_vote(now)? {
+                VoteOutcome::Adopted { branch_id } => format!("adopted:{branch_id}"),
+                VoteOutcome::Kept { reason } => format!("kept:{reason}"),
+            });
+        }
+        StoryRequest::RevokeBranch { branch_id } => {
+            story.revoke_branch(&branch_id, now)?;
+        }
+        StoryRequest::RevokeActive => {
+            story.revoke_active(now)?;
+        }
+        StoryRequest::GenerateParagraph => {
+            sentences = Some(story.generate_paragraph(now)?.sentences);
+        }
+        StoryRequest::PreparePrefetch => {
+            story.prepare_prefetch()?;
+        }
+        StoryRequest::TakePrefetch { branch_id, version } => {
+            sentences = story.take_prefetch(&branch_id, version)?.map(|p| p.sentences);
+        }
+        StoryRequest::CommitPlayed {
+            branch_id,
+            version,
+            paragraph_index,
+            sentence_index,
+        } => {
+            story.commit_played(&branch_id, version, paragraph_index, sentence_index, now)?;
+        }
+        StoryRequest::Fallback {
+            reason,
+            has_authorized_fallback,
+        } => {
+            outcome = Some(
+                match story.fallback_on_failure(&reason, has_authorized_fallback)? {
+                    FallbackDecision::UseAuthorizedFallback => "authorized_fallback".to_owned(),
+                    FallbackDecision::EndGracefully => "end_gracefully".to_owned(),
+                },
+            );
+        }
+        StoryRequest::Rollback => {
+            story.rollback()?;
+        }
+    }
+    let view = serde_json::to_value(story.view()).map_err(|_| "STORY_IO")?;
+    let generator_ready = active_text_model(data).is_ok_and(|config| config.is_some());
+    let permit_open = live
+        .live_inbox
+        .lock()
+        .map(|inbox| {
+            let now = director_now();
+            let probe = DirectorRequest {
+                request_id: 0,
+                epoch: inbox.director.epoch(),
+                task: DirectorTask::Narration,
+                has_mainline: true,
+                deadline: now + std::time::Duration::from_secs(30),
+            };
+            inbox.director.can_grant(now, probe).is_ok()
+        })
+        .unwrap_or(false);
+    Ok(StoryResponse {
+        view,
+        outcome,
+        sentences,
+        generator_ready,
+        permit_open,
+    })
+}
+
 #[tauri::command]
 fn v561_live_stop(live: tauri::State<Live>) {
     if let Ok(mut inbox) = live.live_inbox.lock() {
@@ -5085,6 +5324,7 @@ fn main() {
             v561_live_begin_audio,
             v561_live_begin_library,
             v561_narrative_library,
+            v561_story_skill,
             v561_local_scene,
             v561_live_start,
             v561_live_prepare_content,

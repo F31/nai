@@ -473,6 +473,47 @@ pub(in super::super) fn chat(
     }
 }
 
+/// 有界文本生成出口：仅故事技能使用，复用同一凭据与模型预算，不自动重试。
+pub(in super::super) fn story_completion(
+    config: Config,
+    system: String,
+    input: String,
+) -> Result<String, &'static str> {
+    config.validate()?;
+    let op = Operation::model_task(config.deadline_ms).map_err(|_| "STORY_TIMEOUT")?;
+    let deadline = config
+        .deadline_ms
+        .min(op.remaining_ms().map_err(|_| "STORY_TIMEOUT")?);
+    let key = config.read_credential()?;
+    let max_output_tokens = config.max_output_tokens.unwrap_or(1024);
+    let result = nai_llm_openai::run_with_connect_budget(
+        LlmWorkerRequest {
+            task_id: "storytelling-skill".into(),
+            base_url: config.base_url,
+            model: config.model,
+            api_key: key.to_vec(),
+            system,
+            input,
+            max_output_tokens,
+            deadline_ms: deadline,
+            connection_test: false,
+        },
+        op.clone(),
+        true,
+        deadline,
+    );
+    op.check().map_err(|_| "STORY_TIMEOUT")?;
+    match result.error.as_str() {
+        "" if !result.text.trim().is_empty() => Ok(result.text),
+        "RESPONSE_TRUNCATED" => Err("STORY_QUOTA_EXHAUSTED"),
+        "RESPONSE_EMPTY_CONTENT" => Err("STORY_GENERATION_FAILED"),
+        "RESPONSE_INVALID_JSON" | "RESPONSE_FINISH_UNEXPECTED" | "RESPONSE_SENSITIVE_CONTENT" => {
+            Err("STORY_GENERATION_FAILED")
+        }
+        _ => Err("STORY_GENERATION_FAILED"),
+    }
+}
+
 fn search_with(
     config: Config,
     question: String,
