@@ -56,4 +56,6 @@
 
 ## 5. 提交与 CI
 
-待提交推送后回填。
+- 功能提交 `d0e1810`（`feat(v61): dry-run persona draft on the persona page`，10 文件 +580 −14）已推送 `dc2fd4f..d0e1810`。
+- CI run `52097299970`（head `d0e1810a5cf50e6ba533f20eba497da4ae4ca52d`）双平台 `completed/success`：`created_at=2026-12-27T10:49:16Z`、`updated_at=2026-12-27T11:16:23Z`；Ubuntu `10:49:20Z→11:00:15Z`、Windows `10:49:20Z→11:16:22Z`，两 job 各 22 步 `BAD []`，step 12「Workbench engineering scope」双平台 success（Ubuntu `10:50:44Z→10:58:48Z`、Windows `10:51:04Z→11:06:56Z`）。
+- 观测窗口 `10:49:40Z→11:20:26Z`：4 分钟稀疏轮询，其中 `10:49:40Z`、`10:57:48Z`、`11:12:16Z` 三次匿名 API 配额提示不据此判态，`11:20:22Z` 读到完成态后直接查询 run 与 jobs 确认。
