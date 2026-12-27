@@ -51,4 +51,5 @@
 
 ## 6. 提交与 CI
 
-- 待提交、推送并观测 CI 后回填。
+- 提交 `05b33f8 feat(v61): show real skill run state on skills page`（10 文件 +756 −38：新增 `skills-model.ts`、`skills.tsx`、`tests/v561/skills-model-ui.test.cjs` 与本报告，修改 `pages-plan.tsx`、`shell.tsx`、`check-v561-pages.mjs`、走查/runbook/计划）已推送 `eef6666..05b33f8`。
+- CI run `52043556431` 双平台 `completed/success`：Ubuntu `02:19:57Z→02:30:58Z`、Windows `02:19:57Z→02:54:20Z`，各 22 步 `BAD []`；step 12「Workbench engineering scope」双平台 success（Ubuntu `02:21:18Z→02:29:35Z`、Windows `02:21:58Z→02:42:33Z`），`head_sha` 为 `05b33f8f88a5346ecd5f5eaab1506b8ae3cc78f0`。观测窗口 `02:19:59Z→02:57:21Z`（稀疏轮询 4 分钟；`02:24:09Z` 一次匿名 API 配额提示不据此判态）。
