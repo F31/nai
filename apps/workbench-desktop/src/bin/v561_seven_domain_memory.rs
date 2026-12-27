@@ -171,6 +171,9 @@ pub(crate) struct Snapshot {
 struct Persisted {
     schema_version: u32,
     snapshot: Snapshot,
+    /// 上一次已提交快照，供真实宿主跨命令/跨进程回滚；旧状态缺省为 None。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    previous: Option<Box<Snapshot>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -245,7 +248,7 @@ impl<S: MemoryStore> SevenDomainMemory<S> {
                 }
                 State {
                     snapshot: persisted.snapshot,
-                    previous: None,
+                    previous: persisted.previous,
                 }
             }
         };
@@ -257,16 +260,24 @@ impl<S: MemoryStore> SevenDomainMemory<S> {
     }
 
     fn commit(&mut self) -> Result<()> {
+        // 回滚目标为提交前的已持久化快照；旧版状态无 previous 时首轮回滚仍报 MEMORY_NO_PREVIOUS。
+        let previous = match &self.expected {
+            Some(value) => serde_json::from_value::<Persisted>(value.clone())
+                .ok()
+                .map(|persisted| Box::new(persisted.snapshot)),
+            None => None,
+        };
         let snapshot = self.state.snapshot.clone();
         let persisted = Persisted {
             schema_version: SCHEMA_VERSION,
             snapshot,
+            previous,
         };
         let value = serde_json::to_value(&persisted).map_err(|_| "MEMORY_IO")?;
         let saved = self
             .store
             .save_if_revision(self.expected.as_ref(), &value)?;
-        self.state.previous = Some(Box::new(self.state.snapshot.clone()));
+        self.state.previous = persisted.previous;
         self.state.snapshot = persisted.snapshot;
         self.expected = Some(saved);
         Ok(())
@@ -865,6 +876,54 @@ mod tests {
         mem.rollback().unwrap();
         assert_eq!(mem.view().entries.len(), 1);
         assert_eq!(mem.view().played_fact_count, 1);
+    }
+
+    #[test]
+    fn persisted_rollback_restores_previous_commit_and_keeps_facts_across_reopen() {
+        let mut mem = memory();
+        let u1 = subject("uid-1");
+        let write_entry = |mem: &mut SevenDomainMemory<MemoryMemoryStore>, key: &str, content: &str| {
+            mem.remember(
+                write(
+                    MemoryDomain::Program,
+                    u1.clone(),
+                    key,
+                    "operator:rollback-drill",
+                    MemoryScope::Summary,
+                    content,
+                    None,
+                ),
+                100,
+            )
+            .unwrap();
+        };
+        write_entry(&mut mem, "base", "基线条目");
+        write_entry(&mut mem, "added", "追加条目");
+        mem.record_played_fact(fact(u1.clone(), 2, "回滚前事实"), 110)
+            .unwrap();
+        write_entry(&mut mem, "scratch", "回滚撤销条目");
+        assert_eq!(mem.view().entries.len(), 3);
+        assert_eq!(mem.view().played_fact_count, 1);
+        let epoch_before_scratch = mem.view().prefetch_epoch.saturating_sub(1);
+        let rolled = mem.rollback().unwrap();
+        assert_eq!(rolled.entries.len(), 2);
+        assert_eq!(rolled.played_fact_count, 1);
+        assert_eq!(rolled.prefetch_epoch, epoch_before_scratch);
+        assert!(!rolled.entries.iter().any(|entry| entry.logical_key == "scratch"));
+        assert!(rolled.entries.iter().any(|entry| entry.logical_key == "base"));
+        assert!(rolled.entries.iter().any(|entry| entry.logical_key == "added"));
+
+        // 重新打开（等价于真实宿主每次命令/重启后的新实例）后仍可回滚并保留新事实。
+        let persisted = mem.store.value.clone();
+        let mut reopened =
+            SevenDomainMemory::open(MemoryMemoryStore { value: persisted }).unwrap();
+        reopened
+            .record_played_fact(fact(u1.clone(), 3, "重开后事实"), 120)
+            .unwrap();
+        let rolled_again = reopened.rollback().unwrap();
+        assert_eq!(rolled_again.entries.len(), 2);
+        assert_eq!(rolled_again.played_fact_count, 2);
+        assert!(!rolled_again.entries.iter().any(|entry| entry.logical_key == "scratch"));
     }
 
     #[test]

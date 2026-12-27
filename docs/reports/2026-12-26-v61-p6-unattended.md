@@ -66,3 +66,9 @@
 - `add-unattended-safety` 已勾 1.1/1.2/1.3/1.4/2.1/2.2；**2.3（获准本机 S01 真实故障场次与静音延迟记录、S02 真实调用/费用/脱敏复盘与回滚演习）未勾，实施包保持活动、未归档**。五类故障与四类崩溃点当前由纯状态机与虚拟时钟判定，不把注入测试升级为真机验收。
 - `persist-story-and-viewer-memory` 2.3、`add-storytelling-skill` 2.3/2.4、`orchestrate-live-interaction` 2.2、`introduce-live-director` 2.2/2.3、`add-narrative-library` 3.1 仍待真实场次与操作员同场证据。
 - 34 ACC 仍 2 passed / 1 blocked / 31 pending；真机 A–H 点验与资源前提未变。
+
+## 勘误 / 回填（2026-12-27 真机验证与归档）
+
+- `add-unattended-safety` 2.3 已于 2026-12-27 在本机真实桌面宿主验证并勾选，实施包归档为 `openspec/changes/archive/2026-12-28-add-unattended-safety/`（UTC 2026-12-27T16:40Z，本地 2026-12-28）；主规格 `openspec/specs/unattended-safety/spec.md`（4 需求）与 `openspec/specs/session-evidence-review/spec.md`（3 需求）。§5「2.3 未勾、实施包保持活动」失效，以归档为准；真机证据（`[p6] ok 346 checks`，3 次真实强杀/重启，S01 五类故障/硬截止/租约/恢复重检/例外与预算出口、S02 台账/追踪/脱敏/费用/回滚演习跨重启）见 [P6 真机无人值守与复盘证据](2026-12-27-v61-p6-unattended-real.md)。
+- 真机验证修复两处纯单测覆盖不到的宿主缺陷：S01 预检键 `authorization` 被存储明文密钥守卫 `is_sensitive_key` 拒绝致真实宿主写入返回 `SAFETY_IO`（且被错误处理掩盖）→ 预检键改为 `authorized`（阻断码仍 `SAFETY_AUTHORIZATION_REQUIRED`，未改存储守卫）；七域记忆 `previous` 仅内存而宿主每命令重开实例致 `v561_memory rollback` 恒 `MEMORY_NO_PREVIOUS` → `Persisted.previous` 持久化并以提交前快照为回滚目标，新增单测 `persisted_rollback_restores_previous_commit_and_keeps_facts_across_reopen`。
+- S01/S02 仍未接入真实声卡、真实模型、真实数据库锁或真实直播管道；五类故障由契约 `fault` 注入，静音延迟为宿主真实墙钟下「到期时刻 → 下一次 `tick`」的差值，不升级为真实设备/模型故障验收；总规格 7.1/7.2 按整包验收保持未勾，34 ACC 仍 2/1/31 未改。

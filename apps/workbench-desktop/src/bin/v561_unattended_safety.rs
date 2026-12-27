@@ -16,8 +16,12 @@ pub(crate) const DEFAULT_FAULT_GRACE_MS: u64 = 1_500;
 pub(crate) const DEFAULT_HUMAN_EXCEPTION_TIMEOUT_MS: u64 = 30_000;
 pub(crate) const DEFAULT_CALL_CAP: u64 = 200;
 
+// 注意：预检键名使用 `authorized` 而非 `authorization`：storage 的
+// `validate_no_plaintext_secrets` 会把任何非空的 `authorization` 键当成明文密钥拒绝写入
+// （`SAFETY_IO`），导致真实宿主上带预检报告的持久化全部失败。阻断码仍为
+// `SAFETY_AUTHORIZATION_REQUIRED`。
 pub(crate) const PREFLIGHT_ITEMS: [&str; 5] =
-    ["clock", "route", "authorization", "content", "call-cap"];
+    ["clock", "route", "authorized", "content", "call-cap"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -279,7 +283,7 @@ fn item_passed(input: &PreflightInput, item: &str) -> bool {
     match item {
         "clock" => input.clock_valid,
         "route" => input.route_ready,
-        "authorization" => input.authorized,
+        "authorized" => input.authorized,
         "content" => input.content_available,
         "call-cap" => input.call_cap_remaining > 0,
         _ => false,
@@ -290,7 +294,7 @@ fn blocker_code(item: &str) -> &'static str {
     match item {
         "clock" => "SAFETY_CLOCK_INVALID",
         "route" => "SAFETY_ROUTE_UNAVAILABLE",
-        "authorization" => "SAFETY_AUTHORIZATION_REQUIRED",
+        "authorized" => "SAFETY_AUTHORIZATION_REQUIRED",
         "content" => "SAFETY_CONTENT_UNAVAILABLE",
         "call-cap" => "SAFETY_CALL_CAP_EXHAUSTED",
         _ => "SAFETY_PREFLIGHT_INVALID",
