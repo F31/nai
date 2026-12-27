@@ -52,4 +52,6 @@
 
 ## 5. 提交与 CI
 
-待提交推送后回填。
+- 功能提交 `d142985`（`feat(v61): show task routing overview and settings shortcuts/data location`，10 文件 +510 −13）已推送 `a00d719..d142985`。
+- CI run `52102940469`（head `d14298560786122208bfc7452dc3481ad5381852`）双平台 `completed/success`：`created_at=2026-12-27T11:39:38Z`、`updated_at=2026-12-27T12:01:22Z`；Ubuntu `11:39:41Z→11:50:42Z`、Windows `11:39:42Z→12:01:21Z`，两 job 各 22 步 `BAD []`，step 12「Workbench engineering scope」双平台 success（Ubuntu `11:41:04Z→11:49:16Z`、Windows `11:41:09Z→11:54:03Z`）。
+- 观测窗口 `11:39:54Z→12:04:14Z`：4 分钟稀疏轮询共 7 次，其中 `11:52:03Z`、`12:00:07Z` 两次匿名 API 配额提示不据此判态，`12:04:10Z` 读到完成态后直接查询 run 与 jobs 确认。
