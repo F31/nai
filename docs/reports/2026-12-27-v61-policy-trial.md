@@ -83,4 +83,5 @@
 
 ## 6. 提交与 CI
 
-- 待回填。
+- 提交 `21a87d8 feat(v61): add policy trial bench and pre-save diff preview`（11 文件 +965 −42：新增 `policy-trial-model.ts`、`policy-trial.tsx`、`tests/v561/policy-trial-ui.test.cjs` 与本报告，修改 `pages-plan.tsx`、`panels.tsx`、`v561-voice.css`、`check-v561-pages.mjs`、走查/runbook/计划）已推送 `60d193b..21a87d8`。
+- CI run `52052515382` 双平台 `completed/success`：Ubuntu `03:46:08Z→03:54:32Z`、Windows `03:46:09Z→04:12:16Z`，各 22 步 `BAD []`；step 12「Workbench engineering scope」双平台 success（Ubuntu `03:47:23Z→03:53:33Z`、Windows `03:47:50Z→04:03:18Z`），`head_sha` 为 `21a87d8417fb521b7492723af42b54f36f551e65`。观测窗口 `03:46:23Z→04:19:29Z`（稀疏轮询 4 分钟；`04:14:37Z` 一次匿名 API 配额提示不据此判态，`04:18:39Z` 读到完成态）。
