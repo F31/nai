@@ -121,6 +121,10 @@ const measureExpression = `(() => {
     hasBottomNav,
     activePage: nav ? ((nav.querySelector('.rail button.chosen') || {}).textContent || null) : null,
     title: document.title,
+    level: {
+      fake: document.querySelectorAll('.meter, .waves').length,
+      unavailable: [...document.querySelectorAll('.levelTag')].some(el => (el.textContent || '').includes('设备电平不可用')),
+    },
   };
 })()`;
 
@@ -298,6 +302,7 @@ async function captureScenario(cdp, scenario, page, results, hostLabel) {
   if (page === 'live') {
     if (scenario.width >= 851) expectations.push({name: 'two-column above 850', ok: metrics.gridColumns === 2});
     else expectations.push({name: 'single-column and bottom nav at or below 850', ok: metrics.gridColumns <= 1 && metrics.hasBottomNav});
+    expectations.push({name: 'live level unavailable without fake meters', ok: metrics.level.fake === 0 && metrics.level.unavailable});
   }
   if (page === 'settings') {
     if (scenario.width >= 851) expectations.push({name: 'settings two-column above 850', ok: metrics.settingsColumns === 2});

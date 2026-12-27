@@ -115,6 +115,18 @@ details summary { color: var(--v); }
 .soundline .waves.played { opacity: 1; }
 .wave-legend { font-size: 11px; color: var(--m); white-space: nowrap; }
 .audioStage small { color: #c4c4c4; }
+/* Device aggregate readouts: level is unavailable (no backend level contract),
+   the sample track only reflects device-confirmed played_samples / samples. */
+.levelTag { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border: 1px solid #3a3d45; border-radius: 999px; font-size: 11px; line-height: 1.5; color: #b3b5bd; background: #1f2127; white-space: nowrap; }
+.levelTag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #6b6e78; }
+.deviceLine { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 0; font-size: 12px; line-height: 1.4; color: #a7a8af; }
+.deviceLine .device-samples { font-variant-numeric: tabular-nums; }
+.sampleTrack { position: absolute; inset: 0; display: flex; align-items: center; }
+.sampleTrack::before { content: ""; position: absolute; left: 0; right: 0; height: 6px; border-radius: 6px; background: #2c2e35; }
+.sampleTrack i { position: relative; display: block; height: 6px; max-height: 6px; border-radius: 6px; background: var(--v); transition: width .2s linear; }
+@media (max-width: 660px) {
+  .deviceLine { gap: 6px; margin-top: 6px; font-size: 11px; }
+}
 
 /* header safety cluster + preview banner */
 .headtools .safety { gap: 8px; }

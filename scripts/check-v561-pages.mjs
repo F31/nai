@@ -133,6 +133,12 @@ const measureExpression = `(() => {
       director: !!document.querySelector('.director'),
       rightpane: !!document.querySelector('.rightpane'),
     },
+    level: {
+      fake: document.querySelectorAll('.meter, .waves').length,
+      tags: [...document.querySelectorAll('.levelTag')].map(el => (el.textContent || '').trim()),
+      samples: [...document.querySelectorAll('.device-samples')].map(el => (el.textContent || '').trim()),
+      track: document.querySelectorAll('.sampleTrack').length,
+    },
     modal: !!document.querySelector('.modal-layer'),
     skillcards: document.querySelectorAll('.panel .skillcard').length,
     trial: {
@@ -759,6 +765,11 @@ async function inspectPage(cdp, index, page, hostLabel, results) {
   if (page.live) {
     const ok = metrics.live.nightgrid && metrics.live.player && metrics.live.director && metrics.live.rightpane;
     if (!ok) failures.push('live workbench regions missing');
+    if (metrics.level.fake !== 0) failures.push(`fake level elements ${metrics.level.fake}`);
+    if (!metrics.level.tags.some(t => t.includes('设备电平不可用'))) failures.push('device level unavailable note missing');
+    if (metrics.level.track !== 1) failures.push(`device sample track ${metrics.level.track}`);
+    if (metrics.level.samples.length !== 1) failures.push(`device sample readout ${metrics.level.samples.length}`);
+    else if (!/^(设备采样未回报|设备采样 已播 \d+ \/ \d+)$/.test(metrics.level.samples[0])) failures.push(`device sample readout text: ${metrics.level.samples[0]}`);
   } else {
     if (metrics.heading !== page.name) failures.push(`heading ${JSON.stringify(metrics.heading)}`);
     if (metrics.subactive !== page.name) failures.push(`subnav ${JSON.stringify(metrics.subactive)}`);

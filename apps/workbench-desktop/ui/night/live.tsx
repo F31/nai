@@ -7,13 +7,7 @@ import { useSession } from './session';
 import { useGo } from './nav';
 import { Icon, Line, Modal, Tag } from './ui';
 import { DouyinReplay, FaqDrill, FaqPreview, LiveInbox } from './panels';
-
-const BARS = Array.from({length: 96}, (_, index) => Math.round(18 + 70 * Math.abs(
-    Math.sin(index * 0.47) * 0.5 + Math.cos(index * 0.21) * 0.3 + Math.sin(index * 0.13) * 0.2)));
-
-function Meter({count}: {count: number}) {
-    return <span className="meter" aria-hidden="true">{Array.from({length: count}, (_, index) => <i key={index} />)}</span>;
-}
+import { LEVEL_UNAVAILABLE, deviceSamples } from './level-model';
 
 function useBusySeconds(active: boolean) {
     const [started, setStarted] = useState<number | null>(null);
@@ -49,7 +43,7 @@ export function LiveDesk() {
     const mutedNow = s.safety.muted;
     const lamp = busy && !mutedNow && !s.safety.takeover;
     const liveLabel = mutedNow ? '静音' : s.safety.takeover ? '人工' : busy ? 'LIVE' : view.kind === Kind.KIND_STOPPED ? '已结束' : '待机';
-    const progress = ((s.segmentIndex + (busy ? 0.35 : 0)) / Math.max(1, s.segments.length)) * 100;
+    const samples = deviceSamples(view);
     const dirText = [loopStatus(s.looping, s.rounds), s.status].filter(Boolean).join(' ');
     const preview = s.visual?.preview;
 
@@ -70,7 +64,7 @@ export function LiveDesk() {
                 <div className="player">
                     <section className="screen" id="screen" ref={screenRef} aria-label="舞台预览">
                         {audioOnly || !preview
-                            ? <div className="audioStage"><Meter count={28}/><strong>{audioOnly ? '语音模式 · 无画面' : '未选择肖像'}</strong></div>
+                            ? <div className="audioStage"><strong>{audioOnly ? '语音模式 · 无画面' : '未选择肖像'}</strong><span className="levelTag" role="note">{LEVEL_UNAVAILABLE}</span></div>
                             : <img alt="本场数字人形象预览" src={preview} />}
                         <div className="overlay top between">
                             <div className="glass liveChip">
@@ -91,7 +85,6 @@ export function LiveDesk() {
                             <div className="caption">{s.script ? s.segment : ''}</div>
                             <div className="between meta">
                                 <div className="row grow">
-                                    <Meter count={6} />
                                     <b className="ellipsis">{voiceModeLabel(audioOnly)}</b>
                                     <small>第 {s.segmentIndex + 1} / {s.segments.length} 段</small>
                                 </div>
@@ -102,14 +95,15 @@ export function LiveDesk() {
                     <div className="playercontrols">
                         <div className="wavebox">
                             <time>{clampClock(seconds)}</time>
-                            <div className="soundline">
-                                <div className="waves">{BARS.map((height, index) => <i key={index} style={{height: height + '%'}} />)}</div>
-                                <div className="waves played" style={{width: Math.min(100, Math.max(0, progress)) + '%'}}>
-                                    {BARS.map((height, index) => <i key={index} style={{height: height + '%'}} />)}
-                                </div>
+                            <div className="soundline" aria-hidden="true">
+                                <div className="sampleTrack"><i style={{width: samples.percent + '%'}} /></div>
                             </div>
                             <time>第 {s.segmentIndex + 1}/{s.segments.length} 段</time>
                         </div>
+                        <p className="deviceLine" role="status">
+                            <span className="levelTag">{LEVEL_UNAVAILABLE}</span>
+                            <span className="device-samples">{samples.text}</span>
+                        </p>
                         <div className="transport">
                             <div className="row">
                                 <button className="plain wide" onClick={() => setModal('lineup')} title="直播进程与高级播放">
