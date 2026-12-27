@@ -48,4 +48,6 @@
 
 ## 5. 提交与 CI
 
-待提交推送后回填。
+- 功能提交 `c960c2b`（`feat(v61): trial gift thanks drafts with inline validation hints`，9 文件 +472 −5）已推送 `c36376c..c960c2b`。
+- CI run `52091517212`（head `c960c2bb4e14eeb11b6748a0137ca60e6b453c91`）双平台 `completed/success`：`created_at=2026-12-27T09:58:38Z`、`updated_at=2026-12-27T10:25:28Z`；Ubuntu `09:58:41Z→10:08:10Z`、Windows `09:58:41Z→10:25:27Z`，两 job 各 22 步 `BAD []`，step 12「Workbench engineering scope」双平台 success（Ubuntu `09:59:57Z→10:06:53Z`、Windows `10:00:21Z→10:16:14Z`）。
+- 观测窗口 `09:58:47Z→10:27:08Z`：4 分钟稀疏轮询共 8 次，其中 `10:02:49Z`、`10:06:51Z`、`10:10:54Z` 三次匿名 API 配额提示不据此判态，`10:27:04Z` 读到完成态后直接查询 run 与 jobs 确认。
