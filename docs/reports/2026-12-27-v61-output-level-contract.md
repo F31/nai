@@ -6,7 +6,7 @@
 
 本轮在**不新增命令、不改权限、不改 OpenSpec 需求**的前提下，补齐了从输出设备到界面的真实电平数据链路：
 
-- **契约**：`schemas/v561/stream_audio.proto` 的 `Receipt` 增加 `optional uint32 output_peak_q16 = 14` 与 `optional uint32 output_rms_q16 = 15`（受回执 HMAC 覆盖）；`schemas/v561/live_session.proto` 的 `Event` 增加 `optional uint32 output_peak_q16 = 15` 与 `optional uint32 output_rms_q16 = 16`。两消息字段数未变（仍 327 条 protobuf 消息），四种语言生成物已同步（Rust/TS/C++/Python）。
+- **契约**：`schemas/v561/stream_audio.proto` 的 `Receipt` 增加 `optional uint32 output_peak_q16 = 14` 与 `optional uint32 output_rms_q16 = 15`（受回执 HMAC 覆盖）；`schemas/v561/live_session.proto` 的 `Event` 增加 `optional uint32 output_peak_q16 = 15` 与 `optional uint32 output_rms_q16 = 16`。两处改动均只新增字段，protobuf 消息数量未变（仍 327 条消息），四种语言生成物已同步（Rust/TS/C++/Python）。
 - **测量点**：在 `adapters/audio-cpal/src/stream_device.rs` 的 WASAPI 回调中，对**实际写给输出设备的 PCM 帧**（成功 `write_to_device` 的 `samples`，不含欠载填充的静音）累计峰值与能量，换算为 q16 线性满刻度（65535 = 1.0）。测量是设备会话累计值：峰值取最大绝对值样本，RMS 取全部实际样本的能量均值。
 - **传输**：`apps/public-output-keeper/src/v561_stream_audio_output.rs` 把累计值写入每个回执并参与 MAC；引擎侧 `authenticate_receipt` 与 `v561_continuous_session::exchange` 校验「成对出现或成对缺失、≤65535、RMS ≤ 峰值」；`Report`、脚本/预备计划/回复汇总报告与 `Event` 逐级携带并按已播样本数加权汇总。
 - **界面**：`level-model.ts` 新增 `deviceLevel(view)`，只接受合法的 `outputPeakQ16`/`outputRmsQ16` 对（缺失、半对、越界、非整数、RMS > 峰值均显示「设备电平不可用」）；`live.tsx` 在舞台占位与底部状态行显示「设备电平 峰值 X dBFS · RMS Y dBFS」，有值时在状态行画一条**静态**聚合电平条（无动画），无值时仍显示「设备电平不可用」。不新增假表计、不恢复装饰波形。
@@ -84,4 +84,5 @@ struct LevelMeter { peak: u32, energy: u128, count: u64 }
 
 ## 6. 提交与 CI
 
-- 待回填。
+- 提交 `a9ef2b0 feat(v61): carry device output level through signed receipt and live status`（30 文件 +983 −94）已推送 `a207e6c..a9ef2b0`。
+- CI run `52064037283` 双平台 `completed/success`：Ubuntu `05:40:10Z→05:50:55Z`、Windows `05:40:10Z→06:12:37Z`，两 job 各 22 步 `BAD []`；step 12「Workbench engineering scope」双平台 success（Ubuntu `05:41:30Z→05:49:31Z`、Windows `05:42:06Z→06:01:25Z`），`head_sha` 为 `a9ef2b022242f670aa9020e34f9912e5e3afe2d4`。观测窗口 `05:40:08Z→06:17:22Z`（4 分钟稀疏轮询，带 `cb=` 与 `Cache-Control: no-cache`；`05:40:08Z` 一次匿名 API 配额提示不据此判态；`06:16:36Z` 读到完成态，随后 jobs 明细确认）。
