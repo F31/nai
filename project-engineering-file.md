@@ -5,7 +5,7 @@
 ## 1. 项目概况
 - 一句话目标：在单操作员/单房间/单形象约束下，把 V5.6.1 纯语音直播演进为 V6.1 Harness 自主直播智能体与数字人平台。
 - 当前阶段：③ 模块实现收尾（P0–P8 主体代码已落地，非真机界面缺口清零；剩余为操作员真机证据、实施包归档与发布放行）。
-- 最后更新时间：2026-12-27（同步至 P2 3.2 真机连续 30 分钟场与宿主修复；功能提交与 CI 读数见 §6）。
+- 最后更新时间：2026-12-27（同步至 P2 3.2 真机连续场、P5 真机记忆与 P5 归档；功能提交与 CI 读数见 §6）。
 
 ## 2. 技术栈与版本
 - Rust 1.96.0（rustfmt/clippy，已确认）；Tauri 桌面壳 `apps/workbench-desktop` 为独立 workspace；`cargo xtask check --profile workbench` 为现行门控。
@@ -26,17 +26,18 @@
 | 设备电平 | 不伪造电平：删除动画电平条与装饰波形；输出峰值/RMS 只取自设备回执 `output_peak_q16`/`output_rms_q16`（回调累计实际写入样本，MAC 覆盖并校验成对/范围/RMS≤峰值），缺失/非法显示「设备电平不可用」；播放中由 `ProgressPump` 从认证回执约 100ms 节流上报并句末 flush | 真实输出设备诊断 1.0s 播放 11 次进度且末条与完成报告一致；全链路实机界面截图待操作员。已落地 |
 | 任务分配与系统设置 | 按用途路由尚无后端字段：任务分配占位卡改为只读总览（汇总默认文本模型/默认语音配置/本场肖像与 FlashHead 目录），明示「按用途路由尚未接入」；系统设置新增只读「快捷键」（仅真实绑定的 `Alt+M`）与「数据位置」区块，不提供自定义/迁移/清理假控件 | 不新增命令/权限/契约字段；只读命令顺序 `await` 并在 `BUSY` 时重试一次。已落地 |
 | P2 真机连续场 | 真机连续播放修复：`begin_narration` 先起收件再安装 narration/候选；`Controller::status()` 先读 `busy` 再克隆缓存视图；`mark_program_pending` 每句写 pending 断点且保留候选（`Program` 无候选返回 `NARRATIVE_PENDING_COMMIT`）；桌面包 `Cargo.toml` 镜像根 `sha2`/`nai-media-core` `opt-level=2`（workspace exclude 导致 debug 持锁 SHA-256 超设备 4ms 取锁预算） | 不放大任何时限/断言、不新增命令/权限/契约；真机 1800 秒场 `[soak] ok`，196 句全设备 `Complete`、零失败/零未知/零游标错位。已落地 |
+| P5 真机收口 | 真实宿主进程强杀/重启验证七域记忆与 D03 四类崩溃点：6 次 `taskkill`/重启、110 项检查全过（记忆跨重启保持、同名异人/跨房/无 UID/纠错/遗忘/过期/预取失效、四类崩溃点归位与显式处置/去重事务） | 隔离数据根 + 真实 Tauri 命令（与 UI 记忆面板同接口）；不改生产代码、不改 34 ACC。已归档（2026-12-27） |
 
 ## 4. 模块清单与进度
 | 模块 | 状态 | 说明 |
 | --- | --- | --- |
-| `implement-v61-night-studio` 总规格 | 进行中（整包验收未勾） | 15 需求 / 33 场景 / 22 任务；1.1 走查、9.1 视口与 3.2 真机连续 30 分钟场已形成证据，任务按整包验收保持未勾 |
+| `implement-v61-night-studio` 总规格 | 进行中（整包验收未勾） | 15 需求 / 33 场景 / 22 任务；1.1 走查、9.1 视口、3.2 真机连续 30 分钟场与 6.1/6.2 真机记忆/断点证据已形成，任务按整包验收保持未勾 |
 | `add-narrative-library` | 已归档（2026-12-27） | 3.1 已勾并归档至 `openspec/changes/archive/2026-12-27-add-narrative-library/`，主规格 `openspec/specs/narrative-library/spec.md`；3.2 真机 30 分钟由总规格承载 |
 | P2 3.2 真机连续场 | 已完成证据（本机真机，总规格任务未勾） | `scripts/check-v561-p2-soak.mjs` 真机 1800 秒场 `[soak] ok`（`history_delta=196`、`device_completed_samples=115`、`cursor_mismatch_samples=0`、`problems=[]`）；证据在 `target-windows/tmp/v61-p2-soak-1800/`（不入库）；详见 [P2 3.2 真机连续场](docs/reports/2026-12-27-v61-p2-soak.md) |
 | `introduce-live-director` | 进行中 | 1.1/1.2/2.1 已勾；2.2 待 P3 实施包联动、2.3 待门控/CI |
 | `orchestrate-live-interaction` | 进行中 | 1.1/1.2/2.1 已勾；2.2 真实混合场待操作员 |
 | `add-storytelling-skill` | 进行中 | 1.1–1.3、2.1、2.2 已勾；2.3/2.4 真实生成场次与单一许可联动待操作员 |
-| `persist-story-and-viewer-memory` | 进行中 | 1.1–1.3、2.1、2.2 已勾；2.3 真机跨场/崩溃点待操作员 |
+| `persist-story-and-viewer-memory` | 已归档（2026-12-27） | 2.3 真机验证已勾并归档至 `openspec/changes/archive/2026-12-27-persist-story-and-viewer-memory/`，主规格 `openspec/specs/seven-domain-memory/spec.md`；`scripts/check-v561-p5-memory-real.mjs` 110 项检查（6 次强杀/重启） |
 | `add-unattended-safety` | 进行中 | 1.1–1.4、2.1、2.2 已勾；2.3 S01/S02 真机待操作员 |
 | `bind-director-to-avatar` | 进行中 | 1.1/1.2/2.1/2.2 已勾；2.3 真机场次待操作员 |
 | `qualify-autonomous-live` | 进行中 | 1.1/1.2、2.1–2.3 已勾；3.1–3.3 长稳/放行/归档待操作员 |
@@ -52,13 +53,14 @@
 - `v561_live_safety`（`Mute`/`Takeover`）与 `Alt+M` 全局静音语义不变；静音后须结束本场重开才恢复输出，未收到回执显示「状态未知」。
 - `v561_narrative_library(request)` → `CatalogView`：`list / set-config / add-reference / remove-reference / relocate-reference / refresh / rollback / clear-unknown`；错误码 `NARRATIVE_*`；写入走 `compare_workbench_setting` CAS，拒绝未知 `schema_version`。`v561_live_begin_library()` → 选授权库下一段并设置 `pending_candidate`；`mark_pending` 仅在 `commit_grant` + 设备 `start` 成功后落盘。
 - 断点语义：仅 `PlaybackState::Complete` 调用 `commit_sentence` 同时更新游标与播放历史；`Partial`/`Unknown`/`NARRATIVE_SOURCE_CHANGED` → `mark_unknown()` 并禁止自动续播，须显式 `clear-unknown`。
+- P5 命令面：`v561_memory`（`status/check-prefetch/query/summary/remember/correct/forget/temporary-context/purge-expired/record-played-fact/commit-resume/rollback`）与 `v561_playback_checkpoint_command`（`status/prepare/synthesized/sample/device-complete/crash/restart/resolve-unknown/cancel`）均持久化到独立数据根 `workbench_setting` CAS；真机证据走同一 Tauri 命令接口。
 - 真机连续播放修复：内容库每句开播前 `mark_program_pending` 克隆 `pending_candidate` 写 `mark_pending(index)` 且不清空候选（同内容多句共用），内容末句 `commit_program_receipt` 成功后由 `next_program_candidate` 换候选；`NarrationSource::Program` 无候选或写失败返回 `NARRATIVE_PENDING_COMMIT` 拒绝开播。空会话 `begin_narration` 先 `StartVoice`/`StartChat`/`StartMixed`（及 `EnableSmart`/`EnableAutoSpeak`）再在锁内复核安装 narration/候选；`Controller::status()` 先读 `busy` 再克隆缓存视图；`apps/workbench-desktop` 被根 workspace exclude，其 `Cargo.toml` 镜像根 `[profile.dev.package.sha2]`/`[profile.dev.package.nai-media-core]` 的 `opt-level = 2`（勿移除，否则 debug 设备取锁超时）。
 - 选择策略：`sequential`（按来源路径稳定排序）、`random_without_replacement`、`interest_weighted`（按条目权重加权无放回）；耗尽按 `on_exhaustion: rotate | end`。
 - `v561_tts_settings`/`v561_semantic_settings` 的 `read` 短暂持有宿主导入锁：并发读会返回 `BUSY`，界面改为顺序 `await` 并在 `BUSY` 时重试一次。
 - 试算/试读模型：`ui/night/policy-trial.tsx`、`gift-trial-model.ts`、`persona-trial-model.ts` 镜像宿主 `ConversationPreferences::normalize`/`reply_permitted`（字数上限默认 96、屏蔽词跳过 `rule_blocked`、出口 `reply_blocked`）/致谢模板校验；角色页 `ConversationSettings` 保存只有 1 处带 `expectedRevision` 的 `configure_conversation`。
 - 2026-12-27 的界面收尾未新增命令、权限、protobuf 字段或 OpenSpec 需求；策略修订轮未改 protobuf/OpenSpec。
 
-## 6. 验证基线（2026-12-27，P2 3.2 真机连续场）
+## 6. 验证基线（2026-12-27，P5 真机验证与归档）
 | 检查 | 结果 |
 | --- | --- |
 | `tests/v561/*.test.cjs`（`NAI_CONTRACT_PYTHON` 指向本机 venv、`CARGO_TARGET_DIR=target-windows/build`） | **54 passed / 0 failed** |
@@ -67,20 +69,21 @@
 | 桌面串行 Rust 单测 | **169 passed / 0 failed / 6 ignored**（新增 `program_checkpoint_tests` 2 条） |
 | host `cargo test -p nai-workbench-host --lib` | **21 passed / 0 failed**（新增 `status_tests` 1 条；`tests/engine.rs` 需 `NAI_WORKBENCH_ENGINE`） |
 | 引擎 `--lib` | 147 passed / 0 failed / 10 ignored（沿用，上轮读数） |
-| `cargo clippy --offline --manifest-path apps/workbench-desktop/Cargo.toml --all-targets -- -D warnings` | 通过（47.34s） |
-| `cargo clippy -p nai-workbench-host --all-targets -- -D warnings` | 通过（18.72s） |
+| `cargo clippy --offline --manifest-path apps/workbench-desktop/Cargo.toml --all-targets -- -D warnings` | 通过（19.47s） |
+| host clippy | 通过（沿用上轮读数） |
 | `cargo xtask schema --check` | 35 capabilities（3 frozen, 32 draft）/ 327 protobuf messages，无漂移（PATH 须指向 rustup 工具链 rustfmt） |
-| `cargo xtask check --secrets` | 4070 文件 0 诊断 |
+| `cargo xtask check --secrets` | 4072 文件 0 诊断 |
 | `openspec validate --all --strict --no-interactive` | **205 passed / 0 failed** |
 | `node scripts/check-v561-registry.mjs` | 34 ACC，2 passed / 1 blocked / 31 pending |
 | 真机 P2 3.2 连续场（`check-v561-p2-soak.mjs --seconds 1800`，`v61-p2-soak-1800/`） | **[soak] ok**：`elapsed_ms=1800005`、`samples=1735`、`history_delta=196`、`final_round=3`、`distinct_contents=4`、`max_history_step=1`、`device_completed_samples=115`、`cursor_mismatch_samples=0`、`problems=[]`；196 条 settle 全 Complete、0 条 `NAI_STREAM` 诊断 |
-| 功能提交 CI（`9e4ca96`，run `52122095958`） | 双平台 `completed/success`，各 22 步全绿，step 12「Workbench engineering scope」双平台 success（Ubuntu `14:22:20Z→14:31:10Z`、Windows `14:22:20Z→14:49:16Z`；稀疏观测 `14:22:32Z→15:07:26Z`，完成态两次读到）；docs 回填仅观测 1 次，不宣称完成态 |
+| 真机 P5 6.1/6.2（`check-v561-p5-memory-real.mjs`，`v61-p5-memory-real/`） | **`[p5] ok 110 checks`**：6 次 `taskkill`/重启、四类崩溃点归位、显式处置/去重、记忆跨进程保持（`prefetch_epoch=12`、2 墓碑、1 已播事实、`resume night-01/main/v1/4800/2`） |
+| P5 归档提交 CI | 待提交推送后回填（docs 回填仅观测 1 次，不宣称完成态） |
 | 本机 `cargo xtask check --profile workbench` | 停在 `nai-foundation-sqlite` symlink 特权测试 `os error 1314`（无特权），断言未放宽，以 CI 同参结果为准 |
 
 ## 7. 已知风险
 - 本机 `cargo xtask check --profile workbench` 受无 symlink 特权阻塞；CI unix 分支通过，不放宽断言，以 CI run 同参为准。
 - 可用提交内存约 6.24 GiB 低于 FlashHead 独立加载约 18.45 GiB 峰值 ⇒ P7/P8 与 M0 验收受阻。
-- 真机 A–H、总规格 4.1–4.3/5.1–5.2/6.1–6.2/7.1–7.2/8.2/9.2/9.3、v60 房间证据、故事/无人值守真机场次依赖操作员；run06/run07 曾因 600s 窗口内无精确评论空窗失败。总规格 3.2 已有 2026-12-27 真机 1800 秒场证据，但总规格任务按整包验收保持未勾。
+- 真机 A–H、总规格 4.1–4.3/5.1–5.2/7.1–7.2/8.2/9.2/9.3、v60 房间证据、故事/无人值守真机场次依赖操作员；run06/run07 曾因 600s 窗口内无精确评论空窗失败。总规格 3.2（真机 1800 秒场）与 6.1/6.2（真机 110 项记忆/断点检查）已有 2026-12-27 证据，但总规格任务按整包验收保持未勾。
 - 桌面包 `apps/workbench-desktop` 被根 workspace exclude：媒体路径的 `sha2`/`nai-media-core` `opt-level=2` 必须在 `apps/workbench-desktop/Cargo.toml` 镜像保留，否则 debug 宿主设备取锁超时导致 `AUDIO_PLAYBACK_IO_FAILED`；30 分钟真机场证据只在本机 `target-windows/tmp/`（不入库）。
 - 试算/试读为界面侧镜像：宿主 `normalize`/`reply_permitted`/`GIFT_POLICY_INVALID`/`CONVERSATION_PREFS_INVALID` 规则变化需同步模型与单测；人设/规则语气仅在模型判定时生效，试读不调用模型、不覆盖模型语气。
 - 按用途路由（任务分配）尚无后端字段；界面只读总览，不能按用途选模型。
@@ -89,8 +92,8 @@
 - 后台全仓 `grep` 会挂起（曾 2m17s），检索须用 Grep 工具或精确路径。
 
 ## 8. 待办
-1. 操作员真机证据（主阻塞）：3.2 已于 2026-12-27 在本机真机执行并留证据（见 [P2 3.2 真机连续场](docs/reports/2026-12-27-v61-p2-soak.md)，总规格任务按整包口径未勾）；按 [发布核对口径与操作员清单](docs/reports/2026-12-27-v61-release-qualification-runbook.md) §4 逐项执行其余项并落证据到 `docs/reports/`，按 `tests/v561/registry.yaml` 的 `environment`/`evidence` 更新 ACC，再跑 registry 与 OpenSpec 校验后勾任务：总规格 4.1–4.3、5.1–5.2、6.1–6.2、7.1–7.2、8.2、9.2、9.3；v60 房间证据；故事/无人值守真机场次。
-2. 7 个活动实施包按真机证据逐项勾选并归档：`introduce-live-director` 2.2/2.3、`orchestrate-live-interaction` 2.2、`add-storytelling-skill` 2.3/2.4、`persist-story-and-viewer-memory` 2.3、`add-unattended-safety` 2.3、`bind-director-to-avatar` 2.3、`qualify-autonomous-live` 3.1–3.3。
+1. 操作员真机证据（主阻塞）：3.2 与 6.1/6.2 已于 2026-12-27 在本机真机执行并留证据（[P2 3.2 真机连续场](docs/reports/2026-12-27-v61-p2-soak.md)、[P5 真机记忆与归档](docs/reports/2026-12-27-v61-p5-memory-real.md)，总规格任务按整包口径未勾）；按 [发布核对口径与操作员清单](docs/reports/2026-12-27-v61-release-qualification-runbook.md) §4 逐项执行其余项并落证据到 `docs/reports/`，按 `tests/v561/registry.yaml` 的 `environment`/`evidence` 更新 ACC，再跑 registry 与 OpenSpec 校验后勾任务：总规格 4.1–4.3、5.1–5.2、7.1–7.2、8.2、9.2、9.3；v60 房间证据；故事/无人值守真机场次。
+2. 6 个活动实施包按真机证据逐项勾选并归档：`introduce-live-director` 2.2/2.3、`orchestrate-live-interaction` 2.2、`add-storytelling-skill` 2.3/2.4、`add-unattended-safety` 2.3、`bind-director-to-avatar` 2.3、`qualify-autonomous-live` 3.1–3.3。
 3. TTS/数字人全链路实机界面截图待补。
 4. 34 ACC 放行（2/1/31）需按 T/E/U 组合核查；任何越权、双播、错分支、重复结算、部分冒充完播、泄露或停后复活均阻断放行。
 
