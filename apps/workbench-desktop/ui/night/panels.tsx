@@ -1199,7 +1199,7 @@ export function ConversationSettings() {
             <p>待应用修改 {changes.length} 项（修订 {revision} → {revision + 1}；保存后立即替换本场已应用设置）：</p>
             <ul>{changes.map(change => <li key={change.label}><b>{change.label}</b>：{change.before} → {change.after}</li>)}</ul>
         </div>}
-        <p className="hint">当前已应用修订 {revision}；保存后立即应用为修订 {revision + 1}，生效点：下一次回复判定起（不中断当前在途播放）。撤权、静音与停止立即生效。语音互动中修改主播表达风格会停用智能处理并清空最近聊天，需重新开启智能处理。</p>
+        <p className="hint">当前已应用修订 {revision}；保存后立即应用为修订 {revision + 1}，生效点：下一次回复判定起（不中断当前在途播放）。撤权、静音与停止立即生效。语音互动会话中修改默认模式自下一次回复判定起生效，已判定候选与在途播报保持不变；音画自动回复沿用混合路由。语音互动中修改主播表达风格会停用智能处理并清空最近聊天，需重新开启智能处理。</p>
         <button type="button" disabled={!prefs || busy} onClick={() => void update(true)}>保存评论互动设置</button>
         {feedback && <p role={failed ? 'alert' : 'status'}>{feedback}</p>}
     </section>;

@@ -1721,7 +1721,7 @@ fn advance_narration(live: &Live) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 enum ConversationMode {
     Business,
@@ -1957,7 +1957,26 @@ impl LiveInbox {
         let prefs = prefs.normalize()?;
         self.load_conversation_preferences(live)?;
         let changed = self.conversation_preferences.as_ref() != Some(&prefs);
+        let mode_changed = self
+            .conversation_preferences
+            .as_ref()
+            .is_some_and(|old| old.mode != prefs.mode);
+        let mode = prefs.mode;
         self.save_conversation_preferences(live, prefs)?;
+        // A voice interaction session routes from these flags at each reply
+        // decision. Apply a mode change here so the next judgement uses the
+        // new revision, while in-flight playback, already-judged candidates and
+        // the runtime switches stay untouched. Avatar mode binds its own mixed
+        // routing (EnableAvatar), so it is not rewritten here.
+        if mode_changed && self.voice_mode {
+            let (conversation, mixed) = match mode {
+                ConversationMode::Business => (false, false),
+                ConversationMode::Chat => (true, false),
+                ConversationMode::Mixed => (true, true),
+            };
+            self.conversation = conversation;
+            self.mixed = mixed;
+        }
         if !changed {
             return Ok(revisions.conversation);
         }
@@ -4705,6 +4724,209 @@ mod live_inbox_tests {
         reopened.bridge_address(&live).unwrap();
         let view = live_inbox_view(&reopened, std::time::Instant::now()).unwrap();
         assert_eq!((view.conversation_revision, view.gift_revision), (2, 2));
+    }
+
+    #[test]
+    fn policy_revision_mode_applies_to_next_decision_without_interrupting_in_flight() {
+        let root = tempfile::tempdir().unwrap();
+        let live = Live {
+            controller: Mutex::default(),
+            runtime: PathBuf::new(),
+            data: Ok(V561DataRoot::open(root.path()).unwrap()),
+            importing: Arc::default(),
+            trial: Mutex::default(),
+            live_inbox: Mutex::default(),
+            error: Mutex::default(),
+            drill: Mutex::default(),
+            recording: Mutex::default(),
+        };
+        let mut inbox = LiveInbox::default();
+        inbox.bridge_address(&live).unwrap();
+        inbox.load_conversation_preferences(&live).unwrap();
+        inbox.load_policy_revisions(&live).unwrap();
+        assert_eq!(
+            inbox.conversation_preferences.as_ref().unwrap().mode,
+            ConversationMode::Mixed
+        );
+
+        // Apply Business before any session runs: there is no routing to change yet.
+        let mut applied = inbox.conversation_preferences.clone().unwrap();
+        applied.mode = ConversationMode::Business;
+        assert_eq!(
+            inbox.apply_conversation_preferences(&live, applied.clone(), Some(0)),
+            Ok(1)
+        );
+        assert!(!inbox.conversation && !inbox.mixed);
+
+        // Avatar mode binds its own mixed routing; a saved mode revision must not
+        // rewrite that binding.
+        inbox.conversation = true;
+        inbox.mixed = true;
+        inbox.smart_review = true;
+        inbox.auto_speak = true;
+        let mut chat = applied.clone();
+        chat.mode = ConversationMode::Chat;
+        assert_eq!(
+            inbox.apply_conversation_preferences(&live, chat.clone(), Some(1)),
+            Ok(2)
+        );
+        assert!(inbox.conversation && inbox.mixed);
+        assert!(inbox.smart_review && inbox.auto_speak);
+
+        // A live voice session in Chat mode with playback and candidates in flight.
+        let candidate = |id: u32, smart_managed: bool, gift: bool| LiveReview {
+            review_window: None,
+            id,
+            comment_id: id,
+            revision: 0,
+            answer: "测试答复".into(),
+            event: v561_danmaku_bridge::Comment::pending(id),
+            round: 0,
+            epoch: 0,
+            request_sequence: 0,
+            voice_only: true,
+            semantic_question: None,
+            origin: ReplyOrigin::Faq,
+            conversation: false,
+            gift,
+            welcome: false,
+            follow: false,
+            like: false,
+            social_members: Vec::new(),
+            smart_managed,
+        };
+        let now = std::time::Instant::now();
+        inbox.voice_mode = true;
+        inbox.conversation = true;
+        inbox.mixed = false;
+        inbox.auto_gifts = true;
+        inbox.automatic_gift_in_flight = true;
+        inbox.automatic_voice = true;
+        inbox.spoken_event = Some((7, ReplyOrigin::Faq));
+        inbox.recent_chat.push_back("上一轮回答".to_owned());
+        inbox.narration = Some(Narration {
+            sentences: vec!["讲稿".into()],
+            next: 0,
+            current: None,
+            failure: None,
+            source: NarrationSource::Plain,
+        });
+        inbox.enqueue_smart_review(candidate(11, true, false), now);
+        inbox.enqueue_smart_review(candidate(12, true, false), now);
+        assert_eq!(inbox.review.as_ref().map(|review| review.id), Some(11));
+        assert_eq!(inbox.queued_reviews.len(), 1);
+        let request = request_director_permit(&mut inbox, DirectorTask::Reply, true).unwrap();
+        let permit = inbox.director.commit_grant(director_now(), request).unwrap();
+        let epoch = inbox.director.epoch();
+
+        // Switching to Business is applied to the routing flags for the next
+        // judgement; in-flight playback, judged candidates and runtime switches
+        // stay exactly as they were.
+        let mut business = chat.clone();
+        business.mode = ConversationMode::Business;
+        assert_eq!(
+            inbox.apply_conversation_preferences(&live, business.clone(), Some(2)),
+            Ok(3)
+        );
+        assert!(!inbox.conversation && !inbox.mixed);
+        assert!(inbox.voice_mode && inbox.smart_review && inbox.auto_speak);
+        assert!(inbox.auto_gifts && inbox.automatic_voice && inbox.automatic_gift_in_flight);
+        assert_eq!(inbox.spoken_event, Some((7, ReplyOrigin::Faq)));
+        assert_eq!(inbox.review.as_ref().map(|review| review.id), Some(11));
+        assert_eq!(inbox.queued_reviews.len(), 1);
+        assert_eq!(inbox.recent_chat.len(), 1);
+        assert!(inbox.narration.is_some());
+        assert_eq!(inbox.director.epoch(), epoch);
+        assert_eq!(inbox.director.active_permit().map(|active| active.id), Some(permit.id));
+
+        // A stale draft cannot switch routing or overwrite the persisted mode.
+        let mut mixed = business.clone();
+        mixed.mode = ConversationMode::Mixed;
+        assert_eq!(
+            inbox.apply_conversation_preferences(&live, mixed.clone(), Some(2)),
+            Err("POLICY_REVISION_STALE".into())
+        );
+        assert!(!inbox.conversation && !inbox.mixed);
+        assert_eq!(
+            inbox.load_policy_revisions(&live).unwrap(),
+            PolicyRevisions { conversation: 3, gift: 0 }
+        );
+        let stored = V561DataRoot::open(root.path())
+            .unwrap()
+            .workbench_setting(V561WorkbenchSetting::ConversationPreferences)
+            .unwrap()
+            .unwrap();
+        let stored: ConversationPreferences = serde_json::from_value(stored).unwrap();
+        assert_eq!(stored.mode, ConversationMode::Business);
+
+        // Applying Mixed on the current revision switches routing again without
+        // touching the director permit or the in-flight state.
+        assert_eq!(
+            inbox.apply_conversation_preferences(&live, mixed.clone(), Some(3)),
+            Ok(4)
+        );
+        assert!(inbox.conversation && inbox.mixed);
+        assert_eq!(inbox.spoken_event, Some((7, ReplyOrigin::Faq)));
+        assert!(inbox.smart_review && inbox.auto_speak && inbox.automatic_voice);
+        assert_eq!(inbox.review.as_ref().map(|review| review.id), Some(11));
+        assert_eq!(inbox.queued_reviews.len(), 1);
+        assert_eq!(inbox.director.epoch(), epoch);
+        assert_eq!(inbox.director.active_permit().map(|active| active.id), Some(permit.id));
+
+        // A gift revision clears a pending social preview (stale wording) but
+        // never interrupts in-flight playback or the conversation routing.
+        inbox.review = Some(candidate(21, false, true));
+        let policy = v561_gift_thanks::Policy::default();
+        assert_eq!(inbox.apply_gift_policy(&live, policy.clone(), Some(0)), Ok(0));
+        let changed: v561_gift_thanks::Policy = serde_json::from_value(serde_json::json!({
+            "priority_gifts": [],
+            "ordinary": "谢谢{昵称}送来的{礼物}！！",
+            "priority": "{昵称}，谢谢你送来的{礼物}，这份支持我收到了！"
+        }))
+        .unwrap();
+        assert_eq!(inbox.apply_gift_policy(&live, changed.clone(), Some(0)), Ok(1));
+        assert!(inbox.review.is_none(), "pending social preview must be cleared");
+        assert!(inbox.smart_review && inbox.auto_speak && inbox.automatic_voice);
+        assert!(inbox.automatic_gift_in_flight && inbox.auto_gifts);
+        assert_eq!(inbox.spoken_event, Some((7, ReplyOrigin::Faq)));
+        assert!(inbox.conversation && inbox.mixed);
+        assert_eq!(inbox.director.epoch(), epoch);
+        assert_eq!(inbox.director.active_permit().map(|active| active.id), Some(permit.id));
+        assert_eq!(
+            inbox.load_policy_revisions(&live).unwrap(),
+            PolicyRevisions { conversation: 4, gift: 1 }
+        );
+
+        // Changing the host style keeps the documented behavior (pauses smart
+        // processing, clears recent chat and smart candidates) and keeps the
+        // applied routing mode.
+        inbox.review = Some(candidate(31, true, false));
+        inbox.queued_reviews.push_back(candidate(32, true, false));
+        let mut style = mixed.clone();
+        style.persona = "更活泼".into();
+        assert_eq!(
+            inbox.apply_conversation_preferences(&live, style.clone(), Some(4)),
+            Ok(5)
+        );
+        assert!(!inbox.smart_review && !inbox.auto_speak);
+        assert!(!inbox.automatic_voice);
+        assert!(inbox.recent_chat.is_empty());
+        assert!(inbox.review.is_none() && inbox.queued_reviews.is_empty());
+        assert!(inbox.conversation && inbox.mixed);
+        assert_eq!(
+            inbox.load_policy_revisions(&live).unwrap(),
+            PolicyRevisions { conversation: 5, gift: 1 }
+        );
+
+        let mut reopened = LiveInbox::default();
+        assert_eq!(
+            reopened.load_policy_revisions(&live).unwrap(),
+            PolicyRevisions { conversation: 5, gift: 1 }
+        );
+        reopened.load_conversation_preferences(&live).unwrap();
+        let prefs = reopened.conversation_preferences.unwrap();
+        assert_eq!(prefs.mode, ConversationMode::Mixed);
+        assert_eq!(prefs.persona, "更活泼");
     }
 }
 
