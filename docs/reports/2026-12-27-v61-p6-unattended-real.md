@@ -113,4 +113,6 @@ NAI_V561_WEBVIEW2_EXTRA_ARGS=--no-sandbox \
 
 ## 6. 提交与 CI
 
-- 待提交 `chore(openspec): archive add-unattended-safety after real-host evidence`（含 2 处宿主缺陷修复、真机脚本、报告、归档与文档同步），推送后按 4 分钟稀疏轮询观测 CI 并在此回填。
+- 提交 `e54dc00`（`chore(openspec): archive add-unattended-safety after real-host evidence`，16 文件 +1471 −20，含 4 项 R100 + 1 项 R050 rename：归档 5 个文件、新增两个主规格、2 处宿主缺陷修复、真机脚本、报告与文档同步）已推送 `7bd5234..e54dc00`（40 位 `e54dc0057896cf50f6ec20b5e3153a4df72756a4`）。
+- CI run `52139994537`（`head_sha=e54dc0057896cf50f6ec20b5e3153a4df72756a4`）双平台 `completed/success`：Ubuntu `16:47:01Z→16:56:10Z`、Windows `16:47:03Z→17:15:58Z`，两 job 各 22 步全绿（`BAD []`），step 12「Workbench engineering scope」双平台 `success`（Ubuntu `16:48:19Z→16:54:59Z`、Windows `16:49:01Z→17:05:44Z`）；run `created_at=2026-12-27T16:46:58Z`、`updated_at=2026-12-27T17:15:59Z`。
+- 稀疏观测：16:47:02Z 首次查询读到 `in_progress`（run 52139994537），随后每 4 分钟轮询一次，观测窗口 `16:47:02Z→17:16:29Z`；16:52/16:56/17:00/17:04/17:08/17:12 六次读到 `in_progress`，17:16:27Z 读到 `completed/success` 并直查 jobs 核对步骤，全程无匿名 API 配额提示；上游请求带 `cb=` 与 `Cache-Control: no-cache`。

@@ -80,6 +80,7 @@
 | 真机 P5 6.1/6.2（`check-v561-p5-memory-real.mjs`，`v61-p5-memory-real/`） | **`[p5] ok 110 checks`**：6 次 `taskkill`/重启、四类崩溃点归位、显式处置/去重、记忆跨进程保持（`prefetch_epoch=12`、2 墓碑、1 已播事实、`resume night-01/main/v1/4800/2`） |
 | 真机 P6 7.1/7.2（`check-v561-p6-safety-evidence-real.mjs`，`v61-p6-safety-real/`） | **`[p6] ok 346 checks`**：3 次 `taskkill`/重启；S01 五类故障静音延迟 250/265/248/247/242 ms、硬截止 439 ms、租约 301/297 ms、重启后过期租约 4714/2547 ms、恢复重检不自动出声；S02 13 事件/4 请求、费用「已知 ¥1.450000 + 2 笔未知」、加盐脱敏、跨重启保持；回滚演习撤销 `scratch` 保留已播事实且跨重启回滚成功 |
 | P5 归档提交 CI（`553018a`，run `52132305387`） | 双平台 `completed/success`，各 22 步全绿，step 12「Workbench engineering scope」双平台 success（Ubuntu `15:45:01Z→15:52:35Z`、Windows `15:45:03Z→16:13:05Z`；稀疏观测 `15:45:11Z→16:21:47Z`，完成态三次读到）；docs 回填仅观测 1 次，不宣称完成态 |
+| P6 归档提交 CI（`e54dc00`，run `52139994537`） | 双平台 `completed/success`，各 22 步全绿，step 12「Workbench engineering scope」双平台 success（Ubuntu `16:47:01Z→16:56:10Z`、Windows `16:47:03Z→17:15:58Z`；稀疏观测 `16:47:02Z→17:16:29Z`，7 次轮询无配额提示） |
 | 本机 `cargo xtask check --profile workbench` | 停在 `nai-foundation-sqlite` symlink 特权测试 `os error 1314`（无特权），断言未放宽，以 CI 同参结果为准 |
 
 ## 7. 已知风险
