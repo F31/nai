@@ -6,6 +6,8 @@ import timedReplayExample from '../../../../tests/v561/fixtures/douyin-timed-rep
 import { native, message, monotonicNow } from './core';
 import { useDraftGuard, useLeave } from './guard';
 import { diffGift, diffPrefs } from './policy-trial-model';
+import { GIFT_TRIAL_KINDS, trialGiftDraft, validateGiftPolicy } from './gift-trial-model';
+import type { GiftPolicyLike, GiftTrialKind } from './gift-trial-model';
 
 type TrialResult = {answer: string; status: string; samples?: number; timing?: AuditionEvent['timing']};
 export function AuditionTiming({timing}: {timing: AuditionEvent['timing']}) {
@@ -1215,6 +1217,12 @@ export function GiftThanksSettings() {
     const [busy, setBusy] = useState(false);
     const [feedback, setFeedback] = useState('');
     const [failed, setFailed] = useState(false);
+    const [trialKind, setTrialKind] = useState<GiftTrialKind>('gift');
+    const [trialNick, setTrialNick] = useState('观众');
+    const [trialItem, setTrialItem] = useState('鲜花');
+    const [trialCount, setTrialCount] = useState('1');
+    const [trial, setTrial] = useState<{rule: string; text: string; note?: string}>();
+    const [trialError, setTrialError] = useState('');
 
     async function update(saveFlag: boolean): Promise<{ok: boolean; error?: string}> {
         if (!native || (saveFlag && !policy)) return {ok: false, error: '当前不可保存，请稍后重试。'};
@@ -1256,6 +1264,23 @@ export function GiftThanksSettings() {
 
     const dirty = !!policy && !!baseline && (labels !== baseline.labels || JSON.stringify(policy) !== JSON.stringify(baseline.policy));
     const changes = policy && baseline ? diffGift(baseline.policy, baseline.labels, policy, labels) : [];
+    const problems = policy ? validateGiftPolicy(policy as GiftPolicyLike, labels) : [];
+    const trialCountLabel = GIFT_TRIAL_KINDS.find(kind => kind.value === trialKind)?.countLabel ?? '数量';
+    // Any draft or trial-input edit invalidates the previous trial output.
+    useEffect(() => { setTrial(undefined); setTrialError(''); }, [policy, labels, trialKind, trialNick, trialItem, trialCount]);
+    function runTrial() {
+        if (!policy || problems.length > 0) return;
+        const result = trialGiftDraft(policy as GiftPolicyLike, labels, {
+            kind: trialKind, nick: trialNick, item: trialItem, count: Number(trialCount),
+        });
+        if (result.ok) {
+            setTrial({rule: result.rule, text: result.text, note: result.note});
+            setTrialError('');
+        } else {
+            setTrial(undefined);
+            setTrialError(result.error);
+        }
+    }
     useDraftGuard('互动致谢策略', dirty, () => update(true));
     useEffect(() => { void update(false); }, []);
     return <section className="card" aria-label="互动致谢">
@@ -1300,6 +1325,42 @@ export function GiftThanksSettings() {
         {changes.length > 0 && <div className="policy-diff" aria-label="待应用修改">
             <p>待应用修改 {changes.length} 项（修订 {revision} → {revision + 1}；保存后立即替换本场已应用设置）：</p>
             <ul>{changes.map(change => <li key={change.label}><b>{change.label}</b>：{change.before} → {change.after}</li>)}</ul>
+        </div>}
+        {policy && <div className="policy-draft" aria-label="致谢试算草稿">
+            <label htmlFor="gift-trial-kind">试算草稿：模拟互动</label>
+            <select id="gift-trial-kind" value={trialKind} disabled={busy}
+                onChange={event => setTrialKind(event.target.value as GiftTrialKind)}>
+                {GIFT_TRIAL_KINDS.map(kind => <option key={kind.value} value={kind.value}>{kind.label}</option>)}
+            </select>
+            {(trialKind === 'gift' || trialKind === 'welcome' || trialKind === 'follow') && <>
+                <label htmlFor="gift-trial-nick">模拟昵称</label>
+                <input id="gift-trial-nick" maxLength={32} value={trialNick} disabled={busy}
+                    onChange={event => setTrialNick(event.target.value)}/>
+            </>}
+            {(trialKind === 'gift' || trialKind === 'merged') && <>
+                <label htmlFor="gift-trial-item">模拟礼物名称</label>
+                <input id="gift-trial-item" maxLength={32} value={trialItem} disabled={busy}
+                    onChange={event => setTrialItem(event.target.value)}/>
+            </>}
+            <label htmlFor="gift-trial-count">{trialCountLabel}</label>
+            <input id="gift-trial-count" type="number" min={1} max={100000} step={1} value={trialCount} disabled={busy}
+                onChange={event => setTrialCount(event.target.value)}/>
+            {problems.length > 0 && <div className="policy-diff" role="alert" aria-label="致谢草稿校验">
+                <p>当前草稿有 {problems.length} 项校验问题（保存将被拒绝，请先修正）：</p>
+                <ul>{problems.map((problem, index) => <li key={index}>{problem}</li>)}</ul>
+            </div>}
+            <div className="actions">
+                <button type="button" id="gift-trial-run" disabled={busy || problems.length > 0}
+                    onClick={() => runTrial()}>试算草稿</button>
+            </div>
+            <p className="hint">按当前草稿话术试算一次模拟互动；草稿尚未生效：试算不保存、不播报、不修改已应用策略。点击「保存互动致谢策略」才应用为修订 {revision + 1}，生效点：下一次致谢判定起。</p>
+            {trial && <div className="note" role="status" aria-label="致谢试算结果">
+                <p><b>命中规则：</b>{trial.rule}</p>
+                <p><b>试算输出：</b>{trial.text}</p>
+                {trial.note && <p><b>说明：</b>{trial.note}</p>}
+                <p>草稿尚未生效：仅为试算，不保存、不播报、不修改已应用策略。</p>
+            </div>}
+            {trialError && <p role="alert" aria-label="致谢试算错误">{trialError}</p>}
         </div>}
         <p className="hint">当前已应用修订 {revision}；保存后立即应用为修订 {revision + 1}，生效点：下一次致谢判定起（不中断当前在途播放）。若当前有待确认的礼物、进房、关注或点赞致谢预览，该预览会被清除。撤权、静音与停止立即生效。</p>
         <button type="button" disabled={busy || !policy} onClick={() => void update(true)}>保存互动致谢策略</button>

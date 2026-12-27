@@ -534,6 +534,20 @@ async function runPolicyTrialScenario(cdp) {
       await sleep(250);
       const draftDiffText = (document.querySelector('.panel [aria-label="待应用修改"]')?.textContent || '').replace(/\\s+/g, ' ').trim();
       const draftRevisionShown = draftDiffText.includes('修订 ' + startRevision + ' → ' + (startRevision + 1));
+      const expectedTrial = originalOrdinary.replaceAll('{昵称}', '观众').replaceAll('{礼物}', '鲜花') + '！';
+      const giftTrialRun = document.querySelector('#gift-trial-run');
+      const giftTrialLabel = (giftTrialRun?.textContent || '').trim();
+      giftTrialRun.click();
+      await sleep(250);
+      const giftTrialText = (giftCard()?.querySelector('[aria-label="致谢试算结果"]')?.textContent || '').replace(/\\s+/g, ' ').trim();
+      const afterGiftTrial = await invoke('v561_live_inbox', {action: 'status'});
+      const giftTrialShown = giftTrialLabel === '试算草稿'
+        && giftTrialText.includes('命中规则：普通礼物话术（未命中重点礼物名称 未指定）')
+        && giftTrialText.includes('试算输出：' + expectedTrial)
+        && giftTrialText.includes('草稿尚未生效');
+      const giftTrialNotApplied = afterGiftTrial.gift_revision === startRevision
+        && afterGiftTrial.gift_policy?.ordinary === originalOrdinary;
+      const giftTrialOk = giftTrialShown && giftTrialNotApplied;
       byText(giftCard(), '保存互动致谢策略').click();
       wait = Date.now() + 5000;
       let savedStatus = before;
@@ -576,6 +590,23 @@ async function runPolicyTrialScenario(cdp) {
       const restoredRevision = restoredStatus.gift_revision === startRevision + 2;
       const restoredText = restoredStatus.gift_policy?.ordinary === originalOrdinary;
       const conversationUntouched = restoredStatus.conversation_revision === before.conversation_revision;
+      setInput(document.querySelector('#gift-ordinary-text'), '缺少占位');
+      await sleep(250);
+      const problemBox = giftCard()?.querySelector('[aria-label="致谢草稿校验"]');
+      const giftProblemsText = (problemBox?.textContent || '').replace(/\\s+/g, ' ').trim();
+      const trialButton = document.querySelector('#gift-trial-run');
+      const giftValidationShown = !!problemBox
+        && giftProblemsText.includes('当前草稿有 1 项校验问题')
+        && giftProblemsText.includes('普通礼物话术必须包含 {礼物}。')
+        && !!trialButton && trialButton.disabled === true;
+      setInput(document.querySelector('#gift-ordinary-text'), originalOrdinary);
+      await sleep(250);
+      const giftValidationCleared = !giftCard()?.querySelector('[aria-label="致谢草稿校验"]')
+        && document.querySelector('#gift-trial-run')?.disabled === false;
+      const afterValidation = await invoke('v561_live_inbox', {action: 'status'});
+      const giftValidationOk = giftValidationShown && giftValidationCleared
+        && afterValidation.gift_revision === restoredStatus.gift_revision
+        && afterValidation.gift_policy?.ordinary === originalOrdinary;
       const revisionOk = draftRevisionShown && savedRevision && savedValue && savedShown
         && staleRejected && unversionedRejected && restoredRevision && restoredText && conversationUntouched;
 
@@ -639,8 +670,8 @@ async function runPolicyTrialScenario(cdp) {
         && afterDraftRestore.gift_revision === giftRevBeforeDraft;
       const draftOk = draftShown && draftNotApplied && draftApplied && draftAppliedShown && draftRestored;
 
-      const ok = draftSaved && published && appliedOk && hitOk && missOk && noTaskSubmitted && diffOk && revisionOk && draftOk;
-      return {ok, draftSaved, published, appliedOk, hitOk, missOk, noTaskSubmitted, diffOk, diffShown, diffCleared, revisionOk, draftRevisionShown, savedRevision, savedValue, savedShown, staleRejected, staleError, unversionedRejected, missingError, restoredRevision, restoredText, conversationUntouched, draftOk, draftShown, draftNotApplied, draftApplied, applyLabel, draftAppliedShown, draftRestored, draftText, firstApplyText, lastApplyText: applyResultText(), conversationStart: convStart, conversationAppliedRevision: afterDraftApply.conversation_revision, conversationRestoredRevision: afterDraftRestore.conversation_revision, appliedText, hitText, missText, diffText, draftDiffText};
+      const ok = draftSaved && published && appliedOk && hitOk && missOk && noTaskSubmitted && diffOk && revisionOk && draftOk && giftTrialOk && giftValidationOk;
+      return {ok, draftSaved, published, appliedOk, hitOk, missOk, noTaskSubmitted, diffOk, diffShown, diffCleared, revisionOk, draftRevisionShown, savedRevision, savedValue, savedShown, staleRejected, staleError, unversionedRejected, missingError, restoredRevision, restoredText, conversationUntouched, giftTrialOk, giftTrialShown, giftTrialNotApplied, giftTrialText, giftValidationOk, giftProblemsText, draftOk, draftShown, draftNotApplied, draftApplied, applyLabel, draftAppliedShown, draftRestored, draftText, firstApplyText, lastApplyText: applyResultText(), conversationStart: convStart, conversationAppliedRevision: afterDraftApply.conversation_revision, conversationRestoredRevision: afterDraftRestore.conversation_revision, appliedText, hitText, missText, diffText, draftDiffText};
     })()`);
     const shot = await cdp.send('Page.captureScreenshot', {format: 'png'});
     const file = path.join(out, 'policy-trial.png');

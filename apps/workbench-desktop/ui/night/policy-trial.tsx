@@ -180,7 +180,7 @@ export function PolicyTrial() {
                 <p><b>知识问答预判：</b>{verdict.text}</p>
                 <p><b>模式走向：</b>{verdict.route}</p>
                 {verdict.answer && <p><b>候选答案：</b>{verdict.answer}</p>}
-                <p>预判为只读结果，不提交任务、不写入回复队列；礼物、进房、关注与点赞致谢策略见「互动规则」页签。</p>
+                <p>预判为只读结果，不提交任务、不写入回复队列；礼物、进房、关注与点赞致谢策略见「互动规则」页签（表单内含草稿试算）。</p>
             </div>}
             {verdictError && <p role="alert">{verdictError}</p>}
             {native && <div className="policy-draft" aria-label="试算草稿">
