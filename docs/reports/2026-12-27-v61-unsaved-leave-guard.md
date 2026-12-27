@@ -53,4 +53,5 @@
 
 ## 6. 提交与 CI
 
-- 待提交与推送后回填（提交范围：`draft.ts`、`guard.tsx`、`shell.tsx`、`pages-plan.tsx`、`pages-ops.tsx`、`panels.tsx`、`scripts/check-v561-pages.mjs`、`tests/v561/leave-guard-ui.test.cjs`、本报告、`docs/development-plan.md`、走查记录更新、runbook 更新）。
+- 提交 `1f60be4`（`feat(v61): guard unsaved night-studio drafts on leave and tab switches`，12 文件 +586 −55：`draft.ts`、`guard.tsx`、`shell.tsx`、`pages-plan.tsx`、`pages-ops.tsx`、`panels.tsx`、`scripts/check-v561-pages.mjs`、`tests/v561/leave-guard-ui.test.cjs`、本报告、计划顶部、走查记录 §3/§7、runbook §8）已推送 `28e06e6..1f60be4`，远端 `main` 与本地一致（`1f60be4b8e04…`）。
+- CI run `52032998402` 双平台 `completed/success`：40 位 `head_sha=1f60be4b8e040d603e5bcc598877857f8eaaa789` 与本地一致；Ubuntu `00:41:31Z→00:49:33Z`、Windows `00:41:32Z→01:09:00Z`，两 job 各 22 步全绿（`BAD []`），step 12「Workbench engineering scope」双平台 `success`（Ubuntu `00:42:34Z→00:48:34Z`、Windows `00:43:33Z→00:59:39Z`）；run `created_at=2026-12-27T00:41:28Z`、`updated_at=2026-12-27T01:09:01Z`。观测窗口 `00:41:31Z→01:10:40Z`（约 29 分钟，每 4 分钟稀疏轮询，期间无配额缺失），`01:09:51Z` 读到完成态、随后直查 run 与 jobs 确认。
