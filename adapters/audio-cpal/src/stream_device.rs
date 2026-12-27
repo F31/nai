@@ -43,6 +43,41 @@ fn source_lock<T>(
 pub struct Observation {
     pub played_samples: u64,
     pub observed_at: Instant,
+    pub output_peak_q16: Option<u32>,
+    pub output_rms_q16: Option<u32>,
+}
+
+/// Cumulative programme level of PCM frames actually written to the output
+/// device in this device session. Peak is the maximum absolute sample and RMS
+/// is the energy mean over all written real samples; both are q16 linear
+/// full-scale (65535 = 1.0) rounded to nearest. Silence written as underrun
+/// padding is not counted; an empty session reports `None` for both.
+#[derive(Default)]
+struct LevelMeter {
+    peak: u32,
+    energy: u128,
+    count: u64,
+}
+impl LevelMeter {
+    fn observe(&mut self, samples: &[i16]) {
+        for &sample in samples {
+            let magnitude = u32::from(sample.unsigned_abs());
+            self.peak = self.peak.max(magnitude);
+            self.energy += u128::from(magnitude) * u128::from(magnitude);
+        }
+        self.count += samples.len() as u64;
+    }
+    fn readings(&self) -> (Option<u32>, Option<u32>) {
+        if self.count == 0 {
+            return (None, None);
+        }
+        let peak = ((self.peak as u64 * 65535 + 16384) / 32768).min(65535) as u32;
+        let mean = self.energy as f64 / self.count as f64;
+        let rms = ((mean.sqrt() / 32768.0) * 65535.0)
+            .round()
+            .clamp(0.0, 65535.0) as u32;
+        (Some(peak), Some(rms.min(peak)))
+    }
 }
 
 pub struct Device {
@@ -185,9 +220,12 @@ fn run(
     *observation.lock().map_err(|_| ())? = Some(Observation {
         played_samples: 0,
         observed_at,
+        output_peak_q16: None,
+        output_rms_q16: None,
     });
     ready.try_send(Ok(())).map_err(|_| ())?;
     let mut timeline = Timeline::default();
+    let mut meter = LevelMeter::default();
     let mut device_end = first as u64;
     let mut armed = false;
     let mut started = false;
@@ -208,9 +246,12 @@ fn run(
         let source_played = timeline.observe(device_played).map_err(|_| ())?;
         played.store(source_played, Ordering::Release);
         if let Ok(mut snapshot) = observation.try_lock() {
+            let (output_peak_q16, output_rms_q16) = meter.readings();
             *snapshot = Some(Observation {
                 played_samples: source_played,
                 observed_at,
+                output_peak_q16,
+                output_rms_q16,
             });
         }
         let count = (client.get_available_space_in_frames().map_err(|_| ())? as usize) & !1;
@@ -289,6 +330,14 @@ fn run(
             .map_err(|_| ())?;
         cursor.commit(count as u64).map_err(|_| ())?;
         if !samples.is_empty() {
+            meter.observe(&samples);
+            let (output_peak_q16, output_rms_q16) = meter.readings();
+            if let Ok(mut snapshot) = observation.try_lock()
+                && let Some(current) = snapshot.as_mut()
+            {
+                current.output_peak_q16 = output_peak_q16;
+                current.output_rms_q16 = output_rms_q16;
+            }
             timeline
                 .commit(device_end, source, samples.len() as u64)
                 .map_err(|_| ())?;
@@ -298,6 +347,35 @@ fn run(
     }
     Ok(())
 }
+#[cfg(test)]
+mod level_tests {
+    use super::LevelMeter;
+    #[test]
+    fn empty_and_silent_sessions_report_zero_only_when_frames_exist() {
+        let mut meter = LevelMeter::default();
+        assert_eq!(meter.readings(), (None, None));
+        meter.observe(&[0; 16]);
+        assert_eq!(meter.readings(), (Some(0), Some(0)));
+    }
+    #[test]
+    fn peak_and_rms_are_cumulative_q16_full_scale() {
+        let mut half = LevelMeter::default();
+        half.observe(&[16384, -16384]);
+        assert_eq!(half.readings(), (Some(32768), Some(32768)));
+        let mut mixed = LevelMeter::default();
+        mixed.observe(&[32767, 0]);
+        mixed.observe(&[0, 0]);
+        let expected_rms = (((32767.0_f64.powi(2) / 4.0).sqrt() / 32768.0) * 65535.0).round() as u32;
+        assert_eq!(
+            mixed.readings(),
+            (Some(65533), Some(expected_rms.min(65533)))
+        );
+        let mut full = LevelMeter::default();
+        full.observe(&[-32768]);
+        assert_eq!(full.readings(), (Some(65535), Some(65535)));
+    }
+}
+
 #[cfg(test)]
 mod source_lock_tests {
     use super::*;

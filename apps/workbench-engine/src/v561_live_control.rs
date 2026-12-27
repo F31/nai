@@ -367,6 +367,12 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                 worker_pid: s.as_ref().map_or(0, |s| u64::from(s.worker_pid)),
                 samples: report.and_then(|r| r["samples"].as_u64()),
                 played_samples: report.and_then(|r| r["played_samples"].as_u64()),
+                output_peak_q16: report
+                    .and_then(|r| r["output_peak_q16"].as_u64())
+                    .and_then(|v| u32::try_from(v).ok()),
+                output_rms_q16: report
+                    .and_then(|r| r["output_rms_q16"].as_u64())
+                    .and_then(|v| u32::try_from(v).ok()),
                 epoch: report.and_then(|r| r["epoch"].as_u64()).unwrap_or(0),
                 ..Default::default()
             })
@@ -1056,6 +1062,12 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                             worker_pid,
                             samples: report["samples"].as_u64(),
                             played_samples: report["played_samples"].as_u64(),
+                            output_peak_q16: report["output_peak_q16"]
+                                .as_u64()
+                                .and_then(|v| u32::try_from(v).ok()),
+                            output_rms_q16: report["output_rms_q16"]
+                                .as_u64()
+                                .and_then(|v| u32::try_from(v).ok()),
                             epoch: report["epoch"].as_u64().unwrap_or(0),
                             ..Default::default()
                         })

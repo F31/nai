@@ -72,6 +72,11 @@ pub fn event(value: &Event, last: u64) -> bool {
         && value
             .played_samples
             .is_none_or(|p| value.samples.is_some_and(|s| p <= s))
+        && match (value.output_peak_q16, value.output_rms_q16) {
+            (None, None) => true,
+            (Some(peak), Some(rms)) => peak <= 65535 && rms <= peak,
+            _ => false,
+        }
         && (value.code != "REPLY_ANSWER_PLAYED"
             || (value.kind == Kind::Starting as i32
                 && value.content_prepared
@@ -162,6 +167,35 @@ mod tests {
         assert!(!event(&receipt, 0));
         receipt.played_samples = receipt.samples;
         receipt.epoch = 0;
+        assert!(!event(&receipt, 0));
+    }
+    #[test]
+    fn device_level_fields_are_a_bounded_or_absent_pair() {
+        let mut receipt = Event {
+            version: 1,
+            sequence: 1,
+            request_sequence: 5,
+            kind: Kind::Completed as i32,
+            code: "COMPLETED".into(),
+            busy: false,
+            samples: Some(24000),
+            played_samples: Some(24000),
+            output_peak_q16: Some(32768),
+            output_rms_q16: Some(16384),
+            ..Default::default()
+        };
+        assert!(event(&receipt, 0));
+        receipt.output_rms_q16 = Some(32769);
+        assert!(!event(&receipt, 0));
+        receipt.output_rms_q16 = Some(32768);
+        receipt.output_peak_q16 = Some(65536);
+        assert!(!event(&receipt, 0));
+        receipt.output_peak_q16 = Some(100);
+        assert!(!event(&receipt, 0));
+        receipt.output_peak_q16 = None;
+        receipt.output_rms_q16 = None;
+        assert!(event(&receipt, 0));
+        receipt.output_peak_q16 = Some(0);
         assert!(!event(&receipt, 0));
     }
     #[test]

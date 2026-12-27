@@ -7,7 +7,7 @@ import { useSession } from './session';
 import { useGo } from './nav';
 import { Icon, Line, Modal, Tag } from './ui';
 import { DouyinReplay, FaqDrill, FaqPreview, LiveInbox } from './panels';
-import { LEVEL_UNAVAILABLE, deviceSamples } from './level-model';
+import { deviceLevel, deviceSamples } from './level-model';
 
 function useBusySeconds(active: boolean) {
     const [started, setStarted] = useState<number | null>(null);
@@ -44,6 +44,7 @@ export function LiveDesk() {
     const lamp = busy && !mutedNow && !s.safety.takeover;
     const liveLabel = mutedNow ? '静音' : s.safety.takeover ? '人工' : busy ? 'LIVE' : view.kind === Kind.KIND_STOPPED ? '已结束' : '待机';
     const samples = deviceSamples(view);
+    const level = deviceLevel(view);
     const dirText = [loopStatus(s.looping, s.rounds), s.status].filter(Boolean).join(' ');
     const preview = s.visual?.preview;
 
@@ -64,7 +65,7 @@ export function LiveDesk() {
                 <div className="player">
                     <section className="screen" id="screen" ref={screenRef} aria-label="舞台预览">
                         {audioOnly || !preview
-                            ? <div className="audioStage"><strong>{audioOnly ? '语音模式 · 无画面' : '未选择肖像'}</strong><span className="levelTag" role="note">{LEVEL_UNAVAILABLE}</span></div>
+                            ? <div className="audioStage"><strong>{audioOnly ? '语音模式 · 无画面' : '未选择肖像'}</strong><span className="levelTag" role="note">{level.text}</span></div>
                             : <img alt="本场数字人形象预览" src={preview} />}
                         <div className="overlay top between">
                             <div className="glass liveChip">
@@ -101,7 +102,8 @@ export function LiveDesk() {
                             <time>第 {s.segmentIndex + 1}/{s.segments.length} 段</time>
                         </div>
                         <p className="deviceLine" role="status">
-                            <span className="levelTag">{LEVEL_UNAVAILABLE}</span>
+                            <span className="levelTag">{level.text}</span>
+                            {level.available && <span className="levelMeter" aria-hidden="true"><i style={{width: level.peakPercent + '%'}} /></span>}
                             <span className="device-samples">{samples.text}</span>
                         </p>
                         <div className="transport">

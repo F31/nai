@@ -441,6 +441,7 @@ impl Link {
         {
             return Err(Error::ProtocolError);
         }
+        crate::v561_stream_audio::receipt_level(&receipt).map_err(|_| Error::ProtocolError)?;
         let clock = self
             .bridge
             .accept(&receipt, self.request_at)
@@ -585,7 +586,12 @@ impl Link {
                     clock.state = ClockState::Stopped as i32;
                     publisher.publish(clock, deadline, op.clone())?;
                     let first = first_played.ok_or(Error::ProtocolError)?;
+                    let (output_peak_q16, output_rms_q16) =
+                        crate::v561_stream_audio::receipt_level(&self.receipt)
+                            .map_err(|_| Error::ProtocolError)?;
                     return Ok(Report {
+                        output_peak_q16,
+                        output_rms_q16,
                         startup_marks: Some(marks),
                         device_process_id: self.child.id(),
                         first_played_at: first,

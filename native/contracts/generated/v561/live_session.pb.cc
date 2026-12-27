@@ -75,7 +75,9 @@ PROTOBUF_CONSTEXPR Event::Event(
   , /*decltype(_impl_.tts_prepared_)*/false
   , /*decltype(_impl_.content_prepared_)*/false
   , /*decltype(_impl_.obs_port_)*/0u
-  , /*decltype(_impl_.epoch_)*/uint64_t{0u}} {}
+  , /*decltype(_impl_.epoch_)*/uint64_t{0u}
+  , /*decltype(_impl_.output_peak_q16_)*/0u
+  , /*decltype(_impl_.output_rms_q16_)*/0u} {}
 struct EventDefaultTypeInternal {
   PROTOBUF_CONSTEXPR EventDefaultTypeInternal()
       : _instance(::_pbi::ConstantInitialized{}) {}
@@ -190,6 +192,8 @@ const uint32_t TableStruct_v561_2flive_5fsession_2eproto::offsets[] PROTOBUF_SEC
   PROTOBUF_FIELD_OFFSET(::nai::v561::live::v1::Event, _impl_.tts_prepared_),
   PROTOBUF_FIELD_OFFSET(::nai::v561::live::v1::Event, _impl_.content_prepared_),
   PROTOBUF_FIELD_OFFSET(::nai::v561::live::v1::Event, _impl_.obs_port_),
+  PROTOBUF_FIELD_OFFSET(::nai::v561::live::v1::Event, _impl_.output_peak_q16_),
+  PROTOBUF_FIELD_OFFSET(::nai::v561::live::v1::Event, _impl_.output_rms_q16_),
   ~0u,
   ~0u,
   ~0u,
@@ -204,6 +208,8 @@ const uint32_t TableStruct_v561_2flive_5fsession_2eproto::offsets[] PROTOBUF_SEC
   ~0u,
   ~0u,
   2,
+  3,
+  4,
   ~0u,  // no _has_bits_
   PROTOBUF_FIELD_OFFSET(::nai::v561::live::v1::ResumeIntent, _internal_metadata_),
   ~0u,  // no _extensions_
@@ -238,10 +244,10 @@ const uint32_t TableStruct_v561_2flive_5fsession_2eproto::offsets[] PROTOBUF_SEC
 static const ::_pbi::MigrationSchema schemas[] PROTOBUF_SECTION_VARIABLE(protodesc_cold) = {
   { 0, -1, -1, sizeof(::nai::v561::live::v1::ReplyText)},
   { 8, 21, -1, sizeof(::nai::v561::live::v1::Request)},
-  { 28, 48, -1, sizeof(::nai::v561::live::v1::Event)},
-  { 62, -1, -1, sizeof(::nai::v561::live::v1::ResumeIntent)},
-  { 72, -1, -1, sizeof(::nai::v561::live::v1::QuestionTask)},
-  { 83, -1, -1, sizeof(::nai::v561::live::v1::QuestionResult)},
+  { 28, 50, -1, sizeof(::nai::v561::live::v1::Event)},
+  { 66, -1, -1, sizeof(::nai::v561::live::v1::ResumeIntent)},
+  { 76, -1, -1, sizeof(::nai::v561::live::v1::QuestionTask)},
+  { 87, -1, -1, sizeof(::nai::v561::live::v1::QuestionResult)},
 };
 
 static const ::_pb::Message* const file_default_instances[] = {
@@ -263,7 +269,7 @@ const char descriptor_table_protodef_v561_2flive_5fsession_2eproto[] PROTOBUF_SE
   "&\n\031automatic_reply_budget_ms\030\006 \001(\rH\000\210\001\001\022"
   ".\n!revoke_automatic_request_sequence\030\007 \001"
   "(\004H\001\210\001\001B\034\n\032_automatic_reply_budget_msB$\n"
-  "\"_revoke_automatic_request_sequence\"\350\002\n\005"
+  "\"_revoke_automatic_request_sequence\"\312\003\n\005"
   "Event\022\017\n\007version\030\001 \001(\r\022\020\n\010sequence\030\002 \001(\004"
   "\022\030\n\020request_sequence\030\003 \001(\004\022$\n\004kind\030\004 \001(\016"
   "2\026.nai.v561.live.v1.Kind\022\014\n\004code\030\005 \001(\t\022\014"
@@ -271,34 +277,36 @@ const char descriptor_table_protodef_v561_2flive_5fsession_2eproto[] PROTOBUF_SE
   "\nworker_pid\030\010 \001(\004\022\024\n\007samples\030\t \001(\004H\000\210\001\001\022"
   "\033\n\016played_samples\030\n \001(\004H\001\210\001\001\022\r\n\005epoch\030\013 "
   "\001(\004\022\024\n\014tts_prepared\030\014 \001(\010\022\030\n\020content_pre"
-  "pared\030\r \001(\010\022\025\n\010obs_port\030\016 \001(\rH\002\210\001\001B\n\n\010_s"
-  "amplesB\021\n\017_played_samplesB\013\n\t_obs_port\"o"
-  "\n\014ResumeIntent\022\023\n\013plan_sha256\030\001 \001(\014\022\032\n\022c"
-  "ontent_generation\030\002 \001(\004\022\026\n\016sentence_inde"
-  "x\030\003 \001(\r\022\026\n\016sentence_count\030\004 \001(\r\"\210\001\n\014Ques"
-  "tionTask\022\017\n\007task_id\030\001 \001(\004\022\022\n\ngeneration\030"
-  "\002 \001(\004\022\020\n\010question\030\003 \001(\t\022.\n\006resume\030\004 \001(\0132"
-  "\036.nai.v561.live.v1.ResumeIntent\022\021\n\tbudge"
-  "t_ms\030\005 \001(\r\"E\n\016QuestionResult\022\017\n\007task_id\030"
-  "\001 \001(\004\022\022\n\ngeneration\030\002 \001(\004\022\016\n\006answer\030\003 \001("
-  "\t*\226\002\n\007Command\022\027\n\023COMMAND_UNSPECIFIED\020\000\022\023"
-  "\n\017COMMAND_PREPARE\020\001\022\021\n\rCOMMAND_START\020\002\022\020"
-  "\n\014COMMAND_STOP\020\003\022\024\n\020COMMAND_SHUTDOWN\020\004\022\033"
-  "\n\027COMMAND_PREPARE_CONTENT\020\005\022\031\n\025COMMAND_P"
-  "LAY_PREPARED\020\006\022\026\n\022COMMAND_REPLY_TEXT\020\007\022\017"
-  "\n\013COMMAND_ASK\020\010\022\035\n\031COMMAND_PLAY_PREPARED"
-  "_OBS\020\t\022\"\n\036COMMAND_REVOKE_AUTOMATIC_REPLY"
-  "\020\n*\354\001\n\004Kind\022\024\n\020KIND_UNSPECIFIED\020\000\022\023\n\017KIN"
-  "D_UNPREPARED\020\001\022\022\n\016KIND_PREPARING\020\002\022\021\n\rKI"
-  "ND_PREPARED\020\003\022\021\n\rKIND_STARTING\020\004\022\021\n\rKIND"
-  "_STOPPING\020\005\022\020\n\014KIND_STOPPED\020\006\022\022\n\016KIND_CO"
-  "MPLETED\020\007\022\017\n\013KIND_FAILED\020\010\022\032\n\026KIND_CONTE"
-  "NT_PREPARING\020\t\022\031\n\025KIND_CONTENT_PREPARED\020"
-  "\nb\006proto3"
+  "pared\030\r \001(\010\022\025\n\010obs_port\030\016 \001(\rH\002\210\001\001\022\034\n\017ou"
+  "tput_peak_q16\030\017 \001(\rH\003\210\001\001\022\033\n\016output_rms_q"
+  "16\030\020 \001(\rH\004\210\001\001B\n\n\010_samplesB\021\n\017_played_sam"
+  "plesB\013\n\t_obs_portB\022\n\020_output_peak_q16B\021\n"
+  "\017_output_rms_q16\"o\n\014ResumeIntent\022\023\n\013plan"
+  "_sha256\030\001 \001(\014\022\032\n\022content_generation\030\002 \001("
+  "\004\022\026\n\016sentence_index\030\003 \001(\r\022\026\n\016sentence_co"
+  "unt\030\004 \001(\r\"\210\001\n\014QuestionTask\022\017\n\007task_id\030\001 "
+  "\001(\004\022\022\n\ngeneration\030\002 \001(\004\022\020\n\010question\030\003 \001("
+  "\t\022.\n\006resume\030\004 \001(\0132\036.nai.v561.live.v1.Res"
+  "umeIntent\022\021\n\tbudget_ms\030\005 \001(\r\"E\n\016Question"
+  "Result\022\017\n\007task_id\030\001 \001(\004\022\022\n\ngeneration\030\002 "
+  "\001(\004\022\016\n\006answer\030\003 \001(\t*\226\002\n\007Command\022\027\n\023COMMA"
+  "ND_UNSPECIFIED\020\000\022\023\n\017COMMAND_PREPARE\020\001\022\021\n"
+  "\rCOMMAND_START\020\002\022\020\n\014COMMAND_STOP\020\003\022\024\n\020CO"
+  "MMAND_SHUTDOWN\020\004\022\033\n\027COMMAND_PREPARE_CONT"
+  "ENT\020\005\022\031\n\025COMMAND_PLAY_PREPARED\020\006\022\026\n\022COMM"
+  "AND_REPLY_TEXT\020\007\022\017\n\013COMMAND_ASK\020\010\022\035\n\031COM"
+  "MAND_PLAY_PREPARED_OBS\020\t\022\"\n\036COMMAND_REVO"
+  "KE_AUTOMATIC_REPLY\020\n*\354\001\n\004Kind\022\024\n\020KIND_UN"
+  "SPECIFIED\020\000\022\023\n\017KIND_UNPREPARED\020\001\022\022\n\016KIND"
+  "_PREPARING\020\002\022\021\n\rKIND_PREPARED\020\003\022\021\n\rKIND_"
+  "STARTING\020\004\022\021\n\rKIND_STOPPING\020\005\022\020\n\014KIND_ST"
+  "OPPED\020\006\022\022\n\016KIND_COMPLETED\020\007\022\017\n\013KIND_FAIL"
+  "ED\020\010\022\032\n\026KIND_CONTENT_PREPARING\020\t\022\031\n\025KIND"
+  "_CONTENT_PREPARED\020\nb\006proto3"
   ;
 static ::_pbi::once_flag descriptor_table_v561_2flive_5fsession_2eproto_once;
 const ::_pbi::DescriptorTable descriptor_table_v561_2flive_5fsession_2eproto = {
-    false, false, 1609, descriptor_table_protodef_v561_2flive_5fsession_2eproto,
+    false, false, 1707, descriptor_table_protodef_v561_2flive_5fsession_2eproto,
     "v561/live_session.proto",
     &descriptor_table_v561_2flive_5fsession_2eproto_once, nullptr, 0, 6,
     schemas, file_default_instances, TableStruct_v561_2flive_5fsession_2eproto::offsets,
@@ -1036,6 +1044,12 @@ class Event::_Internal {
   static void set_has_obs_port(HasBits* has_bits) {
     (*has_bits)[0] |= 4u;
   }
+  static void set_has_output_peak_q16(HasBits* has_bits) {
+    (*has_bits)[0] |= 8u;
+  }
+  static void set_has_output_rms_q16(HasBits* has_bits) {
+    (*has_bits)[0] |= 16u;
+  }
 };
 
 Event::Event(::PROTOBUF_NAMESPACE_ID::Arena* arena,
@@ -1063,7 +1077,9 @@ Event::Event(const Event& from)
     , decltype(_impl_.tts_prepared_){}
     , decltype(_impl_.content_prepared_){}
     , decltype(_impl_.obs_port_){}
-    , decltype(_impl_.epoch_){}};
+    , decltype(_impl_.epoch_){}
+    , decltype(_impl_.output_peak_q16_){}
+    , decltype(_impl_.output_rms_q16_){}};
 
   _internal_metadata_.MergeFrom<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>(from._internal_metadata_);
   _impl_.code_.InitDefault();
@@ -1075,8 +1091,8 @@ Event::Event(const Event& from)
       _this->GetArenaForAllocation());
   }
   ::memcpy(&_impl_.sequence_, &from._impl_.sequence_,
-    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.epoch_) -
-    reinterpret_cast<char*>(&_impl_.sequence_)) + sizeof(_impl_.epoch_));
+    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.output_rms_q16_) -
+    reinterpret_cast<char*>(&_impl_.sequence_)) + sizeof(_impl_.output_rms_q16_));
   // @@protoc_insertion_point(copy_constructor:nai.v561.live.v1.Event)
 }
 
@@ -1101,6 +1117,8 @@ inline void Event::SharedCtor(
     , decltype(_impl_.content_prepared_){false}
     , decltype(_impl_.obs_port_){0u}
     , decltype(_impl_.epoch_){uint64_t{0u}}
+    , decltype(_impl_.output_peak_q16_){0u}
+    , decltype(_impl_.output_rms_q16_){0u}
   };
   _impl_.code_.InitDefault();
   #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
@@ -1147,6 +1165,11 @@ void Event::Clear() {
       reinterpret_cast<char*>(&_impl_.busy_)) + sizeof(_impl_.content_prepared_));
   _impl_.obs_port_ = 0u;
   _impl_.epoch_ = uint64_t{0u};
+  if (cached_has_bits & 0x00000018u) {
+    ::memset(&_impl_.output_peak_q16_, 0, static_cast<size_t>(
+        reinterpret_cast<char*>(&_impl_.output_rms_q16_) -
+        reinterpret_cast<char*>(&_impl_.output_peak_q16_)) + sizeof(_impl_.output_rms_q16_));
+  }
   _impl_._has_bits_.Clear();
   _internal_metadata_.Clear<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>();
 }
@@ -1276,6 +1299,24 @@ const char* Event::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx) {
         } else
           goto handle_unusual;
         continue;
+      // optional uint32 output_peak_q16 = 15;
+      case 15:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 120)) {
+          _Internal::set_has_output_peak_q16(&has_bits);
+          _impl_.output_peak_q16_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // optional uint32 output_rms_q16 = 16;
+      case 16:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 128)) {
+          _Internal::set_has_output_rms_q16(&has_bits);
+          _impl_.output_rms_q16_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
       default:
         goto handle_unusual;
     }  // switch
@@ -1395,6 +1436,18 @@ uint8_t* Event::_InternalSerialize(
     target = ::_pbi::WireFormatLite::WriteUInt32ToArray(14, this->_internal_obs_port(), target);
   }
 
+  // optional uint32 output_peak_q16 = 15;
+  if (_internal_has_output_peak_q16()) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteUInt32ToArray(15, this->_internal_output_peak_q16(), target);
+  }
+
+  // optional uint32 output_rms_q16 = 16;
+  if (_internal_has_output_rms_q16()) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteUInt32ToArray(16, this->_internal_output_rms_q16(), target);
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     target = ::_pbi::WireFormat::InternalSerializeUnknownFieldsToArray(
         _internal_metadata_.unknown_fields<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>(::PROTOBUF_NAMESPACE_ID::UnknownFieldSet::default_instance), target, stream);
@@ -1487,6 +1540,20 @@ size_t Event::ByteSizeLong() const {
     total_size += ::_pbi::WireFormatLite::UInt64SizePlusOne(this->_internal_epoch());
   }
 
+  if (cached_has_bits & 0x00000018u) {
+    // optional uint32 output_peak_q16 = 15;
+    if (cached_has_bits & 0x00000008u) {
+      total_size += ::_pbi::WireFormatLite::UInt32SizePlusOne(this->_internal_output_peak_q16());
+    }
+
+    // optional uint32 output_rms_q16 = 16;
+    if (cached_has_bits & 0x00000010u) {
+      total_size += 2 +
+        ::_pbi::WireFormatLite::UInt32Size(
+          this->_internal_output_rms_q16());
+    }
+
+  }
   return MaybeComputeUnknownFieldsSize(total_size, &_impl_._cached_size_);
 }
 
@@ -1551,6 +1618,15 @@ void Event::MergeImpl(::PROTOBUF_NAMESPACE_ID::Message& to_msg, const ::PROTOBUF
   if (from._internal_epoch() != 0) {
     _this->_internal_set_epoch(from._internal_epoch());
   }
+  if (cached_has_bits & 0x00000018u) {
+    if (cached_has_bits & 0x00000008u) {
+      _this->_impl_.output_peak_q16_ = from._impl_.output_peak_q16_;
+    }
+    if (cached_has_bits & 0x00000010u) {
+      _this->_impl_.output_rms_q16_ = from._impl_.output_rms_q16_;
+    }
+    _this->_impl_._has_bits_[0] |= cached_has_bits;
+  }
   _this->_internal_metadata_.MergeFrom<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>(from._internal_metadata_);
 }
 
@@ -1576,8 +1652,8 @@ void Event::InternalSwap(Event* other) {
       &other->_impl_.code_, rhs_arena
   );
   ::PROTOBUF_NAMESPACE_ID::internal::memswap<
-      PROTOBUF_FIELD_OFFSET(Event, _impl_.epoch_)
-      + sizeof(Event::_impl_.epoch_)
+      PROTOBUF_FIELD_OFFSET(Event, _impl_.output_rms_q16_)
+      + sizeof(Event::_impl_.output_rms_q16_)
       - PROTOBUF_FIELD_OFFSET(Event, _impl_.sequence_)>(
           reinterpret_cast<char*>(&_impl_.sequence_),
           reinterpret_cast<char*>(&other->_impl_.sequence_));

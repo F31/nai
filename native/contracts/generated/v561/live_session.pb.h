@@ -695,6 +695,8 @@ class Event final :
     kContentPreparedFieldNumber = 13,
     kObsPortFieldNumber = 14,
     kEpochFieldNumber = 11,
+    kOutputPeakQ16FieldNumber = 15,
+    kOutputRmsQ16FieldNumber = 16,
   };
   // string code = 5;
   void clear_code();
@@ -839,6 +841,32 @@ class Event final :
   void _internal_set_epoch(uint64_t value);
   public:
 
+  // optional uint32 output_peak_q16 = 15;
+  bool has_output_peak_q16() const;
+  private:
+  bool _internal_has_output_peak_q16() const;
+  public:
+  void clear_output_peak_q16();
+  uint32_t output_peak_q16() const;
+  void set_output_peak_q16(uint32_t value);
+  private:
+  uint32_t _internal_output_peak_q16() const;
+  void _internal_set_output_peak_q16(uint32_t value);
+  public:
+
+  // optional uint32 output_rms_q16 = 16;
+  bool has_output_rms_q16() const;
+  private:
+  bool _internal_has_output_rms_q16() const;
+  public:
+  void clear_output_rms_q16();
+  uint32_t output_rms_q16() const;
+  void set_output_rms_q16(uint32_t value);
+  private:
+  uint32_t _internal_output_rms_q16() const;
+  void _internal_set_output_rms_q16(uint32_t value);
+  public:
+
   // @@protoc_insertion_point(class_scope:nai.v561.live.v1.Event)
  private:
   class _Internal;
@@ -863,6 +891,8 @@ class Event final :
     bool content_prepared_;
     uint32_t obs_port_;
     uint64_t epoch_;
+    uint32_t output_peak_q16_;
+    uint32_t output_rms_q16_;
   };
   union { Impl_ _impl_; };
   friend struct ::TableStruct_v561_2flive_5fsession_2eproto;
@@ -2141,6 +2171,62 @@ inline void Event::_internal_set_obs_port(uint32_t value) {
 inline void Event::set_obs_port(uint32_t value) {
   _internal_set_obs_port(value);
   // @@protoc_insertion_point(field_set:nai.v561.live.v1.Event.obs_port)
+}
+
+// optional uint32 output_peak_q16 = 15;
+inline bool Event::_internal_has_output_peak_q16() const {
+  bool value = (_impl_._has_bits_[0] & 0x00000008u) != 0;
+  return value;
+}
+inline bool Event::has_output_peak_q16() const {
+  return _internal_has_output_peak_q16();
+}
+inline void Event::clear_output_peak_q16() {
+  _impl_.output_peak_q16_ = 0u;
+  _impl_._has_bits_[0] &= ~0x00000008u;
+}
+inline uint32_t Event::_internal_output_peak_q16() const {
+  return _impl_.output_peak_q16_;
+}
+inline uint32_t Event::output_peak_q16() const {
+  // @@protoc_insertion_point(field_get:nai.v561.live.v1.Event.output_peak_q16)
+  return _internal_output_peak_q16();
+}
+inline void Event::_internal_set_output_peak_q16(uint32_t value) {
+  _impl_._has_bits_[0] |= 0x00000008u;
+  _impl_.output_peak_q16_ = value;
+}
+inline void Event::set_output_peak_q16(uint32_t value) {
+  _internal_set_output_peak_q16(value);
+  // @@protoc_insertion_point(field_set:nai.v561.live.v1.Event.output_peak_q16)
+}
+
+// optional uint32 output_rms_q16 = 16;
+inline bool Event::_internal_has_output_rms_q16() const {
+  bool value = (_impl_._has_bits_[0] & 0x00000010u) != 0;
+  return value;
+}
+inline bool Event::has_output_rms_q16() const {
+  return _internal_has_output_rms_q16();
+}
+inline void Event::clear_output_rms_q16() {
+  _impl_.output_rms_q16_ = 0u;
+  _impl_._has_bits_[0] &= ~0x00000010u;
+}
+inline uint32_t Event::_internal_output_rms_q16() const {
+  return _impl_.output_rms_q16_;
+}
+inline uint32_t Event::output_rms_q16() const {
+  // @@protoc_insertion_point(field_get:nai.v561.live.v1.Event.output_rms_q16)
+  return _internal_output_rms_q16();
+}
+inline void Event::_internal_set_output_rms_q16(uint32_t value) {
+  _impl_._has_bits_[0] |= 0x00000010u;
+  _impl_.output_rms_q16_ = value;
+}
+inline void Event::set_output_rms_q16(uint32_t value) {
+  _internal_set_output_rms_q16(value);
+  // @@protoc_insertion_point(field_set:nai.v561.live.v1.Event.output_rms_q16)
 }
 
 // -------------------------------------------------------------------

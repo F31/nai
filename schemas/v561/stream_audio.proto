@@ -59,4 +59,9 @@ message Receipt {
   nai.v561.media.v1.PlaybackClockObservation clock = 11; // required; covered by MAC
   uint32 clock_age_ms = 12; // ceil age since actual device poll, never since control receipt
   repeated nai.v561.continuousaudio.v1.SegmentProgress segments = 13; // at most current + one future, MAC covered
+  // Cumulative programme level measured from PCM frames actually submitted to
+  // the output device in this device session; q16 linear full-scale (65535=1.0).
+  // Absent until the first real sample was written; covered by MAC.
+  optional uint32 output_peak_q16 = 14;
+  optional uint32 output_rms_q16 = 15;
 }

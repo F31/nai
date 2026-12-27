@@ -57,6 +57,12 @@ pub struct Event {
     /// Configured local OBS port. Presence does not imply receiver readiness.
     #[prost(uint32, optional, tag = "14")]
     pub obs_port: ::core::option::Option<u32>,
+    /// Device-receipt aggregate output level for the reported playback, q16 linear
+    /// full-scale (65535=1.0). Both present or both absent; absent means unavailable.
+    #[prost(uint32, optional, tag = "15")]
+    pub output_peak_q16: ::core::option::Option<u32>,
+    #[prost(uint32, optional, tag = "16")]
+    pub output_rms_q16: ::core::option::Option<u32>,
 }
 /// Internal task data; these messages alone grant no playback or resume authority.
 /// Cursor is zero-based and points to the interrupted whole semantic sentence.

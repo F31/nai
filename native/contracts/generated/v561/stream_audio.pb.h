@@ -1465,6 +1465,8 @@ class Receipt final :
     kFreeSamplesFieldNumber = 8,
     kSealedFieldNumber = 9,
     kClockAgeMsFieldNumber = 12,
+    kOutputPeakQ16FieldNumber = 14,
+    kOutputRmsQ16FieldNumber = 15,
   };
   // repeated .nai.v561.continuousaudio.v1.SegmentProgress segments = 13;
   int segments_size() const;
@@ -1606,6 +1608,32 @@ class Receipt final :
   void _internal_set_clock_age_ms(uint32_t value);
   public:
 
+  // optional uint32 output_peak_q16 = 14;
+  bool has_output_peak_q16() const;
+  private:
+  bool _internal_has_output_peak_q16() const;
+  public:
+  void clear_output_peak_q16();
+  uint32_t output_peak_q16() const;
+  void set_output_peak_q16(uint32_t value);
+  private:
+  uint32_t _internal_output_peak_q16() const;
+  void _internal_set_output_peak_q16(uint32_t value);
+  public:
+
+  // optional uint32 output_rms_q16 = 15;
+  bool has_output_rms_q16() const;
+  private:
+  bool _internal_has_output_rms_q16() const;
+  public:
+  void clear_output_rms_q16();
+  uint32_t output_rms_q16() const;
+  void set_output_rms_q16(uint32_t value);
+  private:
+  uint32_t _internal_output_rms_q16() const;
+  void _internal_set_output_rms_q16(uint32_t value);
+  public:
+
   // @@protoc_insertion_point(class_scope:nai.v561.streamaudio.v1.Receipt)
  private:
   class _Internal;
@@ -1614,6 +1642,8 @@ class Receipt final :
   typedef void InternalArenaConstructable_;
   typedef void DestructorSkippable_;
   struct Impl_ {
+    ::PROTOBUF_NAMESPACE_ID::internal::HasBits<1> _has_bits_;
+    mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
     ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::nai::v561::continuousaudio::v1::SegmentProgress > segments_;
     ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr mac_;
     ::nai::v561::media::v1::PlaybackClockObservation* clock_;
@@ -1627,7 +1657,8 @@ class Receipt final :
     uint32_t free_samples_;
     bool sealed_;
     uint32_t clock_age_ms_;
-    mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
+    uint32_t output_peak_q16_;
+    uint32_t output_rms_q16_;
   };
   union { Impl_ _impl_; };
   friend struct ::TableStruct_v561_2fstream_5faudio_2eproto;
@@ -3024,6 +3055,62 @@ inline const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::nai::v561::continuousa
 Receipt::segments() const {
   // @@protoc_insertion_point(field_list:nai.v561.streamaudio.v1.Receipt.segments)
   return _impl_.segments_;
+}
+
+// optional uint32 output_peak_q16 = 14;
+inline bool Receipt::_internal_has_output_peak_q16() const {
+  bool value = (_impl_._has_bits_[0] & 0x00000001u) != 0;
+  return value;
+}
+inline bool Receipt::has_output_peak_q16() const {
+  return _internal_has_output_peak_q16();
+}
+inline void Receipt::clear_output_peak_q16() {
+  _impl_.output_peak_q16_ = 0u;
+  _impl_._has_bits_[0] &= ~0x00000001u;
+}
+inline uint32_t Receipt::_internal_output_peak_q16() const {
+  return _impl_.output_peak_q16_;
+}
+inline uint32_t Receipt::output_peak_q16() const {
+  // @@protoc_insertion_point(field_get:nai.v561.streamaudio.v1.Receipt.output_peak_q16)
+  return _internal_output_peak_q16();
+}
+inline void Receipt::_internal_set_output_peak_q16(uint32_t value) {
+  _impl_._has_bits_[0] |= 0x00000001u;
+  _impl_.output_peak_q16_ = value;
+}
+inline void Receipt::set_output_peak_q16(uint32_t value) {
+  _internal_set_output_peak_q16(value);
+  // @@protoc_insertion_point(field_set:nai.v561.streamaudio.v1.Receipt.output_peak_q16)
+}
+
+// optional uint32 output_rms_q16 = 15;
+inline bool Receipt::_internal_has_output_rms_q16() const {
+  bool value = (_impl_._has_bits_[0] & 0x00000002u) != 0;
+  return value;
+}
+inline bool Receipt::has_output_rms_q16() const {
+  return _internal_has_output_rms_q16();
+}
+inline void Receipt::clear_output_rms_q16() {
+  _impl_.output_rms_q16_ = 0u;
+  _impl_._has_bits_[0] &= ~0x00000002u;
+}
+inline uint32_t Receipt::_internal_output_rms_q16() const {
+  return _impl_.output_rms_q16_;
+}
+inline uint32_t Receipt::output_rms_q16() const {
+  // @@protoc_insertion_point(field_get:nai.v561.streamaudio.v1.Receipt.output_rms_q16)
+  return _internal_output_rms_q16();
+}
+inline void Receipt::_internal_set_output_rms_q16(uint32_t value) {
+  _impl_._has_bits_[0] |= 0x00000002u;
+  _impl_.output_rms_q16_ = value;
+}
+inline void Receipt::set_output_rms_q16(uint32_t value) {
+  _internal_set_output_rms_q16(value);
+  // @@protoc_insertion_point(field_set:nai.v561.streamaudio.v1.Receipt.output_rms_q16)
 }
 
 #ifdef __GNUC__

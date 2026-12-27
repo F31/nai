@@ -198,6 +198,8 @@ mod windows {
                     played_samples: played,
                     free_samples: free,
                     sealed,
+                    output_peak_q16: observation.output_peak_q16,
+                    output_rms_q16: observation.output_rms_q16,
                     mac: vec![],
                     clock_age_ms,
                     clock: Some(PlaybackClockObservation {

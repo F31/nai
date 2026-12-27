@@ -94,6 +94,63 @@ pub struct Report {
     pub max_clock_age_ms: u64,
     pub epoch: u64,
     pub device_generation: u64,
+    pub output_peak_q16: Option<u32>,
+    pub output_rms_q16: Option<u32>,
+}
+
+/// Validates the authenticated receipt level pair: both absent (no real frame
+/// has reached the device yet) or both present in q16 full-scale with RMS not
+/// exceeding peak. Anything else is a protocol fault.
+pub(crate) fn receipt_level(
+    receipt: &nai_contracts::v561_stream_audio::Receipt,
+) -> Result<(Option<u32>, Option<u32>), ()> {
+    match (receipt.output_peak_q16, receipt.output_rms_q16) {
+        (None, None) => Ok((None, None)),
+        (Some(peak), Some(rms)) if peak <= 65535 && rms <= peak => Ok((Some(peak), Some(rms))),
+        _ => Err(()),
+    }
+}
+
+/// Energy-weighted aggregate across consecutive sentence reports. Each input
+/// carries its own session level pair and played sample count; peak is the
+/// maximum and RMS is weighted by the played samples.
+#[derive(Default)]
+pub(crate) struct LevelAggregate {
+    peak: Option<u32>,
+    energy: f64,
+    weight: f64,
+}
+impl LevelAggregate {
+    pub(crate) fn push(&mut self, peak: Option<u32>, rms: Option<u32>, weight: u64) {
+        let (Some(peak), Some(rms)) = (peak, rms) else {
+            return;
+        };
+        if peak > 65535 || rms > peak {
+            return;
+        }
+        self.peak = Some(self.peak.map_or(peak, |current| current.max(peak)));
+        let weight = weight.max(1) as f64;
+        self.energy += (rms as f64).powi(2) * weight;
+        self.weight += weight;
+    }
+    pub(crate) fn push_report(&mut self, report: &serde_json::Value) {
+        let peak = report["output_peak_q16"]
+            .as_u64()
+            .and_then(|v| u32::try_from(v).ok());
+        let rms = report["output_rms_q16"]
+            .as_u64()
+            .and_then(|v| u32::try_from(v).ok());
+        self.push(peak, rms, report["samples"].as_u64().unwrap_or(0));
+    }
+    pub(crate) fn finish(&self) -> (Option<u32>, Option<u32>) {
+        match (self.peak, self.weight > 0.0) {
+            (Some(peak), true) => {
+                let rms = (self.energy / self.weight).sqrt().round() as u32;
+                (Some(peak), Some(rms.min(peak)))
+            }
+            _ => (None, None),
+        }
+    }
 }
 
 #[cfg(any(windows, test))]
@@ -113,6 +170,7 @@ fn authenticate_receipt(
     {
         return Err(Error::ProtocolError);
     }
+    receipt_level(&receipt).map_err(|_| Error::ProtocolError)?;
     Ok(receipt)
 }
 
@@ -771,7 +829,11 @@ fn run_source(
                 if let Some(source) = source.as_deref_mut() {
                     source.seal(epoch, sent, &hash.clone().finalize())?;
                 }
+                let (output_peak_q16, output_rms_q16) =
+                    receipt_level(&receipt).map_err(|_| Error::ProtocolError)?;
                 return Ok(Report {
+                    output_peak_q16,
+                    output_rms_q16,
                     startup_marks: None,
                     device_process_id: reap.child.id(),
                     first_played_at: first_played_at.ok_or(Error::ProtocolError)?,
@@ -902,5 +964,67 @@ mod clock_auth_tests {
                 Err(Error::AuthenticationFailed)
             ));
         }
+    }
+    #[test]
+    fn level_pair_is_mac_protected_and_validated() {
+        let key = hmac::Key::new(hmac::HMAC_SHA256, &[19; 32]);
+        let mut receipt = Receipt {
+            version: WireVersion::Current as u32,
+            epoch: 3,
+            sequence: 1,
+            output_peak_q16: Some(32768),
+            output_rms_q16: Some(16384),
+            ..Default::default()
+        };
+        receipt.mac = hmac::sign(&key, &receipt.encode_to_vec()).as_ref().to_vec();
+        assert!(authenticate_receipt(receipt.clone(), &key, 3, 1).is_ok());
+        let mut changed = receipt.clone();
+        changed.output_peak_q16 = Some(32769);
+        assert!(matches!(
+            authenticate_receipt(changed, &key, 3, 1),
+            Err(Error::AuthenticationFailed)
+        ));
+        let mut invalid = Receipt {
+            version: WireVersion::Current as u32,
+            epoch: 3,
+            sequence: 2,
+            output_peak_q16: Some(100),
+            output_rms_q16: Some(101),
+            ..Default::default()
+        };
+        invalid.mac = hmac::sign(&key, &invalid.encode_to_vec()).as_ref().to_vec();
+        assert!(matches!(
+            authenticate_receipt(invalid, &key, 3, 2),
+            Err(Error::ProtocolError)
+        ));
+        let mut half = Receipt {
+            version: WireVersion::Current as u32,
+            epoch: 3,
+            sequence: 3,
+            output_peak_q16: Some(100),
+            ..Default::default()
+        };
+        half.mac = hmac::sign(&key, &half.encode_to_vec()).as_ref().to_vec();
+        assert!(matches!(
+            authenticate_receipt(half, &key, 3, 3),
+            Err(Error::ProtocolError)
+        ));
+    }
+    #[test]
+    fn level_aggregate_takes_max_peak_and_weighted_rms() {
+        let mut aggregate = LevelAggregate::default();
+        assert_eq!(aggregate.finish(), (None, None));
+        aggregate.push(Some(1000), Some(500), 2);
+        aggregate.push(Some(3000), Some(3000), 2);
+        aggregate.push(Some(1500), Some(100), 0);
+        let (peak, rms) = aggregate.finish();
+        assert_eq!(peak, Some(3000));
+        let expected = ((2.0 * 500.0_f64.powi(2) + 2.0 * 3000.0_f64.powi(2) + 100.0_f64.powi(2))
+            / 5.0)
+            .sqrt()
+            .round() as u32;
+        assert_eq!(rms, Some(expected));
+        aggregate.push(None, None, 10);
+        assert_eq!(aggregate.finish(), (Some(3000), Some(expected)));
     }
 }

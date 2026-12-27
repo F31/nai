@@ -115,7 +115,9 @@ struct CommandDefaultTypeInternal {
 PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 CommandDefaultTypeInternal _Command_default_instance_;
 PROTOBUF_CONSTEXPR Receipt::Receipt(
     ::_pbi::ConstantInitialized): _impl_{
-    /*decltype(_impl_.segments_)*/{}
+    /*decltype(_impl_._has_bits_)*/{}
+  , /*decltype(_impl_._cached_size_)*/{}
+  , /*decltype(_impl_.segments_)*/{}
   , /*decltype(_impl_.mac_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
   , /*decltype(_impl_.clock_)*/nullptr
   , /*decltype(_impl_.epoch_)*/uint64_t{0u}
@@ -128,7 +130,8 @@ PROTOBUF_CONSTEXPR Receipt::Receipt(
   , /*decltype(_impl_.free_samples_)*/0u
   , /*decltype(_impl_.sealed_)*/false
   , /*decltype(_impl_.clock_age_ms_)*/0u
-  , /*decltype(_impl_._cached_size_)*/{}} {}
+  , /*decltype(_impl_.output_peak_q16_)*/0u
+  , /*decltype(_impl_.output_rms_q16_)*/0u} {}
 struct ReceiptDefaultTypeInternal {
   PROTOBUF_CONSTEXPR ReceiptDefaultTypeInternal()
       : _instance(::_pbi::ConstantInitialized{}) {}
@@ -208,7 +211,7 @@ const uint32_t TableStruct_v561_2fstream_5faudio_2eproto::offsets[] PROTOBUF_SEC
   ::_pbi::kInvalidFieldOffsetTag,
   ::_pbi::kInvalidFieldOffsetTag,
   PROTOBUF_FIELD_OFFSET(::nai::v561::streamaudio::v1::Command, _impl_.action_),
-  ~0u,  // no _has_bits_
+  PROTOBUF_FIELD_OFFSET(::nai::v561::streamaudio::v1::Receipt, _impl_._has_bits_),
   PROTOBUF_FIELD_OFFSET(::nai::v561::streamaudio::v1::Receipt, _internal_metadata_),
   ~0u,  // no _extensions_
   ~0u,  // no _oneof_case_
@@ -227,6 +230,23 @@ const uint32_t TableStruct_v561_2fstream_5faudio_2eproto::offsets[] PROTOBUF_SEC
   PROTOBUF_FIELD_OFFSET(::nai::v561::streamaudio::v1::Receipt, _impl_.clock_),
   PROTOBUF_FIELD_OFFSET(::nai::v561::streamaudio::v1::Receipt, _impl_.clock_age_ms_),
   PROTOBUF_FIELD_OFFSET(::nai::v561::streamaudio::v1::Receipt, _impl_.segments_),
+  PROTOBUF_FIELD_OFFSET(::nai::v561::streamaudio::v1::Receipt, _impl_.output_peak_q16_),
+  PROTOBUF_FIELD_OFFSET(::nai::v561::streamaudio::v1::Receipt, _impl_.output_rms_q16_),
+  ~0u,
+  ~0u,
+  ~0u,
+  ~0u,
+  ~0u,
+  ~0u,
+  ~0u,
+  ~0u,
+  ~0u,
+  ~0u,
+  ~0u,
+  ~0u,
+  ~0u,
+  0,
+  1,
 };
 static const ::_pbi::MigrationSchema schemas[] PROTOBUF_SECTION_VARIABLE(protodesc_cold) = {
   { 0, -1, -1, sizeof(::nai::v561::streamaudio::v1::Begin)},
@@ -235,7 +255,7 @@ static const ::_pbi::MigrationSchema schemas[] PROTOBUF_SECTION_VARIABLE(protode
   { 28, -1, -1, sizeof(::nai::v561::streamaudio::v1::Renew)},
   { 36, -1, -1, sizeof(::nai::v561::streamaudio::v1::Stop)},
   { 42, -1, -1, sizeof(::nai::v561::streamaudio::v1::Command)},
-  { 61, -1, -1, sizeof(::nai::v561::streamaudio::v1::Receipt)},
+  { 61, 82, -1, sizeof(::nai::v561::streamaudio::v1::Receipt)},
 };
 
 static const ::_pb::Message* const file_default_instances[] = {
@@ -272,7 +292,7 @@ const char descriptor_table_protodef_v561_2fstream_5faudio_2eproto[] PROTOBUF_SE
   ".nai.v561.continuousaudio.v1.SegmentBegi"
   "nH\000\022@\n\014segment_seal\030\014 \001(\0132(.nai.v561.con"
   "tinuousaudio.v1.SegmentSealH\000B\010\n\006action\""
-  "\374\002\n\007Receipt\022\017\n\007version\030\001 \001(\r\022\r\n\005epoch\030\002 "
+  "\336\003\n\007Receipt\022\017\n\007version\030\001 \001(\r\022\r\n\005epoch\030\002 "
   "\001(\004\022\020\n\010sequence\030\003 \001(\004\022-\n\005state\030\004 \001(\0162\036.n"
   "ai.v561.streamaudio.v1.State\022\030\n\020received"
   "_samples\030\005 \001(\004\022\031\n\021submitted_samples\030\006 \001("
@@ -281,12 +301,14 @@ const char descriptor_table_protodef_v561_2fstream_5faudio_2eproto[] PROTOBUF_SE
   "clock\030\013 \001(\0132+.nai.v561.media.v1.Playback"
   "ClockObservation\022\024\n\014clock_age_ms\030\014 \001(\r\022>"
   "\n\010segments\030\r \003(\0132,.nai.v561.continuousau"
-  "dio.v1.SegmentProgress*E\n\013WireVersion\022\034\n"
-  "\030WIRE_VERSION_UNSPECIFIED\020\000\022\030\n\024WIRE_VERS"
-  "ION_CURRENT\020\003*m\n\005State\022\025\n\021STATE_UNSPECIF"
-  "IED\020\000\022\022\n\016STATE_PREPARED\020\001\022\021\n\rSTATE_RUNNI"
-  "NG\020\002\022\023\n\017STATE_COMPLETED\020\003\022\021\n\rSTATE_STOPP"
-  "ED\020\004b\006proto3"
+  "dio.v1.SegmentProgress\022\034\n\017output_peak_q1"
+  "6\030\016 \001(\rH\000\210\001\001\022\033\n\016output_rms_q16\030\017 \001(\rH\001\210\001"
+  "\001B\022\n\020_output_peak_q16B\021\n\017_output_rms_q16"
+  "*E\n\013WireVersion\022\034\n\030WIRE_VERSION_UNSPECIF"
+  "IED\020\000\022\030\n\024WIRE_VERSION_CURRENT\020\003*m\n\005State"
+  "\022\025\n\021STATE_UNSPECIFIED\020\000\022\022\n\016STATE_PREPARE"
+  "D\020\001\022\021\n\rSTATE_RUNNING\020\002\022\023\n\017STATE_COMPLETE"
+  "D\020\003\022\021\n\rSTATE_STOPPED\020\004b\006proto3"
   ;
 static const ::_pbi::DescriptorTable* const descriptor_table_v561_2fstream_5faudio_2eproto_deps[2] = {
   &::descriptor_table_v561_2fcontinuous_5faudio_2eproto,
@@ -294,7 +316,7 @@ static const ::_pbi::DescriptorTable* const descriptor_table_v561_2fstream_5faud
 };
 static ::_pbi::once_flag descriptor_table_v561_2fstream_5faudio_2eproto_once;
 const ::_pbi::DescriptorTable descriptor_table_v561_2fstream_5faudio_2eproto = {
-    false, false, 1492, descriptor_table_protodef_v561_2fstream_5faudio_2eproto,
+    false, false, 1590, descriptor_table_protodef_v561_2fstream_5faudio_2eproto,
     "v561/stream_audio.proto",
     &descriptor_table_v561_2fstream_5faudio_2eproto_once, descriptor_table_v561_2fstream_5faudio_2eproto_deps, 2, 7,
     schemas, file_default_instances, TableStruct_v561_2fstream_5faudio_2eproto::offsets,
@@ -2175,7 +2197,14 @@ void Command::InternalSwap(Command* other) {
 
 class Receipt::_Internal {
  public:
+  using HasBits = decltype(std::declval<Receipt>()._impl_._has_bits_);
   static const ::nai::v561::media::v1::PlaybackClockObservation& clock(const Receipt* msg);
+  static void set_has_output_peak_q16(HasBits* has_bits) {
+    (*has_bits)[0] |= 1u;
+  }
+  static void set_has_output_rms_q16(HasBits* has_bits) {
+    (*has_bits)[0] |= 2u;
+  }
 };
 
 const ::nai::v561::media::v1::PlaybackClockObservation&
@@ -2201,7 +2230,9 @@ Receipt::Receipt(const Receipt& from)
   : ::PROTOBUF_NAMESPACE_ID::Message() {
   Receipt* const _this = this; (void)_this;
   new (&_impl_) Impl_{
-      decltype(_impl_.segments_){from._impl_.segments_}
+      decltype(_impl_._has_bits_){from._impl_._has_bits_}
+    , /*decltype(_impl_._cached_size_)*/{}
+    , decltype(_impl_.segments_){from._impl_.segments_}
     , decltype(_impl_.mac_){}
     , decltype(_impl_.clock_){nullptr}
     , decltype(_impl_.epoch_){}
@@ -2214,7 +2245,8 @@ Receipt::Receipt(const Receipt& from)
     , decltype(_impl_.free_samples_){}
     , decltype(_impl_.sealed_){}
     , decltype(_impl_.clock_age_ms_){}
-    , /*decltype(_impl_._cached_size_)*/{}};
+    , decltype(_impl_.output_peak_q16_){}
+    , decltype(_impl_.output_rms_q16_){}};
 
   _internal_metadata_.MergeFrom<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>(from._internal_metadata_);
   _impl_.mac_.InitDefault();
@@ -2229,8 +2261,8 @@ Receipt::Receipt(const Receipt& from)
     _this->_impl_.clock_ = new ::nai::v561::media::v1::PlaybackClockObservation(*from._impl_.clock_);
   }
   ::memcpy(&_impl_.epoch_, &from._impl_.epoch_,
-    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.clock_age_ms_) -
-    reinterpret_cast<char*>(&_impl_.epoch_)) + sizeof(_impl_.clock_age_ms_));
+    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.output_rms_q16_) -
+    reinterpret_cast<char*>(&_impl_.epoch_)) + sizeof(_impl_.output_rms_q16_));
   // @@protoc_insertion_point(copy_constructor:nai.v561.streamaudio.v1.Receipt)
 }
 
@@ -2239,7 +2271,9 @@ inline void Receipt::SharedCtor(
   (void)arena;
   (void)is_message_owned;
   new (&_impl_) Impl_{
-      decltype(_impl_.segments_){arena}
+      decltype(_impl_._has_bits_){}
+    , /*decltype(_impl_._cached_size_)*/{}
+    , decltype(_impl_.segments_){arena}
     , decltype(_impl_.mac_){}
     , decltype(_impl_.clock_){nullptr}
     , decltype(_impl_.epoch_){uint64_t{0u}}
@@ -2252,7 +2286,8 @@ inline void Receipt::SharedCtor(
     , decltype(_impl_.free_samples_){0u}
     , decltype(_impl_.sealed_){false}
     , decltype(_impl_.clock_age_ms_){0u}
-    , /*decltype(_impl_._cached_size_)*/{}
+    , decltype(_impl_.output_peak_q16_){0u}
+    , decltype(_impl_.output_rms_q16_){0u}
   };
   _impl_.mac_.InitDefault();
   #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
@@ -2295,11 +2330,19 @@ void Receipt::Clear() {
   ::memset(&_impl_.epoch_, 0, static_cast<size_t>(
       reinterpret_cast<char*>(&_impl_.clock_age_ms_) -
       reinterpret_cast<char*>(&_impl_.epoch_)) + sizeof(_impl_.clock_age_ms_));
+  cached_has_bits = _impl_._has_bits_[0];
+  if (cached_has_bits & 0x00000003u) {
+    ::memset(&_impl_.output_peak_q16_, 0, static_cast<size_t>(
+        reinterpret_cast<char*>(&_impl_.output_rms_q16_) -
+        reinterpret_cast<char*>(&_impl_.output_peak_q16_)) + sizeof(_impl_.output_rms_q16_));
+  }
+  _impl_._has_bits_.Clear();
   _internal_metadata_.Clear<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>();
 }
 
 const char* Receipt::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx) {
 #define CHK_(x) if (PROTOBUF_PREDICT_FALSE(!(x))) goto failure
+  _Internal::HasBits has_bits{};
   while (!ctx->Done(&ptr)) {
     uint32_t tag;
     ptr = ::_pbi::ReadTag(ptr, &tag);
@@ -2415,6 +2458,24 @@ const char* Receipt::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx) 
         } else
           goto handle_unusual;
         continue;
+      // optional uint32 output_peak_q16 = 14;
+      case 14:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 112)) {
+          _Internal::set_has_output_peak_q16(&has_bits);
+          _impl_.output_peak_q16_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // optional uint32 output_rms_q16 = 15;
+      case 15:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 120)) {
+          _Internal::set_has_output_rms_q16(&has_bits);
+          _impl_.output_rms_q16_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
       default:
         goto handle_unusual;
     }  // switch
@@ -2431,6 +2492,7 @@ const char* Receipt::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx) 
     CHK_(ptr != nullptr);
   }  // while
 message_done:
+  _impl_._has_bits_.Or(has_bits);
   return ptr;
 failure:
   ptr = nullptr;
@@ -2526,6 +2588,18 @@ uint8_t* Receipt::_InternalSerialize(
         InternalWriteMessage(13, repfield, repfield.GetCachedSize(), target, stream);
   }
 
+  // optional uint32 output_peak_q16 = 14;
+  if (_internal_has_output_peak_q16()) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteUInt32ToArray(14, this->_internal_output_peak_q16(), target);
+  }
+
+  // optional uint32 output_rms_q16 = 15;
+  if (_internal_has_output_rms_q16()) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteUInt32ToArray(15, this->_internal_output_rms_q16(), target);
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     target = ::_pbi::WireFormat::InternalSerializeUnknownFieldsToArray(
         _internal_metadata_.unknown_fields<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>(::PROTOBUF_NAMESPACE_ID::UnknownFieldSet::default_instance), target, stream);
@@ -2614,6 +2688,19 @@ size_t Receipt::ByteSizeLong() const {
     total_size += ::_pbi::WireFormatLite::UInt32SizePlusOne(this->_internal_clock_age_ms());
   }
 
+  cached_has_bits = _impl_._has_bits_[0];
+  if (cached_has_bits & 0x00000003u) {
+    // optional uint32 output_peak_q16 = 14;
+    if (cached_has_bits & 0x00000001u) {
+      total_size += ::_pbi::WireFormatLite::UInt32SizePlusOne(this->_internal_output_peak_q16());
+    }
+
+    // optional uint32 output_rms_q16 = 15;
+    if (cached_has_bits & 0x00000002u) {
+      total_size += ::_pbi::WireFormatLite::UInt32SizePlusOne(this->_internal_output_rms_q16());
+    }
+
+  }
   return MaybeComputeUnknownFieldsSize(total_size, &_impl_._cached_size_);
 }
 
@@ -2670,6 +2757,16 @@ void Receipt::MergeImpl(::PROTOBUF_NAMESPACE_ID::Message& to_msg, const ::PROTOB
   if (from._internal_clock_age_ms() != 0) {
     _this->_internal_set_clock_age_ms(from._internal_clock_age_ms());
   }
+  cached_has_bits = from._impl_._has_bits_[0];
+  if (cached_has_bits & 0x00000003u) {
+    if (cached_has_bits & 0x00000001u) {
+      _this->_impl_.output_peak_q16_ = from._impl_.output_peak_q16_;
+    }
+    if (cached_has_bits & 0x00000002u) {
+      _this->_impl_.output_rms_q16_ = from._impl_.output_rms_q16_;
+    }
+    _this->_impl_._has_bits_[0] |= cached_has_bits;
+  }
   _this->_internal_metadata_.MergeFrom<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>(from._internal_metadata_);
 }
 
@@ -2689,14 +2786,15 @@ void Receipt::InternalSwap(Receipt* other) {
   auto* lhs_arena = GetArenaForAllocation();
   auto* rhs_arena = other->GetArenaForAllocation();
   _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+  swap(_impl_._has_bits_[0], other->_impl_._has_bits_[0]);
   _impl_.segments_.InternalSwap(&other->_impl_.segments_);
   ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr::InternalSwap(
       &_impl_.mac_, lhs_arena,
       &other->_impl_.mac_, rhs_arena
   );
   ::PROTOBUF_NAMESPACE_ID::internal::memswap<
-      PROTOBUF_FIELD_OFFSET(Receipt, _impl_.clock_age_ms_)
-      + sizeof(Receipt::_impl_.clock_age_ms_)
+      PROTOBUF_FIELD_OFFSET(Receipt, _impl_.output_rms_q16_)
+      + sizeof(Receipt::_impl_.output_rms_q16_)
       - PROTOBUF_FIELD_OFFSET(Receipt, _impl_.clock_)>(
           reinterpret_cast<char*>(&_impl_.clock_),
           reinterpret_cast<char*>(&other->_impl_.clock_));

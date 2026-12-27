@@ -95,6 +95,7 @@ fn play_script(
     let pipeline = Arc::new(Mutex::new(pipeline));
     std::fs::create_dir_all(dir)?;
     let mut reports = Vec::new();
+    let mut levels = crate::v561_stream_audio::LevelAggregate::default();
     let mut samples = 0u64;
     let mut frames = 0u64;
     let mut shown = 0u64;
@@ -241,6 +242,7 @@ fn play_script(
             samples = samples
                 .checked_add(report["played_samples"].as_u64().ok_or("missing samples")?)
                 .ok_or("sample overflow")?;
+            levels.push_report(&report);
             frames += report["frames"].as_u64().ok_or("missing frames")?;
             shown += report["shown_frames"]
                 .as_u64()
@@ -280,8 +282,9 @@ fn play_script(
             "SCRIPT_FAILED".into()
         }
     });
+    let (output_peak_q16, output_rms_q16) = levels.finish();
     let report = serde_json::json!({"status":if result.is_ok(){"completed"}else{"stopped_or_failed"},"failure_code":failure,"scope":"single_tts_semantic_script_not_gapless_or_interjection","output_window_creations":window_creations,"device_open_count":1,"device_process_id":shared_audio.pid,
-        "samples":samples,"played_samples":samples,"frames":frames,"shown_frames":shown,"epoch":epoch,"sentences":count,
+        "samples":samples,"played_samples":samples,"output_peak_q16":output_peak_q16,"output_rms_q16":output_rms_q16,"frames":frames,"shown_frames":shown,"epoch":epoch,"sentences":count,
         "completed_sentences":reports.iter().filter(|r|r["status"]=="completed").count(),
         "model_api_calls":pipeline.lock().map_err(|_|"pipeline poisoned")?.model_calls(),"ready_before_previous_device_end_count":overlaps,"prefetch_ready_during_playback_count":during_playback,"worker_pid":session.worker_pid,"results":reports});
     serde_json::to_writer_pretty(std::fs::File::create_new(dir.join("script.json"))?, &report)?;

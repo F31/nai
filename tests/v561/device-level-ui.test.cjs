@@ -46,11 +46,42 @@ test('missing or invalid device samples show unavailable instead of a number', (
   }
 });
 
+test('device level reads only a valid receipt peak/rms pair and stays unavailable otherwise', () => {
+  const m = loadLevelModel();
+  const unavailable = {available: false, peakQ16: 0, rmsQ16: 0, peakPercent: 0, text: '设备电平不可用'};
+  const valid = m.deviceLevel({outputPeakQ16: 32768, outputRmsQ16: 16384});
+  assert.equal(valid.available, true);
+  assert.equal(valid.peakQ16, 32768);
+  assert.equal(valid.rmsQ16, 16384);
+  assert.equal(valid.peakPercent, 50);
+  assert.equal(valid.text, '设备电平 峰值 -6.0 dBFS · RMS -12.0 dBFS');
+  const silent = m.deviceLevel({outputPeakQ16: 0, outputRmsQ16: 0});
+  assert.equal(silent.available, true);
+  assert.equal(silent.peakPercent, 0);
+  assert.equal(silent.text, '设备电平 峰值 -∞ dBFS · RMS -∞ dBFS');
+  const full = m.deviceLevel({outputPeakQ16: 65535, outputRmsQ16: 65535});
+  assert.equal(full.available, true);
+  assert.equal(full.peakPercent, 100);
+  assert.equal(full.text, '设备电平 峰值 0.0 dBFS · RMS 0.0 dBFS');
+  for (const value of [
+    {}, {outputPeakQ16: 32768}, {outputRmsQ16: 16384},
+    {outputPeakQ16: 65536, outputRmsQ16: 1}, {outputPeakQ16: -1, outputRmsQ16: 0},
+    {outputPeakQ16: 32768, outputRmsQ16: 32769}, {outputPeakQ16: 1.5, outputRmsQ16: 1},
+    {outputPeakQ16: '32768', outputRmsQ16: 1}, {outputPeakQ16: null, outputRmsQ16: 1},
+    {outputPeakQ16: NaN, outputRmsQ16: 0},
+  ]) {
+    assert.deepEqual(m.deviceLevel(value), unavailable, JSON.stringify(value));
+  }
+});
+
 test('live stage renders no synthetic level meter or waveform and binds device samples only', () => {
   const live = fs.readFileSync(path.join(UI, 'night', 'live.tsx'), 'utf8');
-  assert.match(live, /import \{ LEVEL_UNAVAILABLE, deviceSamples \} from '\.\/level-model';/);
+  assert.match(live, /import \{ deviceLevel, deviceSamples \} from '\.\/level-model';/);
   assert.match(live, /const samples = deviceSamples\(view\);/);
+  assert.match(live, /const level = deviceLevel\(view\);/);
   assert.match(live, /className="levelTag"/);
+  assert.match(live, /\{level\.text\}/);
+  assert.match(live, /\{level\.available && <span className="levelMeter"/);
   assert.match(live, /className="sampleTrack"/);
   assert.match(live, /className="device-samples"/);
   assert.match(live, /className="deviceLine" role="status"/);
@@ -64,9 +95,37 @@ test('live stage renders no synthetic level meter or waveform and binds device s
   const session = fs.readFileSync(path.join(UI, 'night', 'session.tsx'), 'utf8');
   assert.match(session, /'v561_live_status'/);
   const css = fs.readFileSync(path.join(UI, 'v561-voice.css'), 'utf8');
-  for (const selector of ['.levelTag', '.deviceLine', '.sampleTrack']) assert.ok(css.includes(selector), selector);
+  for (const selector of ['.levelTag', '.deviceLine', '.sampleTrack', '.levelMeter']) assert.ok(css.includes(selector), selector);
   assert.doesNotMatch(css, /\.levelTag[^}]*animation/);
   assert.doesNotMatch(css, /\.sampleTrack[^}]*animation/);
+  assert.doesNotMatch(css, /\.levelMeter[^}]*animation/);
+});
+
+test('device level contract flows from output device receipt to live event', () => {
+  const read = (...parts) => fs.readFileSync(path.join(...parts), 'utf8');
+  const receipt = read('schemas', 'v561', 'stream_audio.proto');
+  assert.match(receipt, /optional uint32 output_peak_q16 = 14;/);
+  assert.match(receipt, /optional uint32 output_rms_q16 = 15;/);
+  const live = read('schemas', 'v561', 'live_session.proto');
+  assert.match(live, /optional uint32 output_peak_q16=15;/);
+  assert.match(live, /optional uint32 output_rms_q16=16;/);
+  const device = read('adapters', 'audio-cpal', 'src', 'stream_device.rs');
+  assert.match(device, /struct LevelMeter/);
+  assert.match(device, /meter\.observe\(&samples\);/);
+  assert.match(device, /pub output_peak_q16: Option<u32>/);
+  const keeper = read('apps', 'public-output-keeper', 'src', 'v561_stream_audio_output.rs');
+  assert.match(keeper, /output_peak_q16: observation\.output_peak_q16,/);
+  assert.match(keeper, /output_rms_q16: observation\.output_rms_q16,/);
+  const validation = read('crates', 'nai-contracts', 'src', 'v561_live_validation.rs');
+  assert.match(validation, /\(Some\(peak\), Some\(rms\)\) => peak <= 65535 && rms <= peak/);
+  const streamAudio = read('apps', 'workbench-engine', 'src', 'v561_stream_audio.rs');
+  assert.match(streamAudio, /pub\(crate\) fn receipt_level/);
+  assert.match(streamAudio, /struct LevelAggregate/);
+  const control = read('apps', 'workbench-engine', 'src', 'v561_live_control.rs');
+  assert.match(control, /r\["output_peak_q16"\]/);
+  assert.match(control, /r\["output_rms_q16"\]/);
+  const backend = read('apps', 'workbench-desktop', 'src', 'bin', 'v561_voice_workbench.rs');
+  assert.doesNotMatch(backend, /fn v561_[a-z_]*level/);
 });
 
 test('walkthrough asserts the unavailable level state and keeps a closed command surface', () => {

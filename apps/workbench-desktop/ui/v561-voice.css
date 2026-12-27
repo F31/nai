@@ -121,6 +121,8 @@ details summary { color: var(--v); }
 .levelTag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #6b6e78; }
 .deviceLine { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 0; font-size: 12px; line-height: 1.4; color: #a7a8af; }
 .deviceLine .device-samples { font-variant-numeric: tabular-nums; }
+.levelMeter { display: inline-block; width: 64px; height: 6px; border-radius: 6px; background: #2c2e35; overflow: hidden; }
+.levelMeter i { display: block; height: 100%; border-radius: 6px; background: var(--v); }
 .sampleTrack { position: absolute; inset: 0; display: flex; align-items: center; }
 .sampleTrack::before { content: ""; position: absolute; left: 0; right: 0; height: 6px; border-radius: 6px; background: #2c2e35; }
 .sampleTrack i { position: relative; display: block; height: 6px; max-height: 6px; border-radius: 6px; background: var(--v); transition: width .2s linear; }

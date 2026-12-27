@@ -103,6 +103,13 @@ export interface Receipt {
   clockAgeMs: number;
   /** at most current + one future, MAC covered */
   segments: SegmentProgress[];
+  /**
+   * Cumulative programme level measured from PCM frames actually submitted to
+   * the output device in this device session; q16 linear full-scale (65535=1.0).
+   * Absent until the first real sample was written; covered by MAC.
+   */
+  outputPeakQ16?: number | undefined;
+  outputRmsQ16?: number | undefined;
 }
 
 function createBaseBegin(): Begin {
@@ -713,6 +720,8 @@ function createBaseReceipt(): Receipt {
     clock: undefined,
     clockAgeMs: 0,
     segments: [],
+    outputPeakQ16: undefined,
+    outputRmsQ16: undefined,
   };
 }
 
@@ -756,6 +765,12 @@ export const Receipt: MessageFns<Receipt> = {
     }
     for (const v of message.segments) {
       SegmentProgress.encode(v!, writer.uint32(106).fork()).join();
+    }
+    if (message.outputPeakQ16 !== undefined) {
+      writer.uint32(112).uint32(message.outputPeakQ16);
+    }
+    if (message.outputRmsQ16 !== undefined) {
+      writer.uint32(120).uint32(message.outputRmsQ16);
     }
     return writer;
   },
@@ -877,6 +892,22 @@ export const Receipt: MessageFns<Receipt> = {
             message.segments.push(SegmentProgress.decode(reader, reader.uint32()));
             continue;
           }
+          case 14: {
+            if (tag !== 112) {
+              break;
+            }
+
+            message.outputPeakQ16 = reader.uint32();
+            continue;
+          }
+          case 15: {
+            if (tag !== 120) {
+              break;
+            }
+
+            message.outputRmsQ16 = reader.uint32();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -909,6 +940,8 @@ export const Receipt: MessageFns<Receipt> = {
       : undefined;
     message.clockAgeMs = object.clockAgeMs ?? 0;
     message.segments = object.segments?.map((e) => SegmentProgress.fromPartial(e)) || [];
+    message.outputPeakQ16 = object.outputPeakQ16 ?? undefined;
+    message.outputRmsQ16 = object.outputRmsQ16 ?? undefined;
     return message;
   },
 };

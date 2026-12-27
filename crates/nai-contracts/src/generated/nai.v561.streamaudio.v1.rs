@@ -117,6 +117,13 @@ pub struct Receipt {
     pub segments: ::prost::alloc::vec::Vec<
         super::super::continuousaudio::v1::SegmentProgress,
     >,
+    /// Cumulative programme level measured from PCM frames actually submitted to
+    /// the output device in this device session; q16 linear full-scale (65535=1.0).
+    /// Absent until the first real sample was written; covered by MAC.
+    #[prost(uint32, optional, tag = "14")]
+    pub output_peak_q16: ::core::option::Option<u32>,
+    #[prost(uint32, optional, tag = "15")]
+    pub output_rms_q16: ::core::option::Option<u32>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]

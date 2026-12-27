@@ -73,7 +73,15 @@ export interface Event {
   ttsPrepared: boolean;
   contentPrepared: boolean;
   /** Configured local OBS port. Presence does not imply receiver readiness. */
-  obsPort?: number | undefined;
+  obsPort?:
+    | number
+    | undefined;
+  /**
+   * Device-receipt aggregate output level for the reported playback, q16 linear
+   * full-scale (65535=1.0). Both present or both absent; absent means unavailable.
+   */
+  outputPeakQ16?: number | undefined;
+  outputRmsQ16?: number | undefined;
 }
 
 /**
@@ -324,6 +332,8 @@ function createBaseEvent(): Event {
     ttsPrepared: false,
     contentPrepared: false,
     obsPort: undefined,
+    outputPeakQ16: undefined,
+    outputRmsQ16: undefined,
   };
 }
 
@@ -370,6 +380,12 @@ export const Event: MessageFns<Event> = {
     }
     if (message.obsPort !== undefined) {
       writer.uint32(112).uint32(message.obsPort);
+    }
+    if (message.outputPeakQ16 !== undefined) {
+      writer.uint32(120).uint32(message.outputPeakQ16);
+    }
+    if (message.outputRmsQ16 !== undefined) {
+      writer.uint32(128).uint32(message.outputRmsQ16);
     }
     return writer;
   },
@@ -499,6 +515,22 @@ export const Event: MessageFns<Event> = {
             message.obsPort = reader.uint32();
             continue;
           }
+          case 15: {
+            if (tag !== 120) {
+              break;
+            }
+
+            message.outputPeakQ16 = reader.uint32();
+            continue;
+          }
+          case 16: {
+            if (tag !== 128) {
+              break;
+            }
+
+            message.outputRmsQ16 = reader.uint32();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -530,6 +562,8 @@ export const Event: MessageFns<Event> = {
     message.ttsPrepared = object.ttsPrepared ?? false;
     message.contentPrepared = object.contentPrepared ?? false;
     message.obsPort = object.obsPort ?? undefined;
+    message.outputPeakQ16 = object.outputPeakQ16 ?? undefined;
+    message.outputRmsQ16 = object.outputRmsQ16 ?? undefined;
     return message;
   },
 };

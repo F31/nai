@@ -20,6 +20,10 @@ message Event {
  bool content_prepared=13;
  // Configured local OBS port. Presence does not imply receiver readiness.
  optional uint32 obs_port=14;
+ // Device-receipt aggregate output level for the reported playback, q16 linear
+ // full-scale (65535=1.0). Both present or both absent; absent means unavailable.
+ optional uint32 output_peak_q16=15;
+ optional uint32 output_rms_q16=16;
 }
 
 // Internal task data; these messages alone grant no playback or resume authority.

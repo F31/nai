@@ -350,6 +350,7 @@ fn play_inner(
         encoder.send_black_silence(crate::v561_obs_encoder::OBS_PREROLL_FRAMES)?;
     }
     let mut reports = Vec::new();
+    let mut levels = crate::v561_stream_audio::LevelAggregate::default();
     let mut previous_end = None;
     let mut verified = None;
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
@@ -459,6 +460,7 @@ fn play_inner(
             report["sentence_index"] = (index as u32).into();
             report["repetition_index"] = (segment / plan_len).into();
             if complete {
+                levels.push_report(&report);
                 cursor
                     .complete(
                         index as u32,
@@ -477,10 +479,12 @@ fn play_inner(
         operation.check().map_err(|e| e.as_str_name())?;
         Ok(())
     })();
+    let (output_peak_q16, output_rms_q16) = levels.finish();
     let report = serde_json::json!({"scope":"private_session_prepared_plan_playback",
         "status":if result.is_ok(){"completed"}else{"failed"}, "model_api_calls":0,
         "output_window_count":1,"output_device_count":1,"device_pid":device.pid,
         "samples":samples,
+        "output_peak_q16":output_peak_q16,"output_rms_q16":output_rms_q16,
         "repetitions":repetitions,"audio_session_startup":device.startup,
         "start_sentence":start_sentence,"next_sentence":cursor.position(),
         "epoch":reports.last().and_then(|r|r["epoch"].as_u64()).unwrap_or(0),

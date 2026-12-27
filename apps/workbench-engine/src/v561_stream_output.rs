@@ -1228,7 +1228,9 @@ impl PreparedSession {
                 return Err("device AV incomplete".into());
             }
             serde_json::json!({"scope":if prepared_asset{"prepared_asset_device_playback_not_live_generation"}else{"local_device_stream_av_not_obs_or_continuous_realtime"},"status":"completed","model_api_calls":if prepared_asset{0}else{1},
-            "samples":production.samples,"played_samples":audio.played_samples,"frames":frames,"shown_frames":shown,"clock_selected_frames":selected_count,
+            "samples":production.samples,"played_samples":audio.played_samples,
+            "output_peak_q16":audio.output_peak_q16,"output_rms_q16":audio.output_rms_q16,
+            "frames":frames,"shown_frames":shown,"clock_selected_frames":selected_count,
             "device_process_id":audio.device_process_id,
             "prefill_samples":prefill,"first_pcm_ms":production.first_pcm_ms,"first_verified_frame_ms":production.first_frame_ms,
             "device_first_played_ms":audio.first_played_ms,"device_complete_ms":audio.completed_ms,"device_clock_observations":audio.clock_observations,

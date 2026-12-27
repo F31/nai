@@ -231,11 +231,15 @@ pub fn execute(
         if samples == 0 || samples != played {
             return Err("INCOMPLETE_REPLY_RESUME".into());
         }
+        let mut levels = crate::v561_stream_audio::LevelAggregate::default();
+        levels.push_report(&answer);
+        levels.push_report(&resumed);
+        let (output_peak_q16, output_rms_q16) = levels.finish();
         Ok(
             serde_json::json!({"scope":if ctx.answer.is_some(){"supplied_text_reply_and_sentence_resume_not_llm"}else{"llm_reply_and_sentence_resume"},"status":"completed",
             "task_id":ctx.task_id,"resume_sentence":resume.sentence_index,"elapsed_ms":began.elapsed().as_millis(),
             "output_window_identity":window_identity,"llm_waiting_window_updates":waiting_updates,
-            "samples":samples,"played_samples":played,"epoch":resumed["epoch"],"worker_pid":session.worker_pid,
+            "samples":samples,"played_samples":played,"output_peak_q16":output_peak_q16,"output_rms_q16":output_rms_q16,"epoch":resumed["epoch"],"worker_pid":session.worker_pid,
             "answer":answer,"resumed":resumed}),
         )
     })();
