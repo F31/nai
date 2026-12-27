@@ -685,6 +685,149 @@ async function runPolicyTrialScenario(cdp) {
   }
 }
 
+// Real native-host scenario for 角色试读 (角色与人设): the card now edits the
+// reply rules, blocked words, reply limit and refusal line alongside the
+// persona, and a draft trial checks a simulated comment (and optional model
+// reply) against the same deterministic gates as the host without saving.
+// Draft values stay in the form until an explicit revisioned save; the save
+// path and restore are both checked so the data root keeps its original rules.
+async function runPersonaTrialScenario(cdp) {
+  try {
+    const result = await cdp.evaluate(`(async () => {
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+      const byText = (root, text) => root ? [...root.querySelectorAll('button')].find(b => b.textContent.trim() === text) : null;
+      const setInput = (el, value) => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
+        el.dispatchEvent(new Event('input', {bubbles: true}));
+      };
+      const setTextarea = (el, value) => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, value);
+        el.dispatchEvent(new Event('input', {bubbles: true}));
+      };
+      const invoke = (command, args) => window.__TAURI__.core.invoke(command, args);
+      const rail = label => [...document.querySelectorAll('#side .rail button')].find(b => b.textContent.trim() === label);
+      const card = () => [...document.querySelectorAll('.panel section')].find(s => (s.querySelector('h2')?.textContent || '').trim() === '评论互动');
+      const clean = text => (text || '').replace(/\\s+/g, ' ').trim();
+      const resultText = () => clean(card()?.querySelector('[aria-label="角色试读结果"]')?.textContent);
+      const problemText = () => clean(card()?.querySelector('[aria-label="角色试读校验"]')?.textContent);
+      let wait;
+
+      rail('智能体').click(); await sleep(300);
+      byText(document.querySelector('.subnav'), '角色与人设').click(); await sleep(500);
+      wait = Date.now() + 8000;
+      while (Date.now() < wait && !(document.querySelector('#persona-trial-run')
+        && document.querySelector('#conversation-rules') && !document.querySelector('#conversation-rules').disabled)) await sleep(150);
+      const before = await invoke('v561_live_inbox', {action: 'status'});
+      const startRevision = before.conversation_revision;
+      const original = before.conversation_preferences || {};
+      const originalRules = original.rules || '';
+      const originalWords = (original.blocked_words || []).join('\\n');
+      const modeLabel = {business: '业务问答', chat: '闲聊', mixed: '混合'}[original.mode || 'mixed'] || '混合';
+      const runTrial = async (comment, reply) => {
+        setTextarea(document.querySelector('#persona-trial-comment'), comment);
+        setTextarea(document.querySelector('#persona-trial-reply'), reply);
+        await sleep(200);
+        byText(card(), '试读当前草稿').click();
+        await sleep(250);
+      };
+
+      // 1. Draft blocked words are only in the form: a blocked comment skips
+      //    before FAQ/model routing and no revision or persisted value changes.
+      setTextarea(document.querySelector('#conversation-blocked-words'), '加微信\\n刷单');
+      await runTrial('主播加微信聊', '');
+      const commentText = resultText();
+      const blockedComment = commentText.includes('评论被跳过，不回应（rule_blocked）')
+        && commentText.includes('评论命中屏蔽词：「加微信」')
+        && commentText.includes('不进入「' + modeLabel + '」分流')
+        && commentText.includes('草稿尚未生效：仅为试读，不保存、不播报、不修改已应用修订 ' + startRevision);
+      const afterTrial = await invoke('v561_live_inbox', {action: 'status'});
+      const draftNotSaved = afterTrial.conversation_revision === startRevision
+        && JSON.stringify(afterTrial.conversation_preferences?.blocked_words || []) === JSON.stringify(original.blocked_words || []);
+
+      // 2. Reply gate: the 16-char draft cap and a blocked word both block.
+      setInput(document.querySelector('#conversation-max-chars'), '16');
+      await runTrial('你好，今天播什么？', '欢迎加微信了解详情，喜欢就点个关注吧！');
+      const blockedReplyText = resultText();
+      const refusalLine = (original.refusal ? '播报拒答话术「' : '播报默认拒答话术「')
+        + (original.refusal || '这个话题不方便回应，我们聊点别的。') + '」';
+      const replyBlocked = blockedReplyText.includes('模拟回复不会播报（reply_blocked）')
+        && blockedReplyText.includes('超过单条字数上限 16 字')
+        && blockedReplyText.includes('模拟回复命中屏蔽词：「加微信」')
+        && blockedReplyText.includes(refusalLine);
+
+      // 3. Passing reply against the draft cap.
+      await runTrial('你好，今天播什么？', '你好，欢迎来到直播间！');
+      const passedReplyText = resultText();
+      const replyPassed = passedReplyText.includes('模拟回复通过出口守门，可进入播报')
+        && passedReplyText.includes('未超过上限 16 字')
+        && passedReplyText.includes(refusalLine)
+        && !passedReplyText.includes('不会播报');
+
+      // 4. Out-of-range cap shows the draft problem and disables the trial.
+      setInput(document.querySelector('#conversation-max-chars'), '200');
+      await sleep(250);
+      const problem = problemText();
+      const trialButton = document.querySelector('#persona-trial-run');
+      const validationShown = problem.includes('当前草稿有 1 项校验问题')
+        && problem.includes('单条回复字数上限须为 16–96 的整数。')
+        && !!trialButton && trialButton.disabled === true;
+      setInput(document.querySelector('#conversation-max-chars'), original.max_reply_chars == null ? '' : String(original.max_reply_chars));
+      await sleep(250);
+      const validationCleared = !problemText()
+        && document.querySelector('#persona-trial-run')?.disabled === false;
+      const stillNotSaved = (await invoke('v561_live_inbox', {action: 'status'})).conversation_revision === startRevision;
+
+      // 5. Explicit save persists rules + blocked words as the next revision; restore.
+      setTextarea(document.querySelector('#conversation-rules'), '不比较竞对价格，不承诺时效。');
+      setTextarea(document.querySelector('#conversation-blocked-words'), '加微信');
+      await sleep(250);
+      const expectedChanges = (originalRules === '不比较竞对价格，不承诺时效。' ? 0 : 1) + (originalWords === '加微信' ? 0 : 1);
+      const draftDiff = clean(card()?.querySelector('[aria-label="待应用修改"]')?.textContent);
+      const diffShown = draftDiff.includes('待应用修改 ' + expectedChanges + ' 项')
+        && draftDiff.includes('修订 ' + startRevision + ' → ' + (startRevision + 1))
+        && draftDiff.includes('回复规则：')
+        && draftDiff.includes('出口屏蔽词：');
+      byText(card(), '保存评论互动设置').click();
+      wait = Date.now() + 5000;
+      let savedStatus = afterTrial;
+      while (Date.now() < wait && savedStatus.conversation_revision !== startRevision + 1) {
+        await sleep(150);
+        savedStatus = await invoke('v561_live_inbox', {action: 'status'});
+      }
+      const saved = savedStatus.conversation_revision === startRevision + 1
+        && (savedStatus.conversation_preferences?.rules || '') === '不比较竞对价格，不承诺时效。'
+        && JSON.stringify(savedStatus.conversation_preferences?.blocked_words || []) === JSON.stringify(['加微信'])
+        && clean(card()?.textContent).includes('互动设置已保存为修订 ' + (startRevision + 1) + '。生效点：下一次回复判定起。')
+        && !card()?.querySelector('[aria-label="待应用修改"]');
+      setTextarea(document.querySelector('#conversation-rules'), originalRules);
+      setTextarea(document.querySelector('#conversation-blocked-words'), originalWords);
+      await sleep(250);
+      byText(card(), '保存评论互动设置').click();
+      wait = Date.now() + 5000;
+      let restoredStatus = savedStatus;
+      while (Date.now() < wait && restoredStatus.conversation_revision !== startRevision + 2) {
+        await sleep(150);
+        restoredStatus = await invoke('v561_live_inbox', {action: 'status'});
+      }
+      const restored = restoredStatus.conversation_revision === startRevision + 2
+        && (restoredStatus.conversation_preferences?.rules || '') === originalRules
+        && (restoredStatus.conversation_preferences?.blocked_words || []).join('、') === (original.blocked_words || []).join('、');
+
+      const ok = blockedComment && draftNotSaved && replyBlocked && replyPassed && validationShown && validationCleared && stillNotSaved && diffShown && saved && restored;
+      return {ok, blockedComment, draftNotSaved, replyBlocked, replyPassed, validationShown, validationCleared, stillNotSaved, diffShown, saved, restored, commentText, blockedReplyText, passedReplyText, problem, draftDiff, startRevision, savedRevision: savedStatus.conversation_revision, restoredRevision: restoredStatus.conversation_revision};
+    })()`);
+    const shot = await cdp.send('Page.captureScreenshot', {format: 'png'});
+    const file = path.join(out, 'persona-trial.png');
+    fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
+    result.screenshot = path.relative(process.cwd(), file);
+    console.log(`[webview2] persona trial: ${result.ok ? 'ok' : 'FAIL'} ${JSON.stringify(result)}`);
+    return result;
+  } catch (error) {
+    console.log(`[webview2] persona trial: FAIL(${error.message})`);
+    return {ok: false, error: error.message};
+  }
+}
+
 function freePort() {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -1011,7 +1154,8 @@ async function runOnCdp(cdp, url, hostLabel, results) {
   const ledger = hostLabel === 'webview2' ? await runLedgerScenario(cdp) : null;
   const skills = hostLabel === 'webview2' ? await runSkillsScenario(cdp) : null;
   const trial = hostLabel === 'webview2' ? await runPolicyTrialScenario(cdp) : null;
-  return {exceptions, guard, ledger, skills, trial};
+  const persona = hostLabel === 'webview2' ? await runPersonaTrialScenario(cdp) : null;
+  return {exceptions, guard, ledger, skills, trial, persona};
 }
 
 async function runBrowser(results) {
@@ -1028,7 +1172,7 @@ async function runBrowser(results) {
     const version = await browserVersion(port);
     const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
     try {
-      const {exceptions, guard, ledger, skills, trial} = await runOnCdp(cdp, `http://127.0.0.1:${httpPort}/v561-voice.html`, 'browser', results);
+      const {exceptions, guard, ledger, skills, trial, persona} = await runOnCdp(cdp, `http://127.0.0.1:${httpPort}/v561-voice.html`, 'browser', results);
       const modalMute = await cdp.evaluate(`(async () => {
         const guide = document.querySelector('.headtools .demoLabel');
         if (!guide) return {opened: false, triggered: false, modalKept: false};
@@ -1048,7 +1192,7 @@ async function runBrowser(results) {
       })()`);
       const modalMuteOk = modalMute.opened && modalMute.triggered && modalMute.modalKept;
       console.log(`[browser] Alt+M with modal open: ${modalMuteOk ? 'ok' : 'FAIL'} ${JSON.stringify(modalMute)}`);
-      return {host: 'browser', status: modalMuteOk && (!guard || guard.ok) && (!trial || trial.ok) ? 'completed' : 'failed', browserVersion: version, exceptions, modalMute, guard, ledger, skills, trial};
+      return {host: 'browser', status: modalMuteOk && (!guard || guard.ok) && (!trial || trial.ok) && (!persona || persona.ok) ? 'completed' : 'failed', browserVersion: version, exceptions, modalMute, guard, ledger, skills, trial, persona};
     } finally {
       cdp.close();
     }
@@ -1092,8 +1236,8 @@ async function runWebView2(results) {
     const version = await browserVersion(port);
     const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
     try {
-      const {exceptions, guard, ledger, skills, trial} = await runOnCdp(cdp, null, 'webview2', results);
-      return {host: 'webview2', status: !exit && (!guard || guard.ok) && (!ledger || ledger.ok) && (!skills || skills.ok) && (!trial || trial.ok) ? 'completed' : 'failed', browserVersion: version, exceptions, targetUrl: target.url, guard, ledger, skills, trial};
+      const {exceptions, guard, ledger, skills, trial, persona} = await runOnCdp(cdp, null, 'webview2', results);
+      return {host: 'webview2', status: !exit && (!guard || guard.ok) && (!ledger || ledger.ok) && (!skills || skills.ok) && (!trial || trial.ok) && (!persona || persona.ok) ? 'completed' : 'failed', browserVersion: version, exceptions, targetUrl: target.url, guard, ledger, skills, trial, persona};
     } finally {
       cdp.close();
     }
@@ -1121,7 +1265,7 @@ if (host === 'webview2' || host === 'both') hosts.push(await runWebView2(results
 const summary = {generatedAt: new Date().toISOString(), dist, exe, pages: PAGES.map(p => p.name), hosts, results};
 fs.writeFileSync(jsonOut, JSON.stringify(summary, null, 2));
 console.log(`results: ${jsonOut}`);
-const failed = hosts.some(h => h.status !== 'completed') || results.some(r => (r.failures || []).length) || hosts.some(h => (h.exceptions || []).length) || hosts.some(h => h.guard && !h.guard.ok) || hosts.some(h => h.ledger && !h.ledger.ok) || hosts.some(h => h.skills && !h.skills.ok) || hosts.some(h => h.trial && !h.trial.ok);
+const failed = hosts.some(h => h.status !== 'completed') || results.some(r => (r.failures || []).length) || hosts.some(h => (h.exceptions || []).length) || hosts.some(h => h.guard && !h.guard.ok) || hosts.some(h => h.ledger && !h.ledger.ok) || hosts.some(h => h.skills && !h.skills.ok) || hosts.some(h => h.trial && !h.trial.ok) || hosts.some(h => h.persona && !h.persona.ok);
 console.log(`pages: ${results.filter(r => !(r.failures || []).length).length}/${results.length} clean; hosts=${hosts.map(h => h.host + ':' + h.status).join(',')}`);
 process.exitCode = failed ? 1 : 0;
 

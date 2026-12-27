@@ -190,7 +190,7 @@ test('policy trial bench is read-only except the explicit revisioned draft apply
   assert.match(plan, /<PolicyTrial \/>/);
   assert.match(plan, /card title="当前边界"|title="当前边界"/);
   const panels = fs.readFileSync(path.join(UI, 'night', 'panels.tsx'), 'utf8');
-  assert.match(panels, /diffPrefs\(baseline, prefs\)/);
+  assert.match(panels, /diffPrefs\(baseline, draftPrefs\)/);
   assert.match(panels, /diffGift\(baseline\.policy, baseline\.labels, policy, labels\)/);
   assert.match(panels, /待应用修改/);
   assert.match(panels, /保存后立即应用/);

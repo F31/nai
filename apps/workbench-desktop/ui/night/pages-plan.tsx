@@ -189,7 +189,7 @@ export function PersonaPage() {
             </div>
             <div className="col">
                 <ConversationSettings />
-                <Note>回复规则、自动播报与礼物致谢在「自主直播策略 → 互动规则」中配置。</Note>
+                <Note>本页的表达风格、回复规则、屏蔽词与拒答保存后按互动修订生效，可在「评论互动」卡内先试读草稿；自动播报与礼物致谢在「自主直播策略 → 互动规则」中配置。</Note>
             </div>
         </div>
     </>;
