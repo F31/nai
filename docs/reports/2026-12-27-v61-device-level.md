@@ -58,4 +58,5 @@
 
 ## 6. 提交与 CI
 
-- 待回填。
+- 提交 `669f76e fix(v61): show unavailable device level instead of fake stage meters`（10 文件 +229 −19）已推送 `b19158e..669f76e`。
+- CI run `52057549501` 双平台 `completed/success`：Ubuntu `04:35:27Z→04:46:34Z`、Windows `04:35:28Z→05:08:40Z`，各 22 步 `BAD []`；step 12「Workbench engineering scope」双平台 success（Ubuntu `04:36:54Z→04:45:05Z`、Windows `04:37:27Z→04:57:13Z`），`head_sha` 为 `669f76ea4b04148955688dd40ff9f344604694ea`。观测窗口 `04:35:29Z→05:12:49Z`（4 分钟稀疏轮询，带 `cb=` 与 `Cache-Control: no-cache`；`04:47:44Z` 一次匿名 API 配额提示不据此判态；`05:12:01Z` 读到完成态）。
