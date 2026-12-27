@@ -4,49 +4,90 @@
 
 ## 1. 项目概况
 - 一句话目标：在单操作员/单房间/单形象约束下，把 V5.6.1 纯语音直播演进为 V6.1 Harness 自主直播智能体与数字人平台。
-- 当前阶段：③ 模块实现（P0/P1/P2 落地；P2 的 30 分钟真实连续纯语音场待操作员执行）。
-- 最后更新时间：2026-12-26。
+- 当前阶段：③ 模块实现收尾（P0–P8 主体代码已落地，非真机界面缺口清零；剩余为操作员真机证据、实施包归档与发布放行）。
+- 最后更新时间：2026-12-27（同步至功能提交 `d142985`、文档回填 `353248e`）。
 
 ## 2. 技术栈与版本
 - Rust 1.96.0（rustfmt/clippy，已确认）；Tauri 桌面壳 `apps/workbench-desktop` 为独立 workspace；`cargo xtask check --profile workbench` 为现行门控。
 - Node 22.23.1、pnpm 8.15.0、Vite 7.1.9（构建输出已确认）；OpenSpec 校验走 `node_modules/@fission-ai/openspec/bin/openspec.js`。
 - TTS：本机 audiocpp CosyVoice3（`http://127.0.0.1:8080/v1`），audiocpp / 模型版本待核实；渲染：独立 Python/PyTorch FlashHead Lite worker，版本待核实。
-- 数据：`V561DataRoot`（单数据根 + SQLite settings 表 CAS），无新增迁移。
+- 数据：`V561DataRoot`（单数据根 + SQLite settings 表 CAS），无新增迁移；单一数据根含 `config.json`/`nai.db`/`assets/`/`logs/`/`recordings/`/`cache/`，启动参数 `--data-root <目录>`，切换不自动迁移。
+- 前端：夜航工作台 `apps/workbench-desktop/ui/night/`（React + 深色主题，6 入口 16 页）；旧两页 `ui/v561-voice.tsx` 已退役为 9 行引导入口。改前端后须 `node scripts/build-v561-voice.mjs` 并重编 exe（前端在编译时内嵌）。
 
 ## 3. 架构决策记录（ADR）
 | 编号 | 场景 → 决策 | 理由 / 代价 / 被否备选 / 状态 |
 | --- | --- | --- |
 | 0210 | V6.1 六入口与统一播放导演归属 → `implement-v61-night-studio` 仅定义跨阶段约束；每阶段独立实施包只写细化增量；无向前兼容 | 避免与 8 个在途 `v60-*` 一事两处定义；代价是包数量增加。被否：直接修改总规格并一次提交全部阶段（边界不清、无法逐包验证）。已接受 |
 | P1 实施包 | `introduce-live-director` → 纯 `LiveDirector` 状态机 + 单调时钟 + 单一许可 + 五态回执；依赖倒置（宿主装配设备） | 可用虚拟时钟覆盖突发/让位/撤权；代价是宿主需显式申报许可与回执。被否：继续在 `narration_ready` 上加布尔条件（不可测、持续饥饿）。已接受 |
-| P2 实施包 | `add-narrative-library` → 纯 `NarrativeLibrary` + `LibraryStore` trait + `workbench.narrative_library` CAS；正文归一化内容身份；仅 `Complete` 提交断点 | 同文多路径去重、授权可撤、崩溃后未知位置显式处置。被否：文件名去重 + 内存游标（换路径重复、重启丢失）。已接受 |
+| P2 实施包 | `add-narrative-library` → 纯 `NarrativeLibrary` + `LibraryStore` trait + `workbench.narrative_library` CAS；正文归一化内容身份；仅 `Complete` 提交断点 | 同文多路径去重、授权可撤、崩溃后未知位置显式处置。被否：文件名去重 + 内存游标（换路径重复、重启丢失）。已接受并归档（2026-12-27） |
+| P3–P7 实施包 | `orchestrate-live-interaction` / `add-storytelling-skill` / `persist-story-and-viewer-memory` / `add-unattended-safety` / `bind-director-to-avatar` → 纯 Rust 领域模块 + 依赖倒置端口 + 宿主接线；自动社交与回复候选统一走 `LiveDirector` 许可；故事段出声复用单一许可；未知/部分位置显式处置 | 可虚拟时钟与注入崩溃点验证；代价是真实混合场/生成/重启需操作员证据。已落地代码与单测，真机项待验证 |
+| 策略修订 | 互动/致谢两条独立修订持久化 `workbench.chat.policy_revisions`；保存必须带 `expectedRevision`（缺失 `POLICY_REVISION_REQUIRED`、过期 `POLICY_REVISION_STALE`，先于写入拒绝）；保存即应用，生效点为下一次回复/致谢判定，不中断在途播放；`voice_mode` 会话模式变化同步 `conversation`/`mixed` 路由 | 旧修订不覆盖新值且不改路由；撤权/静音/接管/停止仍立即生效。已落地，真实在途播放/候选下的转换待操作员 |
+| 试算与试读 | 策略试验台、致谢草稿试算、角色试读均为纯前端镜像宿主确定性规则（`policy-trial`/`gift-trial-model`/`persona-trial-model`），不调用模型、不保存、不播报、不改已应用修订；保存仍以宿主 `CONVERSATION_PREFS_INVALID`/`GIFT_POLICY_INVALID` 为准 | 界面可先验证草稿且不伪造已应用状态；代价是宿主规则变化需同步镜像与单测。已落地 |
+| 设备电平 | 不伪造电平：删除动画电平条与装饰波形；输出峰值/RMS 只取自设备回执 `output_peak_q16`/`output_rms_q16`（回调累计实际写入样本，MAC 覆盖并校验成对/范围/RMS≤峰值），缺失/非法显示「设备电平不可用」；播放中由 `ProgressPump` 从认证回执约 100ms 节流上报并句末 flush | 真实输出设备诊断 1.0s 播放 11 次进度且末条与完成报告一致；全链路实机界面截图待操作员。已落地 |
+| 任务分配与系统设置 | 按用途路由尚无后端字段：任务分配占位卡改为只读总览（汇总默认文本模型/默认语音配置/本场肖像与 FlashHead 目录），明示「按用途路由尚未接入」；系统设置新增只读「快捷键」（仅真实绑定的 `Alt+M`）与「数据位置」区块，不提供自定义/迁移/清理假控件 | 不新增命令/权限/契约字段；只读命令顺序 `await` 并在 `BUSY` 时重试一次。已落地 |
 
 ## 4. 模块清单与进度
 | 模块 | 状态 | 说明 |
 | --- | --- | --- |
-| `implement-v61-night-studio` 总规格 | 进行中 | 15 需求 / 33 场景 / 22 任务，跨阶段约束 |
-| `introduce-live-director` | 进行中 | 1.1/1.2/2.1 已勾；2.2 待 P3，2.3 待门控/CI |
-| `add-narrative-library` | 进行中 | 1.1/1.2/2.1/2.2 已勾；3.1 待整条门控/CI |
-| `v561_live_director.rs` | 已完成 | 单一许可、 epoch、连续互动保护、部分/未知回执 |
-| `v561_narrative_library.rs` | 已完成 | 授权索引、去重、策略、轮次、断点、回滚；8 单测 |
-| `ui/v561-voice.tsx` UI04 配置面 | 已完成 | 授权目录/重定位/策略/回滚/授权库开播 |
-| 34 ACC / 真机 A–H | 未开始（2 passed / 1 blocked / 31 pending） | 等操作员同场点验，不以单测冒充 |
+| `implement-v61-night-studio` 总规格 | 进行中（整包验收未勾） | 15 需求 / 33 场景 / 22 任务；1.1 走查与 9.1 视口已形成证据，任务按整包验收保持未勾 |
+| `add-narrative-library` | 已归档（2026-12-27） | 3.1 已勾并归档至 `openspec/changes/archive/2026-12-27-add-narrative-library/`，主规格 `openspec/specs/narrative-library/spec.md`；3.2 真机 30 分钟由总规格承载 |
+| `introduce-live-director` | 进行中 | 1.1/1.2/2.1 已勾；2.2 待 P3 实施包联动、2.3 待门控/CI |
+| `orchestrate-live-interaction` | 进行中 | 1.1/1.2/2.1 已勾；2.2 真实混合场待操作员 |
+| `add-storytelling-skill` | 进行中 | 1.1–1.3、2.1、2.2 已勾；2.3/2.4 真实生成场次与单一许可联动待操作员 |
+| `persist-story-and-viewer-memory` | 进行中 | 1.1–1.3、2.1、2.2 已勾；2.3 真机跨场/崩溃点待操作员 |
+| `add-unattended-safety` | 进行中 | 1.1–1.4、2.1、2.2 已勾；2.3 S01/S02 真机待操作员 |
+| `bind-director-to-avatar` | 进行中 | 1.1/1.2/2.1/2.2 已勾；2.3 真机场次待操作员 |
+| `qualify-autonomous-live` | 进行中 | 1.1/1.2、2.1–2.3 已勾；3.1–3.3 长稳/放行/归档待操作员 |
+| 夜航工作台 UI（`ui/night/`） | 已完成 | `core/session/nav/ui/shell/live/pages-*/panels` 与纯函数模型；深色 6 入口 16 页；统一未保存离开守卫（7 面板 + 页签切换）；双宿主走查 32/32、视口 36/36 |
+| 策略修订与试算 | 已完成（非真机验证） | 运行中修订/生效点/旧修订拒绝、互动模式运行中生效、草稿试算→显式应用、致谢草稿试算与校验、角色试读与回复规则编辑 |
+| 设备电平与采样 | 已完成 | 输出回执峰值/RMS、`ProgressPump` 约 100ms 进度、界面静态电平与设备采样进度；无回执显示不可用 |
+| 观察与只读界面 | 已完成 | 逐请求台账（`v561_session_evidence` status/trace）、技能管理 7 卡、任务分配总览、系统设置快捷键/数据位置 |
+| 34 ACC / 真机 A–H | 未开始（2 passed / 1 blocked / 31 pending） | `tests/v561/registry.yaml` 未改；等操作员同场点验，不以单测冒充 |
 
 ## 5. 接口约定
-- `v561_narrative_library(request)` → `CatalogView`：`list / set-config / add-reference / remove-reference / relocate-reference / refresh / rollback / clear-unknown`；错误码 `NARRATIVE_*`；写入走 `compare_workbench_setting` CAS，拒绝未知 `schema_version`。
-- `v561_live_begin_library()` → 选授权库下一段并设置 `pending_candidate`，由 `advance_narration` 申请导演许可后启动；`mark_pending` 仅在 `commit_grant` + 设备 `start` 成功后落盘。
+- `v561_live_inbox` 的 `configure_conversation`/`configure_gifts` 必须携带 `expectedRevision`；状态视图含 `conversation_revision`/`gift_revision`；无变化重复保存幂等不增修订。
+- `v561_live_status` 的 `samples`/`played_samples`/`output_peak_q16`/`output_rms_q16` 来自设备认证回执；`ProgressPump` 在回执交换后取快照、去重并节流 100ms、句末 flush，经 `v561_live_control` 以 `Starting`+`busy` 事件沿用当前播放 code 上报。
+- `v561_live_safety`（`Mute`/`Takeover`）与 `Alt+M` 全局静音语义不变；静音后须结束本场重开才恢复输出，未收到回执显示「状态未知」。
+- `v561_narrative_library(request)` → `CatalogView`：`list / set-config / add-reference / remove-reference / relocate-reference / refresh / rollback / clear-unknown`；错误码 `NARRATIVE_*`；写入走 `compare_workbench_setting` CAS，拒绝未知 `schema_version`。`v561_live_begin_library()` → 选授权库下一段并设置 `pending_candidate`；`mark_pending` 仅在 `commit_grant` + 设备 `start` 成功后落盘。
 - 断点语义：仅 `PlaybackState::Complete` 调用 `commit_sentence` 同时更新游标与播放历史；`Partial`/`Unknown`/`NARRATIVE_SOURCE_CHANGED` → `mark_unknown()` 并禁止自动续播，须显式 `clear-unknown`。
 - 选择策略：`sequential`（按来源路径稳定排序）、`random_without_replacement`、`interest_weighted`（按条目权重加权无放回）；耗尽按 `on_exhaustion: rotate | end`。
+- `v561_tts_settings`/`v561_semantic_settings` 的 `read` 短暂持有宿主导入锁：并发读会返回 `BUSY`，界面改为顺序 `await` 并在 `BUSY` 时重试一次。
+- 试算/试读模型：`ui/night/policy-trial.tsx`、`gift-trial-model.ts`、`persona-trial-model.ts` 镜像宿主 `ConversationPreferences::normalize`/`reply_permitted`（字数上限默认 96、屏蔽词跳过 `rule_blocked`、出口 `reply_blocked`）/致谢模板校验；角色页 `ConversationSettings` 保存只有 1 处带 `expectedRevision` 的 `configure_conversation`。
+- 2026-12-27 的界面收尾未新增命令、权限、protobuf 字段或 OpenSpec 需求；策略修订轮未改 protobuf/OpenSpec。
 
-## 6. 已知风险
-- 整条 `cargo xtask check --profile workbench` 在本机停在 `nai-foundation-sqlite` symlink 测试 `os error 1314`（无特权），CI unix 分支通过；不放宽断言。
+## 6. 验证基线（2026-12-27，功能提交 `d142985`）
+| 检查 | 结果 |
+| --- | --- |
+| `tests/v561/*.test.cjs`（`NAI_CONTRACT_PYTHON` 指向本机 venv、`CARGO_TARGET_DIR=target-windows/build`） | **54 passed / 0 failed** |
+| 双宿主走查 `check-v561-pages.mjs --host both` | **32/32 clean**（16 页 × 2 宿主 + guard/ledger/skills/policy trial/persona trial） |
+| 双宿主视口 `check-v561-viewports.mjs --host both` | **36/36 场景、90/90 断言**，溢出/越界/遮挡/异常 0 |
+| 桌面串行 Rust 单测 | **167 passed / 0 failed / 6 ignored** |
+| 引擎 `--lib` | 147 passed / 0 failed / 10 ignored |
+| `cargo clippy --offline --manifest-path apps/workbench-desktop/Cargo.toml --all-targets -- -D warnings` | 通过 |
+| `cargo xtask schema --check` | 35 capabilities（3 frozen, 32 draft）/ 327 protobuf messages，无漂移 |
+| `cargo xtask check --secrets` | 4068 文件 0 诊断 |
+| `openspec validate --all --strict --no-interactive` | **205 passed / 0 failed** |
+| `node scripts/check-v561-registry.mjs` | 34 ACC，2 passed / 1 blocked / 31 pending |
+| 功能提交 CI（`d142985`，run `52102940469`） | 双平台 `completed/success`，各 22 步全绿，step 12「Workbench engineering scope」双平台 success；docs 回填 `353248e`（run `52105770433`）仅观测 1 次（`in_progress`），不宣称完成态 |
+| 本机 `cargo xtask check --profile workbench` | 停在 `nai-foundation-sqlite` symlink 特权测试 `os error 1314`（无特权），断言未放宽，以 CI 同参结果为准 |
+
+## 7. 已知风险
+- 本机 `cargo xtask check --profile workbench` 受无 symlink 特权阻塞；CI unix 分支通过，不放宽断言，以 CI run 同参为准。
 - 可用提交内存约 6.24 GiB 低于 FlashHead 独立加载约 18.45 GiB 峰值 ⇒ P7/P8 与 M0 验收受阻。
-- 真机 A–H 与 P2 30 分钟连续纯语音依赖操作员同场评论/授权目录；run06/run07 曾因 600s 窗口内无精确评论空窗失败。
-- 根与桌面 workspace 存在既存 rustfmt 差异与偶发 `LNK1104`（无 lock 报错，重试即过），属环境与历史债，未全量格式化。
+- 真机 A–H、总规格 3.2/4.1–4.3/5.1–5.2/6.1–6.2/7.1–7.2/8.2/9.2/9.3、v60 房间证据、故事/无人值守真机场次依赖操作员；run06/run07 曾因 600s 窗口内无精确评论空窗失败。
+- 试算/试读为界面侧镜像：宿主 `normalize`/`reply_permitted`/`GIFT_POLICY_INVALID`/`CONVERSATION_PREFS_INVALID` 规则变化需同步模型与单测；人设/规则语气仅在模型判定时生效，试读不调用模型、不覆盖模型语气。
+- 按用途路由（任务分配）尚无后端字段；界面只读总览，不能按用途选模型。
+- 根与桌面 workspace 存在存量 rustfmt 差异与偶发 `LNK1104`（无 lock 报错，重试即过）；本机 `target-windows/tool-cache/cargo/bin/rustfmt.exe` 为 0 字节会导致 Node spawnSync `EFTYPE`，`schema --check` 需 PATH 指向 rustup 工具链 rustfmt 与 `protoc-review/bin`。
+- WebView2 走查需 `NAI_V561_WEBVIEW2_EXTRA_ARGS=--no-sandbox`；改前端后未重编 exe 会测到旧内嵌前端。
+- 后台全仓 `grep` 会挂起（曾 2m17s），检索须用 Grep 工具或精确路径。
 
-## 7. 待办（与下次工程卡联动）
-1. 按闭环顺序收口当前工作树：门控记录 → 用户明确「提交」后 commit+push → CI 观测 → 回填报告。
-2. 操作员执行 P2 总规格 3.2（30 分钟无弹幕连续纯语音，核对选材序列/许可/回执/游标），通过后勾 `implement-v61-night-studio` 3.2 与 `add-narrative-library` 3.1 并归档。
-3. 进入 P3 `orchestrate-live-interaction`：把自动社交与回复候选统一接入 `LiveDirector` 许可（补 `introduce-live-director` 2.2），依赖真实混合场证据。
+## 8. 待办
+1. 操作员真机证据（主阻塞）：按 [发布核对口径与操作员清单](docs/reports/2026-12-27-v61-release-qualification-runbook.md) §4 逐项执行并落证据到 `docs/reports/`，按 `tests/v561/registry.yaml` 的 `environment`/`evidence` 更新 ACC，再跑 registry 与 OpenSpec 校验后勾任务：总规格 3.2、4.1–4.3、5.1–5.2、6.1–6.2、7.1–7.2、8.2、9.2、9.3；v60 房间证据；故事/无人值守真机场次。
+2. 7 个活动实施包按真机证据逐项勾选并归档：`introduce-live-director` 2.2/2.3、`orchestrate-live-interaction` 2.2、`add-storytelling-skill` 2.3/2.4、`persist-story-and-viewer-memory` 2.3、`add-unattended-safety` 2.3、`bind-director-to-avatar` 2.3、`qualify-autonomous-live` 3.1–3.3。
+3. TTS/数字人全链路实机界面截图待补。
+4. 34 ACC 放行（2/1/31）需按 T/E/U 组合核查；任何越权、双播、错分支、重复结算、部分冒充完播、泄露或停后复活均阻断放行。
 
 ## 约束锚（防漂移）
 - 不切换 V5.6.1 执行基线、不改 34 ACC、无向前兼容、不新增云依赖或第二套内核；安全控制（静音/接管/结束）始终可抢占；仅 `Complete` 提交播放游标与历史。
+- 不伪造界面控件或已应用状态：试算/试读只读、不保存、不播报、不改已应用修订；无后端契约的字段不造假表单、不伪造数据根路径/迁移/改键。
+- 真实证据与测试/CI 分开陈述：未观测到 CI 绿不得宣称绿；操作员真机项不单测/走查冒充。
