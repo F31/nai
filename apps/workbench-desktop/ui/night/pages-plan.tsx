@@ -5,6 +5,7 @@ import { useGo } from './nav';
 import { useLeave } from './guard';
 import { Card, Choice, Icon, Line, Modal, Note, PageTitle, Tabs, Tag } from './ui';
 import { ConversationSettings, GiftThanksSettings, SavedScene, SevenDomainMemoryPanel, UnattendedSafetyPanel } from './panels';
+import { PolicyTrial } from './policy-trial';
 
 export function PlanPage() {
     const s = useSession();
@@ -116,38 +117,48 @@ export function PolicyPage() {
         <PageTitle title="自主直播策略" />
         <Tabs label="策略页签" items={POLICY_TABS} value={tab}
             onChange={next => { if (next !== tab) leave(() => setTab(next)); }} />
-        <div className="col" style={{marginTop: 16}}>
-            {tab === 'basic' && <Card title="运行概览">
-                <Line label="当前状态"><Tag tone="vio">{s.sayState}</Tag></Line>
-                <p className="hint">{s.status}</p>
-                <Line label="语音预热"><span>{s.view.ttsPrepared ? '已预热' : '未预热'}</span></Line>
-                <Line label="画面准备"><span>{s.view.visualPrepared ? '已准备' : '未准备'}</span></Line>
-                <Line label="循环播放"><span>{s.looping ? '第 ' + (s.rounds + 1) + ' 轮' : '关闭'}</span></Line>
-                <div className="actions">
-                    <button className="solid" onClick={() => go(0)}>进入场控</button>
-                    <button onClick={() => go(1)}>打开直播方案</button>
-                </div>
-                <Note>本场运行状态来自本机引擎；开播、接管与结束始终在直播工作台与顶栏执行。</Note>
-            </Card>}
-            {tab === 'content' && <Card title="内容与知识">
-                <Choice title="授权内容库" detail="按授权目录轮选，保留断点续讲" onClick={() => go(13)} />
-                <Choice title="AI 创作" detail="点题、分支投票与逐段审查" onClick={() => go(14)} />
-                <Choice title="知识库" detail="已确认 FAQ 与本机文档导入" onClick={() => go(5)} />
-                <Note>内容库与创作各自只在一个页面定义，本页只做策略索引。</Note>
-            </Card>}
-            {tab === 'interact' && <GiftThanksSettings />}
-            {tab === 'create' && <Card title="AI 创作">
-                <Choice title="故事工作室" detail="大纲、分支、额度耗尽与备用授权" onClick={() => go(14)} />
-                <Note>创作受本场模型预算限制；未接入外部模型时不伪造输出。</Note>
-            </Card>}
-            {tab === 'pace' && <Card title="直播节奏">
-                <Note>当前版本未接入独立的节奏参数（冷场触发、回复间隔等）。讲解与互动节奏由内容库、故事播放与无人值守安全约束直接决定，本页不提供无效的演示滑块。</Note>
-                <div className="actions">
-                    <button onClick={() => go(13)}>查看内容库</button>
-                    <button onClick={() => setTab('safety')}>安全与接管</button>
-                </div>
-            </Card>}
-            {tab === 'safety' && <UnattendedSafetyPanel />}
+        <div className="cols" style={{marginTop: 16}}>
+            <div className="col">
+                {tab === 'basic' && <Card title="运行概览">
+                    <Line label="当前状态"><Tag tone="vio">{s.sayState}</Tag></Line>
+                    <p className="hint">{s.status}</p>
+                    <Line label="语音预热"><span>{s.view.ttsPrepared ? '已预热' : '未预热'}</span></Line>
+                    <Line label="画面准备"><span>{s.view.visualPrepared ? '已准备' : '未准备'}</span></Line>
+                    <Line label="循环播放"><span>{s.looping ? '第 ' + (s.rounds + 1) + ' 轮' : '关闭'}</span></Line>
+                    <div className="actions">
+                        <button className="solid" onClick={() => go(0)}>进入场控</button>
+                        <button onClick={() => go(1)}>打开直播方案</button>
+                    </div>
+                    <Note>本场运行状态来自本机引擎；开播、接管与结束始终在直播工作台与顶栏执行。</Note>
+                </Card>}
+                {tab === 'content' && <Card title="内容与知识">
+                    <Choice title="授权内容库" detail="按授权目录轮选，保留断点续讲" onClick={() => go(13)} />
+                    <Choice title="AI 创作" detail="点题、分支投票与逐段审查" onClick={() => go(14)} />
+                    <Choice title="知识库" detail="已确认 FAQ 与本机文档导入" onClick={() => go(5)} />
+                    <Note>内容库与创作各自只在一个页面定义，本页只做策略索引。</Note>
+                </Card>}
+                {tab === 'interact' && <GiftThanksSettings />}
+                {tab === 'create' && <Card title="AI 创作">
+                    <Choice title="故事工作室" detail="大纲、分支、额度耗尽与备用授权" onClick={() => go(14)} />
+                    <Note>创作受本场模型预算限制；未接入外部模型时不伪造输出。</Note>
+                </Card>}
+                {tab === 'pace' && <Card title="直播节奏">
+                    <Note>当前版本未接入独立的节奏参数（冷场触发、回复间隔等）。讲解与互动节奏由内容库、故事播放与无人值守安全约束直接决定，本页不提供无效的演示滑块。</Note>
+                    <div className="actions">
+                        <button onClick={() => go(13)}>查看内容库</button>
+                        <button onClick={() => setTab('safety')}>安全与接管</button>
+                    </div>
+                </Card>}
+                {tab === 'safety' && <UnattendedSafetyPanel />}
+            </div>
+            <div className="col">
+                <PolicyTrial />
+                <Card title="当前边界">
+                    <Choice title="角色与口吻" detail="人设、互动模式与回复规则" onClick={() => go(11)} />
+                    <Choice title="技能开关" detail="输入、权限、成本、依赖与停用原因" onClick={() => go(12)} />
+                    <Choice title="运行记录" detail="逐请求台账与操作日志" onClick={() => go(15)} />
+                </Card>
+            </div>
         </div>
     </>;
 }

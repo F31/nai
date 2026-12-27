@@ -135,6 +135,16 @@ const measureExpression = `(() => {
     },
     modal: !!document.querySelector('.modal-layer'),
     skillcards: document.querySelectorAll('.panel .skillcard').length,
+    trial: {
+      query: !!document.querySelector('#policy-trial-query'),
+      bench: [...document.querySelectorAll('.panel .card h2')].some(h => h.textContent.trim() === '策略试验台'),
+      applied: [...document.querySelectorAll('.panel .card h2')].some(h => h.textContent.trim() === '已应用规则'),
+      rows: (() => {
+        const card = [...document.querySelectorAll('.panel .card')].find(c => (c.querySelector('h2')?.textContent || '').trim() === '已应用规则');
+        return card ? card.querySelectorAll('.line').length : 0;
+      })(),
+      verdict: !!document.querySelector('.panel [aria-label="策略试算结果"]'),
+    },
   };
 })()`;
 
@@ -412,6 +422,118 @@ async function runSkillsScenario(cdp) {
   }
 }
 
+// Real native-host scenario for the policy trial bench: publish one confirmed
+// FAQ through the Knowledge page UI, then open the Policy page and check the
+// applied-rules snapshot plus two read-only previews (hit and miss) from the
+// real FAQ preview command without queueing any task.
+async function runPolicyTrialScenario(cdp) {
+  try {
+    const result = await cdp.evaluate(`(async () => {
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+      const byText = (root, text) => root ? [...root.querySelectorAll('button')].find(b => b.textContent.trim() === text) : null;
+      const setInput = (el, value) => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
+        el.dispatchEvent(new Event('input', {bubbles: true}));
+      };
+      const setTextarea = (el, value) => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, value);
+        el.dispatchEvent(new Event('input', {bubbles: true}));
+      };
+      const rail = label => [...document.querySelectorAll('#side .rail button')].find(b => b.textContent.trim() === label);
+      const cardByTitle = title => [...document.querySelectorAll('.panel .card')].find(c => (c.querySelector('h2')?.textContent || '').trim() === title);
+      const faqCard = () => [...document.querySelectorAll('.panel section')].find(s => (s.querySelector('h2')?.textContent || '').trim() === '已确认 FAQ');
+      let wait;
+
+      // 1. Publish one confirmed FAQ through the real Knowledge page UI.
+      rail('内容').click(); await sleep(300);
+      byText(document.querySelector('.subnav'), '知识库').click(); await sleep(500);
+      wait = Date.now() + 6000;
+      while (Date.now() < wait && !(byText(faqCard(), '添加问答') && !byText(faqCard(), '添加问答').disabled)) await sleep(150);
+      byText(faqCard(), '添加问答').click(); await sleep(250);
+      setInput(document.querySelector('#faq-question-0'), '这款商品多少钱？');
+      setTextarea(document.querySelector('#faq-answer-0'), '我们这款商品 99 元。');
+      await sleep(200);
+      byText(faqCard(), '保存草稿').click();
+      wait = Date.now() + 5000;
+      while (Date.now() < wait && !(byText(faqCard(), '发布 FAQ') && !byText(faqCard(), '发布 FAQ').disabled)) await sleep(150);
+      const draftSaved = (faqCard()?.textContent || '').includes('草稿待发布');
+      byText(faqCard(), '发布 FAQ').click();
+      wait = Date.now() + 5000;
+      while (Date.now() < wait && !((faqCard()?.textContent || '').includes('当前发布版本 1'))) await sleep(150);
+      const published = (faqCard()?.textContent || '').includes('当前发布版本 1');
+
+      // 2. Policy page: applied rules snapshot and trial bench.
+      rail('智能体').click(); await sleep(300);
+      byText(document.querySelector('.subnav'), '自主直播策略').click(); await sleep(500);
+      wait = Date.now() + 16000;
+      while (Date.now() < wait && !(document.querySelector('#policy-trial-query') && cardByTitle('已应用规则')?.querySelectorAll('.line').length >= 8)) await sleep(150);
+      const appliedText = (cardByTitle('已应用规则')?.textContent || '').replace(/\\s+/g, ' ').trim();
+      const appliedOk = appliedText.includes('混合（先查 FAQ，未命中交文本模型）')
+        && appliedText.includes('已发布修订 1 · 1 条') && appliedText.includes('未配置（未激活模型）');
+      const bench = () => cardByTitle('策略试验台');
+      const verdict = () => bench()?.querySelector('[aria-label="策略试算结果"]');
+      const inboxBefore = await window.__TAURI__.core.invoke('v561_live_inbox', {action: 'status'});
+
+      // 3. Hit: the published FAQ is an exact answer.
+      setTextarea(document.querySelector('#policy-trial-query'), '这款商品多少钱？');
+      await sleep(200);
+      byText(bench(), '测试已应用规则').click();
+      wait = Date.now() + 5000;
+      while (Date.now() < wait && !verdict()) await sleep(150);
+      const hitText = (verdict()?.textContent || '').replace(/\\s+/g, ' ').trim();
+      const hitOk = hitText.includes('命中已确认 FAQ，可回答（FAQ 修订 1）')
+        && hitText.includes('混合模式：先命中 FAQ，直接回答，不再调用文本模型。')
+        && hitText.includes('候选答案：我们这款商品 99 元。');
+
+      // 4. Miss: no FAQ match falls through to the text model, which is unconfigured.
+      setTextarea(document.querySelector('#policy-trial-query'), '退款怎么申请？');
+      await sleep(200);
+      byText(bench(), '测试已应用规则').click();
+      await sleep(200);
+      wait = Date.now() + 5000;
+      while (Date.now() < wait && !((verdict()?.textContent || '').includes('无已确认 FAQ 匹配'))) await sleep(150);
+      const missText = (verdict()?.textContent || '').replace(/\\s+/g, ' ').trim();
+      const missOk = missText.includes('无已确认 FAQ 匹配')
+        && missText.includes('混合模式：未命中 FAQ 时交由文本模型；当前文本模型未配置，不会生成回复。')
+        && !missText.includes('候选答案');
+      const inboxAfter = await window.__TAURI__.core.invoke('v561_live_inbox', {action: 'status'});
+      const noTaskSubmitted = (inboxBefore.review ?? null) === null && (inboxAfter.review ?? null) === null
+        && (inboxAfter.comments || []).length === 0 && (inboxBefore.queued_reviews ?? 0) === 0
+        && (inboxAfter.queued_reviews ?? 0) === 0;
+
+      // 5. Pre-save diff preview on the 互动规则 tab; restore the field without saving.
+      const interactTab = [...document.querySelectorAll('[role="tab"]')].find(b => b.textContent.trim() === '互动规则');
+      interactTab.click();
+      wait = Date.now() + 6000;
+      while (Date.now() < wait && !(document.querySelector('#gift-ordinary-text') && !document.querySelector('#gift-ordinary-text').disabled)) await sleep(150);
+      const ordinaryInput = document.querySelector('#gift-ordinary-text');
+      const originalOrdinary = ordinaryInput.value;
+      setInput(ordinaryInput, originalOrdinary + '！');
+      await sleep(250);
+      const diffBox = document.querySelector('.panel [aria-label="待应用修改"]');
+      const diffText = (diffBox?.textContent || '').replace(/\\s+/g, ' ').trim();
+      const diffShown = !!diffBox && diffText.includes('待应用修改 1 项') && diffText.includes('普通礼物话术')
+        && diffText.includes(originalOrdinary + ' → ' + originalOrdinary + '！');
+      setInput(document.querySelector('#gift-ordinary-text'), originalOrdinary);
+      await sleep(250);
+      const diffCleared = !document.querySelector('.panel [aria-label="待应用修改"]');
+      const diffOk = diffShown && diffCleared;
+
+      const ok = draftSaved && published && appliedOk && hitOk && missOk && noTaskSubmitted && diffOk;
+      return {ok, draftSaved, published, appliedOk, hitOk, missOk, noTaskSubmitted, diffOk, diffShown, diffCleared, appliedText, hitText, missText, diffText};
+    })()`);
+    const shot = await cdp.send('Page.captureScreenshot', {format: 'png'});
+    const file = path.join(out, 'policy-trial.png');
+    fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
+    result.screenshot = path.relative(process.cwd(), file);
+    console.log(`[webview2] policy trial: ${result.ok ? 'ok' : 'FAIL'} ${JSON.stringify(result)}`);
+    return result;
+  } catch (error) {
+    console.log(`[webview2] policy trial: FAIL(${error.message})`);
+    return {ok: false, error: error.message};
+  }
+}
+
 function freePort() {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -603,6 +725,33 @@ async function inspectPage(cdp, index, page, hostLabel, results) {
     }
     await sleep(150);
   }
+  if (page.name === '自主直播策略' && hostLabel === 'webview2') {
+    // The first snapshot read can queue behind a slow startup write on a fresh
+    // data root; wait longer and click the card's refresh once if it errored.
+    const deadline = Date.now() + 16000;
+    let retried = false;
+    while (Date.now() < deadline) {
+      const state = await cdp.evaluate(`(() => {
+        const card = [...document.querySelectorAll('.panel .card')].find(c => (c.querySelector('h2')?.textContent || '').trim() === '已应用规则');
+        return {
+          ready: !!document.querySelector('#policy-trial-query') && !!card && card.querySelectorAll('.line').length >= 8,
+          error: !!document.querySelector('.panel .card [role="alert"]'),
+        };
+      })()`);
+      if (state.ready) break;
+      if (state.error && !retried) {
+        retried = true;
+        await cdp.evaluate(`(() => {
+          const card = [...document.querySelectorAll('.panel .card')].find(c => (c.querySelector('h2')?.textContent || '').trim() === '策略试验台');
+          const button = card ? [...card.querySelectorAll('button')].find(b => /刷新|重新读取|读取中/.test(b.textContent || '')) : null;
+          if (button) button.click();
+          return !!button;
+        })()`);
+      }
+      await sleep(150);
+    }
+    await sleep(150);
+  }
   const metrics = await cdp.evaluate(measureExpression);
   const shot = await cdp.send('Page.captureScreenshot', {format: 'png'});
   const file = path.join(out, `${tag}.png`);
@@ -628,6 +777,15 @@ async function inspectPage(cdp, index, page, hostLabel, results) {
       if (metrics.skillcards !== 7) failures.push(`skill cards ${metrics.skillcards}`);
       if (!notes.some(n => n.includes('停用原因只展示本机状态'))) failures.push('skills note missing');
     }
+  }
+  if (page.name === '自主直播策略') {
+    if (!metrics.trial.bench || !metrics.trial.applied || !metrics.trial.query) failures.push('policy trial bench missing');
+    if (hostLabel === 'browser') {
+      const notes = metrics.notes || [];
+      if (!notes.some(n => n.includes('策略试验台仅在桌面宿主可用'))) failures.push('policy trial offline note missing');
+      if (!notes.some(n => n.includes('已应用规则仅在桌面宿主可读取'))) failures.push('applied rules offline note missing');
+    }
+    if (hostLabel === 'webview2' && metrics.trial.rows < 8) failures.push(`applied rules rows ${metrics.trial.rows}`);
   }
   const unexpected = metrics.banners.filter(b => !(hostLabel === 'browser' && b.text.includes(PREVIEW_BANNER)) && !(hostLabel === 'webview2' && SETUP_BANNERS.some(known => b.text.includes(known))));
   if (unexpected.length) failures.push(`banner: ${unexpected.map(b => b.text).join(' | ')}`);
@@ -696,7 +854,8 @@ async function runOnCdp(cdp, url, hostLabel, results) {
   const guard = hostLabel === 'webview2' ? await runGuardScenario(cdp) : null;
   const ledger = hostLabel === 'webview2' ? await runLedgerScenario(cdp) : null;
   const skills = hostLabel === 'webview2' ? await runSkillsScenario(cdp) : null;
-  return {exceptions, guard, ledger, skills};
+  const trial = hostLabel === 'webview2' ? await runPolicyTrialScenario(cdp) : null;
+  return {exceptions, guard, ledger, skills, trial};
 }
 
 async function runBrowser(results) {
@@ -713,7 +872,7 @@ async function runBrowser(results) {
     const version = await browserVersion(port);
     const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
     try {
-      const {exceptions, guard, ledger, skills} = await runOnCdp(cdp, `http://127.0.0.1:${httpPort}/v561-voice.html`, 'browser', results);
+      const {exceptions, guard, ledger, skills, trial} = await runOnCdp(cdp, `http://127.0.0.1:${httpPort}/v561-voice.html`, 'browser', results);
       const modalMute = await cdp.evaluate(`(async () => {
         const guide = document.querySelector('.headtools .demoLabel');
         if (!guide) return {opened: false, triggered: false, modalKept: false};
@@ -733,7 +892,7 @@ async function runBrowser(results) {
       })()`);
       const modalMuteOk = modalMute.opened && modalMute.triggered && modalMute.modalKept;
       console.log(`[browser] Alt+M with modal open: ${modalMuteOk ? 'ok' : 'FAIL'} ${JSON.stringify(modalMute)}`);
-      return {host: 'browser', status: modalMuteOk && (!guard || guard.ok) ? 'completed' : 'failed', browserVersion: version, exceptions, modalMute, guard, ledger, skills};
+      return {host: 'browser', status: modalMuteOk && (!guard || guard.ok) && (!trial || trial.ok) ? 'completed' : 'failed', browserVersion: version, exceptions, modalMute, guard, ledger, skills, trial};
     } finally {
       cdp.close();
     }
@@ -777,8 +936,8 @@ async function runWebView2(results) {
     const version = await browserVersion(port);
     const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
     try {
-      const {exceptions, guard, ledger, skills} = await runOnCdp(cdp, null, 'webview2', results);
-      return {host: 'webview2', status: !exit && (!guard || guard.ok) && (!ledger || ledger.ok) && (!skills || skills.ok) ? 'completed' : 'failed', browserVersion: version, exceptions, targetUrl: target.url, guard, ledger, skills};
+      const {exceptions, guard, ledger, skills, trial} = await runOnCdp(cdp, null, 'webview2', results);
+      return {host: 'webview2', status: !exit && (!guard || guard.ok) && (!ledger || ledger.ok) && (!skills || skills.ok) && (!trial || trial.ok) ? 'completed' : 'failed', browserVersion: version, exceptions, targetUrl: target.url, guard, ledger, skills, trial};
     } finally {
       cdp.close();
     }
@@ -806,7 +965,7 @@ if (host === 'webview2' || host === 'both') hosts.push(await runWebView2(results
 const summary = {generatedAt: new Date().toISOString(), dist, exe, pages: PAGES.map(p => p.name), hosts, results};
 fs.writeFileSync(jsonOut, JSON.stringify(summary, null, 2));
 console.log(`results: ${jsonOut}`);
-const failed = hosts.some(h => h.status !== 'completed') || results.some(r => (r.failures || []).length) || hosts.some(h => (h.exceptions || []).length) || hosts.some(h => h.guard && !h.guard.ok) || hosts.some(h => h.ledger && !h.ledger.ok) || hosts.some(h => h.skills && !h.skills.ok);
+const failed = hosts.some(h => h.status !== 'completed') || results.some(r => (r.failures || []).length) || hosts.some(h => (h.exceptions || []).length) || hosts.some(h => h.guard && !h.guard.ok) || hosts.some(h => h.ledger && !h.ledger.ok) || hosts.some(h => h.skills && !h.skills.ok) || hosts.some(h => h.trial && !h.trial.ok);
 console.log(`pages: ${results.filter(r => !(r.failures || []).length).length}/${results.length} clean; hosts=${hosts.map(h => h.host + ':' + h.status).join(',')}`);
 process.exitCode = failed ? 1 : 0;
 

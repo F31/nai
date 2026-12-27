@@ -5,6 +5,7 @@ import { Event as AuditionEvent, Kind as AuditionKind } from '../../../../packag
 import timedReplayExample from '../../../../tests/v561/fixtures/douyin-timed-replay.json';
 import { native, message, monotonicNow } from './core';
 import { useDraftGuard, useLeave } from './guard';
+import { diffGift, diffPrefs } from './policy-trial-model';
 
 type TrialResult = {answer: string; status: string; samples?: number; timing?: AuditionEvent['timing']};
 export function AuditionTiming({timing}: {timing: AuditionEvent['timing']}) {
@@ -1150,6 +1151,7 @@ export function ConversationSettings() {
         }
     }
     const dirty = !!prefs && !!baseline && JSON.stringify(prefs) !== JSON.stringify(baseline);
+    const changes = prefs && baseline ? diffPrefs(baseline, prefs) : [];
     useDraftGuard('评论互动设置', dirty, () => update(true));
     useEffect(() => { void update(false); }, []);
     return <section className="card" aria-label="评论互动">
@@ -1169,6 +1171,11 @@ export function ConversationSettings() {
             onChange={event => prefs && setPrefs({...prefs, remember_gifters: event.target.checked})}/>
             跨场记住送礼互动，用于同一房间的回访问候</label>
         <p>只记录伪名标识和最近结算时间，有效期 30 天，最多 256 位观众。</p>
+        {changes.length > 0 && <div className="policy-diff" aria-label="待应用修改">
+            <p>待应用修改 {changes.length} 项（保存后立即替换本场已应用设置）：</p>
+            <ul>{changes.map(change => <li key={change.label}><b>{change.label}</b>：{change.before} → {change.after}</li>)}</ul>
+        </div>}
+        <p className="hint">保存后立即应用；语音互动中修改主播表达风格会停用智能处理并清空最近聊天，需重新开启智能处理。</p>
         <button type="button" disabled={!prefs || busy} onClick={() => void update(true)}>保存评论互动设置</button>
         {feedback && <p role={failed ? 'alert' : 'status'}>{feedback}</p>}
     </section>;
@@ -1210,6 +1217,7 @@ export function GiftThanksSettings() {
     }
 
     const dirty = !!policy && !!baseline && (labels !== baseline.labels || JSON.stringify(policy) !== JSON.stringify(baseline.policy));
+    const changes = policy && baseline ? diffGift(baseline.policy, baseline.labels, policy, labels) : [];
     useDraftGuard('互动致谢策略', dirty, () => update(true));
     useEffect(() => { void update(false); }, []);
     return <section className="card" aria-label="互动致谢">
@@ -1251,6 +1259,11 @@ export function GiftThanksSettings() {
         <label htmlFor="like-text">点赞致谢话术（必须包含 {'{数量}'}）</label>
         <input id="like-text" maxLength={96} value={policy?.like ?? ''} disabled={busy || !policy}
             onChange={event => policy && setPolicy({...policy, like: event.target.value})}/>
+        {changes.length > 0 && <div className="policy-diff" aria-label="待应用修改">
+            <p>待应用修改 {changes.length} 项（保存后立即替换本场已应用设置）：</p>
+            <ul>{changes.map(change => <li key={change.label}><b>{change.label}</b>：{change.before} → {change.after}</li>)}</ul>
+        </div>}
+        <p className="hint">保存后立即应用；若当前有待确认的礼物、进房、关注或点赞致谢预览，该预览会被清除。</p>
         <button type="button" disabled={busy || !policy} onClick={() => void update(true)}>保存互动致谢策略</button>
         {feedback && <p role={failed ? 'alert' : 'status'}>{feedback}</p>}
     </section>;
