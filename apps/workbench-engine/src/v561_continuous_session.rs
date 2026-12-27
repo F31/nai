@@ -22,7 +22,7 @@ use std::{
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Stdio},
-    sync::mpsc,
+    sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 use tokio::{
@@ -42,6 +42,62 @@ enum Request {
 }
 pub(crate) const MAX_SEGMENTS: u32 = 32;
 pub(crate) const MAX_SAMPLES: u64 = 480000;
+/// A bounded mid-playback snapshot taken from an authenticated receipt: device
+/// session cumulative sent/played samples and the cumulative output level pair
+/// measured from frames actually written to the output device.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Progress {
+    pub samples: u64,
+    pub played_samples: u64,
+    pub output_peak_q16: Option<u32>,
+    pub output_rms_q16: Option<u32>,
+    pub epoch: u64,
+}
+pub type ProgressSink = Arc<dyn Fn(Progress) + Send + Sync>;
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+/// Rate-limits and de-duplicates receipt progress so a live level update is
+/// emitted at most every [PROGRESS_INTERVAL] and only when something changed.
+#[derive(Default)]
+struct ProgressPump {
+    last: Option<(Instant, Progress)>,
+}
+impl ProgressPump {
+    fn snapshot(receipt: &Receipt, epoch: u64) -> Option<Progress> {
+        if receipt.played_samples > receipt.received_samples
+            || receipt.received_samples > MAX_SAMPLES
+        {
+            return None;
+        }
+        let (peak, rms) = crate::v561_stream_audio::receipt_level(receipt).ok()?;
+        Some(Progress {
+            samples: receipt.received_samples,
+            played_samples: receipt.played_samples,
+            output_peak_q16: peak,
+            output_rms_q16: rms,
+            epoch,
+        })
+    }
+    fn due(&mut self, now: Instant, receipt: &Receipt, epoch: u64) -> Option<Progress> {
+        let next = Self::snapshot(receipt, epoch)?;
+        if let Some((at, previous)) = &self.last
+            && (*previous == next || now.duration_since(*at) < PROGRESS_INTERVAL)
+        {
+            return None;
+        }
+        self.last = Some((now, next));
+        Some(next)
+    }
+    /// Final flush at sentence completion ignores the rate limit so the last
+    /// event always agrees with the completed report's samples and level.
+    fn flush(&mut self, now: Instant, receipt: &Receipt, epoch: u64) -> Option<Progress> {
+        let next = Self::snapshot(receipt, epoch)?;
+        if self.last.is_some_and(|(_, previous)| previous == next) {
+            return None;
+        }
+        self.last = Some((now, next));
+        Some(next)
+    }
+}
 #[derive(Clone)]
 pub struct Handle {
     tx: mpsc::SyncSender<Request>,
@@ -98,10 +154,20 @@ fn sentence_clock(
 }
 impl Session {
     pub fn start(binary: &Path, root: Operation, sentences: u32) -> Result<Self, Error> {
+        Self::start_with_progress(binary, root, sentences, None)
+    }
+    /// Same authenticated session, but forwards throttled receipt progress to
+    /// `progress` while segments play (used for the live output meter).
+    pub fn start_with_progress(
+        binary: &Path,
+        root: Operation,
+        sentences: u32,
+        progress: Option<ProgressSink>,
+    ) -> Result<Self, Error> {
         if !(1..=MAX_SEGMENTS).contains(&sentences) {
             return Err(Error::InvalidArgument);
         }
-        Self::start_bounded(binary, root, sentences, MAX_SAMPLES)
+        Self::start_bounded(binary, root, sentences, MAX_SAMPLES, progress)
     }
 
     pub(crate) fn start_bounded(
@@ -109,6 +175,7 @@ impl Session {
         root: Operation,
         sentences: u32,
         maximum: u64,
+        progress: Option<ProgressSink>,
     ) -> Result<Self, Error> {
         let parent_began = Instant::now();
         if !binary.is_absolute()
@@ -134,7 +201,8 @@ impl Session {
                     .build()
                     .map_err(|_| Error::IoFailed)?;
                 runtime.block_on(async {
-                    let mut link = Link::open(binary, &operation, sentences, maximum).await?;
+                    let mut link =
+                        Link::open(binary, &operation, sentences, maximum, progress).await?;
                     ready
                         .send(Ok((link.child.id(), link.startup.clone())))
                         .map_err(|_| Error::Cancelled)?;
@@ -250,6 +318,7 @@ struct Link {
     last_generation: u64,
     validated: Option<(PlaybackClockObservation, Instant)>,
     startup: Startup,
+    progress: Option<ProgressSink>,
 }
 impl Drop for Link {
     fn drop(&mut self) {
@@ -267,6 +336,7 @@ impl Link {
         root: &Operation,
         sentences: u32,
         maximum: u64,
+        progress: Option<ProgressSink>,
     ) -> Result<Self, Error> {
         let began = Instant::now();
         let mut secret = zeroize::Zeroizing::new([0u8; 64]);
@@ -360,6 +430,7 @@ impl Link {
                 pipe_connect_us,
                 ..Startup::default()
             },
+            progress,
         };
         let open_began = Instant::now();
         link.exchange(Action::OpenScript(OpenScript {
@@ -540,6 +611,7 @@ impl Link {
         let mut max_age = 0;
         let mut renewed = Instant::now();
         let mut marks = crate::v561_stream_audio::StartupMarks::default();
+        let mut progress_pump = ProgressPump::default();
         let result = async {
             loop {
                 op.check()?;
@@ -586,6 +658,12 @@ impl Link {
                     clock.state = ClockState::Stopped as i32;
                     publisher.publish(clock, deadline, op.clone())?;
                     let first = first_played.ok_or(Error::ProtocolError)?;
+                    if let (Some(sink), Some(progress)) = (
+                        self.progress.as_ref(),
+                        progress_pump.flush(Instant::now(), &self.receipt, epoch),
+                    ) {
+                        sink(progress);
+                    }
                     let (output_peak_q16, output_rms_q16) =
                         crate::v561_stream_audio::receipt_level(&self.receipt)
                             .map_err(|_| Error::ProtocolError)?;
@@ -697,6 +775,14 @@ impl Link {
                             .get_or_insert(began.elapsed().as_millis() as u64);
                     }
                 }
+                // Mid-playback receipt snapshot for the live output meter.
+                // The receipt is MAC-authenticated and level-validated inside
+                // `exchange`; the pump drops duplicates and rate-limits to
+                // one update per interval so the event channel never floods.
+                let progress = progress_pump.due(Instant::now(), &self.receipt, epoch);
+                if let (Some(sink), Some(progress)) = (self.progress.as_ref(), progress) {
+                    sink(progress);
+                }
                 if poll_delay {
                     let wait_began = Instant::now();
                     tokio::time::sleep(Duration::from_millis(10)).await;
@@ -717,6 +803,100 @@ impl Link {
             return Err(Error::OutcomeUnknown);
         }
         result
+    }
+}
+#[cfg(test)]
+mod progress_tests {
+    use super::*;
+    fn receipt(samples: u64, played: u64, peak: Option<u32>, rms: Option<u32>) -> Receipt {
+        Receipt {
+            received_samples: samples,
+            played_samples: played,
+            output_peak_q16: peak,
+            output_rms_q16: rms,
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn progress_emits_first_snapshot_and_throttles_without_changes() {
+        let mut pump = ProgressPump::default();
+        let t0 = Instant::now();
+        let first = receipt(2400, 960, Some(16384), Some(8192));
+        assert_eq!(
+            pump.due(t0, &first, 7),
+            Some(Progress {
+                samples: 2400,
+                played_samples: 960,
+                output_peak_q16: Some(16384),
+                output_rms_q16: Some(8192),
+                epoch: 7,
+            })
+        );
+        // Same snapshot: never re-emitted, even after the interval.
+        assert_eq!(pump.due(t0 + Duration::from_millis(10), &first, 7), None);
+        assert_eq!(
+            pump.due(t0 + Duration::from_millis(250), &first, 7),
+            None
+        );
+        // Changed snapshot inside the interval is held back until it elapses.
+        let next = receipt(4800, 2400, Some(20000), Some(9000));
+        assert_eq!(pump.due(t0 + Duration::from_millis(50), &next, 7), None);
+        let emitted = pump
+            .due(t0 + Duration::from_millis(100), &next, 7)
+            .expect("changed snapshot after interval");
+        assert_eq!(emitted.samples, 4800);
+        assert_eq!(emitted.played_samples, 2400);
+        assert_eq!(emitted.output_peak_q16, Some(20000));
+        assert_eq!(emitted.output_rms_q16, Some(9000));
+        // New sentence epoch with identical counts still announces itself.
+        assert_eq!(
+            pump.due(t0 + Duration::from_millis(300), &next, 8)
+                .map(|p| p.epoch),
+            Some(8)
+        );
+    }
+    #[test]
+    fn final_flush_ignores_the_rate_limit_but_not_duplicates() {
+        let mut pump = ProgressPump::default();
+        let t0 = Instant::now();
+        let first = receipt(2400, 480, Some(16384), Some(8192));
+        assert!(pump.due(t0, &first, 3).is_some());
+        assert_eq!(pump.flush(t0 + Duration::from_millis(10), &first, 3), None);
+        let done = receipt(4800, 4800, Some(20000), Some(9000));
+        // Within the throttle window the incremental pump holds it back...
+        assert_eq!(pump.due(t0 + Duration::from_millis(20), &done, 3), None);
+        // ...but the completion flush always reports the last receipt.
+        assert_eq!(
+            pump.flush(t0 + Duration::from_millis(20), &done, 3)
+                .map(|p| (p.samples, p.played_samples)),
+            Some((4800, 4800))
+        );
+    }
+    #[test]
+    fn progress_rejects_unordered_or_malformed_receipt_levels() {
+        let mut pump = ProgressPump::default();
+        let t0 = Instant::now();
+        // Played ahead of sent is never reported.
+        assert_eq!(
+            pump.due(t0, &receipt(100, 101, Some(1), Some(1)), 1),
+            None
+        );
+        // Half a level pair or rms above peak is a protocol fault, skipped here.
+        assert_eq!(
+            pump.due(t0, &receipt(100, 50, Some(100), None), 1),
+            None
+        );
+        assert_eq!(
+            pump.due(t0, &receipt(100, 50, Some(100), Some(101)), 1),
+            None
+        );
+        // Absent level before the first real frame is still a useful progress
+        // update (samples only); the interface keeps "level unavailable".
+        let silent = pump
+            .due(t0, &receipt(0, 0, None, None), 1)
+            .expect("zeros before first write are reported");
+        assert_eq!((silent.samples, silent.played_samples), (0, 0));
+        assert_eq!(silent.output_peak_q16, None);
     }
 }
 #[cfg(test)]
@@ -761,6 +941,131 @@ mod tests {
         )
         .unwrap();
         println!("{}", v);
+    }
+    #[test]
+    #[ignore = "explicit actual output device, synthetic sine PCM, no model calls or avatar acceptance"]
+    fn profile_live_progress_during_real_device_playback() {
+        let binary =
+            std::path::PathBuf::from(std::env::var_os("NAI_AUDIO_BINARY").expect("audio binary"));
+        let op = Operation::model_task(45000).unwrap();
+        let seen: Arc<std::sync::Mutex<Vec<(Instant, Progress)>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink_seen = seen.clone();
+        let mut session = Session::start_with_progress(
+            &binary,
+            op.clone(),
+            1,
+            Some(Arc::new(move |progress: Progress| {
+                sink_seen
+                    .lock()
+                    .unwrap()
+                    .push((Instant::now(), progress));
+            })),
+        )
+        .unwrap();
+        let total = 24000usize;
+        let (mut tx, source) =
+            crate::v561_external_pcm::channel(total as u64, 16, op.clone()).unwrap();
+        let mut pcm = Vec::with_capacity(total);
+        for i in 0..total {
+            let amplitude = if i < total / 2 { 16000.0 } else { 8000.0 };
+            let phase = std::f64::consts::TAU * 440.0 * i as f64 / 24000.0;
+            pcm.push((amplitude * phase.sin()).round() as i16);
+        }
+        for chunk in pcm.chunks(4800) {
+            let mut bytes = Vec::with_capacity(chunk.len() * 2);
+            for sample in chunk {
+                bytes.extend_from_slice(&sample.to_le_bytes());
+            }
+            tx.push(&bytes).unwrap();
+        }
+        tx.finish().unwrap();
+        let (publisher, _clock) = crate::v561_stream_clock::channel();
+        let started = Instant::now();
+        let report = session.handle().play(source, 1, op.clone(), publisher).unwrap();
+        let finished = Instant::now();
+        session.finish().unwrap();
+        assert_eq!(report.samples, 24000);
+        assert_eq!(report.played_samples, 24000);
+        let progress: Vec<(Instant, Progress)> = seen.lock().unwrap().clone();
+        assert!(
+            progress.len() >= 3,
+            "expected repeated live progress, got {}",
+            progress.len()
+        );
+        let first = progress.first().unwrap().0;
+        let last = progress.last().unwrap().0;
+        assert!(
+            finished.duration_since(first) >= Duration::from_millis(500),
+            "progress began too late: {:?} before completion",
+            finished.duration_since(first)
+        );
+        assert!(
+            last.duration_since(first) >= Duration::from_millis(400),
+            "progress did not span playback: {:?}",
+            last.duration_since(first)
+        );
+        assert!(started <= first && last <= finished);
+        assert!(
+            progress.windows(2).all(|pair| {
+                pair[0].1.samples <= pair[1].1.samples
+                    && pair[0].1.played_samples <= pair[1].1.played_samples
+            }),
+            "progress must be monotonic"
+        );
+        assert!(
+            progress
+                .iter()
+                .all(|(_, p)| p.played_samples <= p.samples && p.epoch == 1)
+        );
+        assert!(progress.iter().any(|(_, p)| {
+            p.played_samples > 0 && p.played_samples < 24000 && p.output_peak_q16.is_some()
+        }));
+        let (_, final_progress) = progress.last().unwrap();
+        assert_eq!(final_progress.samples, 24000);
+        assert_eq!(final_progress.played_samples, 24000);
+        assert_eq!(final_progress.output_peak_q16, report.output_peak_q16);
+        assert_eq!(final_progress.output_rms_q16, report.output_rms_q16);
+        let peak = report.output_peak_q16.expect("device peak");
+        let rms = report.output_rms_q16.expect("device rms");
+        assert!((30000..=32768).contains(&peak), "peak {peak}");
+        assert!(rms < peak && rms >= 14000, "rms {rms} peak {peak}");
+        let early = progress.iter().find_map(|(at, p)| {
+            if p.played_samples > 0 && p.played_samples <= 8000 {
+                p.output_rms_q16.map(|rms| (*at, rms))
+            } else {
+                None
+            }
+        });
+        let early = early.expect("a progress update during the loud first half");
+        assert!(
+            early.1 > rms,
+            "cumulative rms should fall as the quieter half plays: {} -> {}",
+            early.1,
+            rms
+        );
+        let rows: Vec<_> = progress
+            .iter()
+            .map(|(at, p)| {
+                serde_json::json!({
+                    "ms_from_start": at.duration_since(started).as_millis(),
+                    "samples": p.samples, "played_samples": p.played_samples,
+                    "output_peak_q16": p.output_peak_q16, "output_rms_q16": p.output_rms_q16,
+                })
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::json!({
+                "scope": "synthetic_sine_actual_device_live_progress_not_voice_or_avatar_acceptance",
+                "model_api_calls": 0,
+                "elapsed_ms": finished.duration_since(started).as_millis(),
+                "progress_updates": rows.len(),
+                "progress": rows,
+                "final_peak_q16": report.output_peak_q16,
+                "final_rms_q16": report.output_rms_q16,
+            })
+        );
     }
     #[test]
     #[ignore = "explicit local device initialization only; no PCM or model calls"]

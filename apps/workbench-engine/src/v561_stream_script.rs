@@ -117,9 +117,13 @@ fn play_script(
         let (w, h) = view.dimensions();
         vec![0; w * h]
     });
-    let mut shared_audio =
-        crate::v561_continuous_session::Session::start(audio, operation.clone(), count)
-            .map_err(|e| e.as_str_name())?;
+    let mut shared_audio = crate::v561_continuous_session::Session::start_with_progress(
+        audio,
+        operation.clone(),
+        count,
+        session.progress_callback(),
+    )
+    .map_err(|e| e.as_str_name())?;
     let audio_handle = shared_audio.handle();
     let mut gpu = session
         .gpu_script(

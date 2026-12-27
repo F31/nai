@@ -2,6 +2,7 @@
 use crate::{
     v561_avatar_stream::Resident,
     v561_avatar_worker::Config,
+    v561_continuous_session::ProgressSink,
     v561_external_pcm,
     v561_pcm_gate::PcmGate,
     v561_stream_audio, v561_stream_clock,
@@ -235,6 +236,7 @@ pub struct PreparedSession {
     next: u64,
     content_context: [u8; 32],
     output_observer: Option<OutputSender>,
+    progress: Option<ProgressSink>,
     pub ready_ms: u64,
     pub preparation_ms: u128,
     pub worker_pid: u32,
@@ -379,10 +381,19 @@ impl PreparedSession {
             next: 0,
             content_context,
             output_observer: None,
+            progress: None,
             ready_ms,
             preparation_ms,
             worker_pid,
         })
+    }
+    /// Receives throttled mid-playback receipt progress for the sessions this
+    /// session starts; the host sets it per request and clears it afterwards.
+    pub fn set_progress(&mut self, progress: Option<ProgressSink>) {
+        self.progress = progress;
+    }
+    pub(crate) fn progress_callback(&self) -> Option<ProgressSink> {
+        self.progress.clone()
     }
     pub fn available(&self) -> bool {
         self.owner.as_ref().is_some_and(Resident::available)

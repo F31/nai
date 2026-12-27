@@ -128,6 +128,42 @@ test('device level contract flows from output device receipt to live event', () 
   assert.doesNotMatch(backend, /fn v561_[a-z_]*level/);
 });
 
+test('mid-play progress snapshots drive the live level meter and partial sample count', () => {
+  const m = loadLevelModel();
+  const progressView = {
+    kind: 1, code: 'PLAYING_PREPARED', busy: true,
+    samples: '48000', playedSamples: '12000',
+    outputPeakQ16: 16384, outputRmsQ16: 8192,
+  };
+  assert.deepEqual(m.deviceSamples(progressView), {available: true, percent: 25, text: '设备采样 已播 12000 / 48000'});
+  const level = m.deviceLevel(progressView);
+  assert.equal(level.available, true);
+  assert.equal(level.text, '设备电平 峰值 -12.0 dBFS · RMS -18.1 dBFS');
+  assert.equal(level.peakPercent, 25);
+  const session = fs.readFileSync(path.join('apps', 'workbench-engine', 'src', 'v561_continuous_session.rs'), 'utf8');
+  assert.match(session, /pub type ProgressSink = Arc<dyn Fn\(Progress\) \+ Send \+ Sync>;/);
+  assert.match(session, /const PROGRESS_INTERVAL: Duration = Duration::from_millis\(100\);/);
+  assert.match(session, /struct ProgressPump/);
+  assert.match(session, /pub fn start_with_progress/);
+  assert.match(session, /sink\(progress\);/);
+  assert.match(session, /profile_live_progress_during_real_device_playback/);
+  const output = fs.readFileSync(path.join('apps', 'workbench-engine', 'src', 'v561_stream_output.rs'), 'utf8');
+  assert.match(output, /pub fn set_progress/);
+  assert.match(output, /fn progress_callback/);
+  const script = fs.readFileSync(path.join('apps', 'workbench-engine', 'src', 'v561_stream_script.rs'), 'utf8');
+  assert.match(script, /Session::start_with_progress\(/);
+  assert.match(script, /session\.progress_callback\(\)/);
+  const plan = fs.readFileSync(path.join('apps', 'workbench-engine', 'src', 'v561_prepared_plan.rs'), 'utf8');
+  assert.match(plan, /session\.progress_callback\(\)/);
+  const control = fs.readFileSync(path.join('apps', 'workbench-engine', 'src', 'v561_live_control.rs'), 'utf8');
+  assert.match(control, /fn progress_sink/);
+  assert.match(control, /set_progress\(Some\(progress_sink\(/);
+  assert.match(control, /output_peak_q16: progress\.output_peak_q16/);
+  assert.equal((control.match(/set_progress\(None\)/g) || []).length, 3);
+  assert.match(control, /move \|\| prepared_code/);
+  assert.match(control, /"PLAYING_PREPARED"/);
+});
+
 test('walkthrough asserts the unavailable level state and keeps a closed command surface', () => {
   const pages = fs.readFileSync(path.join('scripts', 'check-v561-pages.mjs'), 'utf8');
   assert.match(pages, /document\.querySelectorAll\('\.meter, \.waves'\)\.length/);

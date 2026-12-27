@@ -341,6 +341,7 @@ fn play_inner(
         operation.clone(),
         (end - start_sentence) as u32,
         samples,
+        session.progress_callback(),
     )
     .map_err(|e| e.as_str_name())?;
     let handle = device.handle();

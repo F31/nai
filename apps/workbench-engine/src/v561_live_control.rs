@@ -201,6 +201,52 @@ fn paint_idle(
     );
     Ok(())
 }
+/// Builds a play-progress sink that forwards throttled receipt snapshots as
+/// busy playing events on the existing event stream. The active play code is
+/// preserved so interjection/FAQ checks keep treating the view as playing;
+/// `offset` shifts resumed-sentence progress to the reply's cumulative totals.
+#[cfg(windows)]
+#[allow(clippy::too_many_arguments)]
+fn progress_sink(
+    output: mpsc::SyncSender<Event>,
+    obs_port: Option<u32>,
+    request_sequence: u64,
+    code: impl Fn() -> &'static str + Send + Sync + 'static,
+    visual_prepared: bool,
+    tts_prepared: bool,
+    content_prepared: bool,
+    worker_pid: u64,
+    offset: Option<Arc<AtomicU64>>,
+) -> crate::v561_continuous_session::ProgressSink {
+    Arc::new(move |progress| {
+        if progress.played_samples > progress.samples {
+            return;
+        }
+        let offset = offset
+            .as_ref()
+            .map_or(0, |value| value.load(Ordering::Acquire));
+        let samples = progress.samples.saturating_add(offset);
+        let played = progress.played_samples.saturating_add(offset);
+        let _ = output.try_send(Event {
+            obs_port,
+            version: 1,
+            request_sequence,
+            kind: Kind::Starting as i32,
+            code: code().into(),
+            busy: true,
+            visual_prepared,
+            tts_prepared,
+            content_prepared,
+            worker_pid,
+            samples: Some(samples),
+            played_samples: Some(played),
+            output_peak_q16: progress.output_peak_q16,
+            output_rms_q16: progress.output_rms_q16,
+            epoch: progress.epoch,
+            ..Default::default()
+        });
+    })
+}
 #[cfg(windows)]
 pub fn run(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), &'static str> {
     run_inner(profile, audio, artifacts).map_err(|_| "SESSION_CONTROL_FAILED")
@@ -866,13 +912,14 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                     } else {
                         None
                     };
+                    let prepared_code = if obs.is_some() {
+                        "PLAYING_PREPARED_OBS"
+                    } else {
+                        "PLAYING_PREPARED"
+                    };
                     send(
                         Kind::Starting,
-                        if obs.is_some() {
-                            "PLAYING_PREPARED_OBS"
-                        } else {
-                            "PLAYING_PREPARED"
-                        },
+                        prepared_code,
                         request.sequence,
                         true,
                         &session,
@@ -886,6 +933,26 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                         )
                         .map_err(|_| ())?,
                     );
+                    let prepared_flags = {
+                        let prepared = session.as_ref().ok_or(())?;
+                        (
+                            prepared.available(),
+                            voice_ready.load(Ordering::Acquire),
+                            content_ready.load(Ordering::Acquire),
+                            u64::from(prepared.worker_pid),
+                        )
+                    };
+                    session.as_mut().ok_or(())?.set_progress(Some(progress_sink(
+                        output.clone(),
+                        obs_port,
+                        request.sequence,
+                        move || prepared_code,
+                        prepared_flags.0,
+                        prepared_flags.1,
+                        prepared_flags.2,
+                        prepared_flags.3,
+                        None,
+                    )));
                     let outcome = crate::v561_prepared_plan::play_observed(
                         content.as_ref().ok_or(())?.clone(),
                         &key.map_err(|_| ())?,
@@ -900,6 +967,9 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                         0,
                         obs,
                     );
+                    if let Some(prepared) = session.as_mut() {
+                        prepared.set_progress(None);
+                    }
                     let output_unavailable = outcome
                         .as_ref()
                         .err()
@@ -1047,7 +1117,23 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                 });
                 let worker_pid = session.as_ref().map_or(0, |s| u64::from(s.worker_pid));
                 let answer_announced = std::cell::Cell::new(false);
+                let reply_code = if kind == Command::Ask {
+                    "GENERATING_ANSWER"
+                } else {
+                    "REPLY_TEXT"
+                };
+                // While the answer plays the active code above stays in
+                // force; after the answer receipt the resumed narration plays
+                // prepared assets, so progress continues under that code with
+                // the answer's samples as the cumulative offset.
+                let reply_resumed = Arc::new(AtomicBool::new(false));
+                let reply_offset = Arc::new(AtomicU64::new(0));
                 let answer_played = |report: &serde_json::Value| {
+                    reply_offset.store(
+                        report["samples"].as_u64().unwrap_or(0),
+                        Ordering::Release,
+                    );
+                    reply_resumed.store(true, Ordering::Release);
                     output
                         .try_send(Event {
                             obs_port,
@@ -1075,6 +1161,34 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                     answer_announced.set(true);
                     Ok(())
                 };
+                let reply_flags = {
+                    let held = session.as_ref().ok_or(())?;
+                    (
+                        held.available(),
+                        voice_ready.load(Ordering::Acquire),
+                        content_ready.load(Ordering::Acquire),
+                        worker_pid,
+                    )
+                };
+                let answer_code = reply_resumed.clone();
+                let offset = reply_offset.clone();
+                session.as_mut().ok_or(())?.set_progress(Some(progress_sink(
+                    output.clone(),
+                    obs_port,
+                    request.sequence,
+                    move || {
+                        if answer_code.load(Ordering::Acquire) {
+                            "PLAYING_PREPARED"
+                        } else {
+                            reply_code
+                        }
+                    },
+                    reply_flags.0,
+                    reply_flags.1,
+                    reply_flags.2,
+                    reply_flags.3,
+                    Some(offset),
+                )));
                 let outcome = match keys {
                     Ok(keys) => crate::v561_reply_playback::execute(
                         crate::v561_reply_playback::Context {
@@ -1107,6 +1221,9 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                     ),
                     Err(_) => Err("RESUME_IDENTITY_CHANGED".into()),
                 };
+                if let Some(held) = session.as_mut() {
+                    held.set_progress(None);
+                }
                 let failure = outcome
                     .as_ref()
                     .err()
@@ -1182,6 +1299,26 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                     generation.clone(),
                     expected,
                 )?;
+                let start_flags = {
+                    let held = session.as_ref().ok_or(())?;
+                    (
+                        held.available(),
+                        voice_ready.load(Ordering::Acquire),
+                        content_ready.load(Ordering::Acquire),
+                        u64::from(held.worker_pid),
+                    )
+                };
+                session.as_mut().ok_or(())?.set_progress(Some(progress_sink(
+                    output.clone(),
+                    obs_port,
+                    request.sequence,
+                    || "PLAYING",
+                    start_flags.0,
+                    start_flags.1,
+                    start_flags.2,
+                    start_flags.3,
+                    None,
+                )));
                 let outcome = crate::v561_stream_script::play(
                     session.as_mut().ok_or(())?,
                     tts.clone(),
@@ -1191,6 +1328,9 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                     p.prefill_samples,
                     op.clone(),
                 );
+                if let Some(held) = session.as_mut() {
+                    held.set_progress(None);
+                }
                 let output_unavailable = outcome
                     .as_ref()
                     .err()
@@ -1266,6 +1406,80 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn progress_events_are_busy_playing_updates_with_valid_level_pairs() {
+        use crate::v561_continuous_session::Progress;
+        let (tx, rx) = mpsc::sync_channel(4);
+        let sink = progress_sink(
+            tx,
+            Some(9444),
+            5,
+            || "PLAYING_PREPARED",
+            true,
+            true,
+            true,
+            7,
+            None,
+        );
+        sink(Progress {
+            samples: 4800,
+            played_samples: 2400,
+            output_peak_q16: Some(16384),
+            output_rms_q16: Some(8192),
+            epoch: 3,
+        });
+        let mut event = rx.try_recv().expect("progress event");
+        event.sequence = 9;
+        assert!(v561_live_validation::event(&event, 8));
+        assert_eq!(event.kind, Kind::Starting as i32);
+        assert!(event.busy);
+        assert_eq!(event.code, "PLAYING_PREPARED");
+        assert_eq!(event.samples, Some(4800));
+        assert_eq!(event.played_samples, Some(2400));
+        assert_eq!(event.output_peak_q16, Some(16384));
+        assert_eq!(event.output_rms_q16, Some(8192));
+        assert_eq!(event.epoch, 3);
+        assert_eq!(event.request_sequence, 5);
+    }
+    #[cfg(windows)]
+    #[test]
+    fn progress_events_apply_reply_offset_and_drop_unordered_counts() {
+        use crate::v561_continuous_session::Progress;
+        let (tx, rx) = mpsc::sync_channel(4);
+        let offset = Arc::new(AtomicU64::new(12000));
+        let sink = progress_sink(
+            tx,
+            None,
+            8,
+            || "PLAYING_PREPARED",
+            true,
+            true,
+            true,
+            7,
+            Some(offset),
+        );
+        sink(Progress {
+            samples: 100,
+            played_samples: 101,
+            output_peak_q16: None,
+            output_rms_q16: None,
+            epoch: 1,
+        });
+        assert!(rx.try_recv().is_err());
+        sink(Progress {
+            samples: 960,
+            played_samples: 480,
+            output_peak_q16: Some(0),
+            output_rms_q16: Some(0),
+            epoch: 1,
+        });
+        let mut event = rx.try_recv().expect("progress event");
+        assert_eq!(event.samples, Some(12960));
+        assert_eq!(event.played_samples, Some(12480));
+        event.sequence = 20;
+        assert!(v561_live_validation::event(&event, 19));
+    }
     #[test]
     fn automatic_revocation_reaches_waiting_media_children_without_revoking_narration() {
         let now = Instant::now();
