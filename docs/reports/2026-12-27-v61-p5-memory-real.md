@@ -98,4 +98,6 @@
 
 ## 6. 提交与 CI
 
-- 待提交推送后回填。
+- 提交 `553018a`（`chore(openspec): archive persist-story-and-viewer-memory after real-host evidence`，12 文件 +828 −15，含 4 项 rename）已推送 `62859ab..553018a`。
+- CI run `52132305387`（head `553018a8a93bccd0e9078b2b993b23c39a557732`，40 位与本地一致）双平台 `completed/success`：Ubuntu `15:45:01Z→15:52:35Z`、Windows `15:45:03Z→16:13:05Z`，各 22 步 `BAD []`；step 12「Workbench engineering scope」双平台 success（Ubuntu `15:45:58Z→15:51:39Z` / Windows `15:46:57Z→16:03:34Z`）。稀疏观测窗口 `15:45:11Z→16:21:47Z`（4 分钟间隔），完成态三次读到（`16:13:34Z`、`16:17:39Z`、`16:21:43Z`，age 1716/1961/2205），窗口内无配额提示。
+- 本机 `cargo xtask check --profile workbench` 的 symlink 限制不变（`os error 1314`），CI 同参 step 12 双平台通过为真实读数。
