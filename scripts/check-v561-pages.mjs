@@ -139,6 +139,134 @@ const measureExpression = `(() => {
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+// Real native-host scenario for the unified unsaved-leave guard
+// (workbench-navigation "未保存离开"): edit a TTS draft, leave via the rail,
+// cancel (keeps draft and focus), trigger via a model tab, fail a save
+// (stays on page with the error), discard (navigates and drops the draft),
+// then edit again, save and leave (navigates and persists across reload).
+async function runGuardScenario(cdp) {
+  try {
+    const first = await cdp.evaluate(`(async () => {
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+      const byText = (root, text) => [...root.querySelectorAll('button')].find(b => b.textContent.trim() === text);
+      const setInput = (el, value) => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
+        el.dispatchEvent(new Event('input', {bubbles: true}));
+      };
+      const heading = () => { const h = document.querySelector('.panel .title h1'); return h ? h.textContent.trim() : null; };
+      const modal = () => document.querySelector('.modal-layer');
+      const rail = label => [...document.querySelectorAll('#side .rail button')].find(b => b.textContent.trim() === label);
+      rail('设置').click(); await sleep(350);
+      byText(document.querySelector('.subnav'), '模型配置').click(); await sleep(350);
+      const ttsTab = [...document.querySelectorAll('[role="tab"]')].find(b => b.textContent.trim() === 'TTS 语音模型');
+      if (ttsTab) ttsTab.click();
+      await sleep(500);
+      const nameInput = document.querySelector('#tts-profile-name');
+      const modelInput = document.querySelector('#tts-voice-model');
+      const initial = {heading: heading(), name: nameInput ? nameInput.value : null, model: modelInput ? modelInput.value : null};
+      if (!nameInput || !modelInput) return {ok: false, error: 'TTS inputs missing', initial};
+      setInput(nameInput, '守卫测试配置');
+      await sleep(150);
+      const plan = rail('方案');
+      plan.focus();
+      window.__guardFocus = plan;
+      plan.click();
+      await sleep(350);
+      const dialog1 = modal();
+      const cancelShown = !!dialog1 && dialog1.textContent.includes('未保存的修改') && dialog1.textContent.includes('语音模型配置');
+      const stayed = heading() === '模型配置';
+      const kept = document.querySelector('#tts-profile-name')?.value === '守卫测试配置';
+      if (dialog1) byText(dialog1, '取消').click();
+      await sleep(300);
+      const cancelClosed = !modal();
+      const draftKept = document.querySelector('#tts-profile-name')?.value === '守卫测试配置';
+      const focusRestored = document.activeElement === window.__guardFocus;
+      const llmTab = [...document.querySelectorAll('[role="tab"]')].find(b => b.textContent.trim() === 'LLM 文本模型');
+      if (llmTab) llmTab.click();
+      await sleep(350);
+      const tabDialog = modal();
+      const tabDialogOk = !!tabDialog && tabDialog.textContent.includes('未保存的修改');
+      const selectedTab = [...document.querySelectorAll('[role="tab"]')].find(b => b.getAttribute('aria-selected') === 'true');
+      const tabUnchanged = selectedTab?.textContent.trim() === 'TTS 语音模型';
+      if (tabDialog) byText(tabDialog, '取消').click();
+      await sleep(300);
+      const tabCancelClosed = !modal();
+      setInput(document.querySelector('#tts-voice-model'), '');
+      await sleep(150);
+      plan.focus();
+      plan.click();
+      await sleep(350);
+      const dialog2 = modal();
+      let failureError = null;
+      if (dialog2) {
+        byText(dialog2, '保存并离开').click();
+        await sleep(900);
+        const alert = modal() ? modal().querySelector('[role="alert"]') : null;
+        failureError = alert ? alert.textContent.trim() : null;
+      }
+      const failureStayed = !!modal() && heading() === '模型配置';
+      if (modal()) byText(modal(), '放弃并离开').click();
+      await sleep(450);
+      const discardedHeading = heading();
+      rail('设置').click(); await sleep(350);
+      byText(document.querySelector('.subnav'), '模型配置').click(); await sleep(500);
+      const restoredName = document.querySelector('#tts-profile-name')?.value ?? null;
+      const restoredModel = document.querySelector('#tts-voice-model')?.value ?? null;
+      const ok = cancelShown && stayed && kept && cancelClosed && draftKept && focusRestored
+        && tabDialogOk && tabUnchanged && tabCancelClosed && failureStayed
+        && discardedHeading === '直播方案' && restoredName === initial.name && restoredModel === initial.model;
+      return {ok, initial, cancelShown, stayed, kept, cancelClosed, draftKept, focusRestored,
+        tabDialogOk, tabUnchanged, tabCancelClosed, failureStayed, failureError, discardedHeading, restoredName, restoredModel};
+    })()`);
+    const second = await cdp.evaluate(`(async () => {
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+      const byText = (root, text) => [...root.querySelectorAll('button')].find(b => b.textContent.trim() === text);
+      const setInput = (el, value) => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
+        el.dispatchEvent(new Event('input', {bubbles: true}));
+      };
+      const heading = () => { const h = document.querySelector('.panel .title h1'); return h ? h.textContent.trim() : null; };
+      const modal = () => document.querySelector('.modal-layer');
+      const rail = label => [...document.querySelectorAll('#side .rail button')].find(b => b.textContent.trim() === label);
+      const nameInput = document.querySelector('#tts-profile-name');
+      if (!nameInput) return {ok: false, error: 'TTS name input missing'};
+      setInput(nameInput, '夜航守卫验证');
+      await sleep(150);
+      rail('方案').click();
+      await sleep(350);
+      const dialog = modal();
+      const dialogShown = !!dialog && dialog.textContent.includes('未保存的修改');
+      let saveError = null;
+      if (dialog) {
+        byText(dialog, '保存并离开').click();
+        const deadline = Date.now() + 4000;
+        while (Date.now() < deadline && (modal() || heading() !== '直播方案')) await sleep(120);
+        const alert = modal() ? modal().querySelector('[role="alert"]') : null;
+        saveError = alert ? alert.textContent.trim() : null;
+      }
+      const navigated = !modal() && heading() === '直播方案';
+      rail('设置').click(); await sleep(350);
+      byText(document.querySelector('.subnav'), '模型配置').click(); await sleep(700);
+      const select = document.querySelector('#tts-profile');
+      const hasOption = !!select && [...select.options].some(option => option.value === '夜航守卫验证');
+      if (hasOption) {
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, '夜航守卫验证');
+        select.dispatchEvent(new Event('change', {bubbles: true}));
+        await sleep(300);
+      }
+      const persistedName = document.querySelector('#tts-profile-name')?.value ?? null;
+      const persisted = hasOption && persistedName === '夜航守卫验证';
+      return {ok: dialogShown && navigated && persisted, dialogShown, navigated, saveError, hasOption, persistedName, persisted};
+    })()`);
+    const ok = !!first.ok && !!second.ok;
+    console.log(`[webview2] unsaved-leave guard: ${ok ? 'ok' : 'FAIL'} ${JSON.stringify({first, second})}`);
+    return {ok, first, second};
+  } catch (error) {
+    console.log(`[webview2] unsaved-leave guard: FAIL(${error.message})`);
+    return {ok: false, error: error.message};
+  }
+}
+
 function freePort() {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -398,7 +526,8 @@ async function runOnCdp(cdp, url, hostLabel, results) {
     }
   }
   console.log(`[${hostLabel}] runtime exceptions: ${exceptions.length}${exceptions.length ? ' -> ' + exceptions.slice(0, 3).join('; ') : ''}`);
-  return exceptions;
+  const guard = hostLabel === 'webview2' ? await runGuardScenario(cdp) : null;
+  return {exceptions, guard};
 }
 
 async function runBrowser(results) {
@@ -415,7 +544,7 @@ async function runBrowser(results) {
     const version = await browserVersion(port);
     const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
     try {
-      const exceptions = await runOnCdp(cdp, `http://127.0.0.1:${httpPort}/v561-voice.html`, 'browser', results);
+      const {exceptions, guard} = await runOnCdp(cdp, `http://127.0.0.1:${httpPort}/v561-voice.html`, 'browser', results);
       const modalMute = await cdp.evaluate(`(async () => {
         const guide = document.querySelector('.headtools .demoLabel');
         if (!guide) return {opened: false, triggered: false, modalKept: false};
@@ -435,7 +564,7 @@ async function runBrowser(results) {
       })()`);
       const modalMuteOk = modalMute.opened && modalMute.triggered && modalMute.modalKept;
       console.log(`[browser] Alt+M with modal open: ${modalMuteOk ? 'ok' : 'FAIL'} ${JSON.stringify(modalMute)}`);
-      return {host: 'browser', status: modalMuteOk ? 'completed' : 'failed', browserVersion: version, exceptions, modalMute};
+      return {host: 'browser', status: modalMuteOk && (!guard || guard.ok) ? 'completed' : 'failed', browserVersion: version, exceptions, modalMute, guard};
     } finally {
       cdp.close();
     }
@@ -479,8 +608,8 @@ async function runWebView2(results) {
     const version = await browserVersion(port);
     const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
     try {
-      const exceptions = await runOnCdp(cdp, null, 'webview2', results);
-      return {host: 'webview2', status: exit ? 'failed' : 'completed', browserVersion: version, exceptions, targetUrl: target.url};
+      const {exceptions, guard} = await runOnCdp(cdp, null, 'webview2', results);
+      return {host: 'webview2', status: !exit && (!guard || guard.ok) ? 'completed' : 'failed', browserVersion: version, exceptions, targetUrl: target.url, guard};
     } finally {
       cdp.close();
     }
@@ -508,7 +637,7 @@ if (host === 'webview2' || host === 'both') hosts.push(await runWebView2(results
 const summary = {generatedAt: new Date().toISOString(), dist, exe, pages: PAGES.map(p => p.name), hosts, results};
 fs.writeFileSync(jsonOut, JSON.stringify(summary, null, 2));
 console.log(`results: ${jsonOut}`);
-const failed = hosts.some(h => h.status !== 'completed') || results.some(r => (r.failures || []).length) || hosts.some(h => (h.exceptions || []).length);
+const failed = hosts.some(h => h.status !== 'completed') || results.some(r => (r.failures || []).length) || hosts.some(h => (h.exceptions || []).length) || hosts.some(h => h.guard && !h.guard.ok);
 console.log(`pages: ${results.filter(r => !(r.failures || []).length).length}/${results.length} clean; hosts=${hosts.map(h => h.host + ':' + h.status).join(',')}`);
 process.exitCode = failed ? 1 : 0;
 

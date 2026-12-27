@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { native, message } from './core';
 import { useSession } from './session';
 import { useGo } from './nav';
+import { useLeave } from './guard';
 import { Card, Choice, Icon, Line, Note, PageTitle, Tabs, Tag } from './ui';
 import {
     AuditionTiming, ChatConnections, DanmakuBridgeSettings, DouyinReplay, FaqDrill, FaqPreview,
@@ -124,10 +125,12 @@ type ModelTab = typeof MODEL_TABS[number][0];
 const ROUTE_NOTE = '任务到模型的用途路由尚未接入；当前固定使用已保存的默认文本模型。';
 
 export function ModelsPage() {
+    const leave = useLeave();
     const [tab, setTab] = useState<ModelTab>('tts');
     return <>
         <PageTitle title="模型配置" />
-        <Tabs label="模型类型" items={MODEL_TABS} value={tab} onChange={setTab} />
+        <Tabs label="模型类型" items={MODEL_TABS} value={tab}
+            onChange={next => { if (next !== tab) leave(() => setTab(next)); }} />
         <div className="col" style={{marginTop: 16}}>
             {tab === 'tts' && <TtsSettings />}
             {tab === 'llm' && <SemanticSettings />}

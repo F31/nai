@@ -1,7 +1,9 @@
 // V6.1 night studio shell: left rail, header safety cluster and page routing.
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Kind } from '../../../../packages/contracts-ts/src/generated/v561/live_session';
 import { errors, message, native } from './core';
+import { createDraftHub, savePending, type DraftGuard } from './draft';
+import { DraftContext, LeaveContext } from './guard';
 import { useNightSession, useSession } from './session';
 import { ICONS, NAMES, RAIL, NavContext, railOf } from './nav';
 import { Emblem, Icon, Modal, Tag } from './ui';
@@ -40,22 +42,77 @@ export function NightApp() {
     return <Provider value={session}><Shell /></Provider>;
 }
 
+type Leaving = {guards: DraftGuard[]; proceed: () => void; focus: HTMLElement | null};
+
+function scrollTop() {
+    window.scrollTo(0, 0);
+    document.querySelector('main')?.scrollTo(0, 0);
+}
+
 function Shell() {
     const s = useSession();
     const [page, setPage] = useState(0);
     const [modal, setModal] = useState<ShellModal>(null);
+    const [hub] = useState(createDraftHub);
+    const [leaving, setLeaving] = useState<Leaving | null>(null);
+    const [saving, setSaving] = useState(false);
+    const [saveError, setSaveError] = useState<string | null>(null);
     const trialing = s.trial !== undefined;
     const current = trialing ? 2 : page;
     const group = railOf(current);
     const safetyAlert = s.safety.alert;
+    const leave = useCallback((proceed: () => void) => {
+        const guards = hub.pending();
+        if (guards.length === 0) {
+            proceed();
+            return;
+        }
+        const active = typeof document !== 'undefined' ? document.activeElement : null;
+        setSaveError(null);
+        setLeaving({guards, proceed, focus: active && typeof (active as HTMLElement).focus === 'function' ? active as HTMLElement : null});
+    }, [hub]);
+    function cancelLeave() {
+        if (saving) return;
+        const focus = leaving?.focus;
+        setLeaving(null);
+        setSaveError(null);
+        if (focus) setTimeout(() => focus.focus(), 0);
+    }
+    function discardAndLeave() {
+        if (!leaving || saving) return;
+        const {proceed} = leaving;
+        setLeaving(null);
+        setSaveError(null);
+        proceed();
+    }
+    async function saveAndLeave() {
+        if (!leaving || saving) return;
+        setSaving(true);
+        setSaveError(null);
+        const result = await savePending(leaving.guards);
+        setSaving(false);
+        if (!result.ok) {
+            setSaveError(result.error || '保存失败，尚未离开。');
+            return;
+        }
+        const {proceed} = leaving;
+        setLeaving(null);
+        proceed();
+    }
     function go(next: number) {
-        setPage(next);
-        setModal(null);
-        window.scrollTo(0, 0);
-        document.querySelector('main')?.scrollTo(0, 0);
+        if (next === current && !trialing) {
+            setModal(null);
+            scrollTop();
+            return;
+        }
+        leave(() => {
+            setPage(next);
+            setModal(null);
+            scrollTop();
+        });
     }
 
-    return <NavContext.Provider value={go}>
+    return <DraftContext.Provider value={hub}><NavContext.Provider value={go}><LeaveContext.Provider value={leave}>
         <aside id="side" role="navigation" aria-label="主导航">
             <button className="logo" onClick={() => go(0)} title="nai Studio">
                 <Emblem /><strong>nai</strong>
@@ -172,6 +229,16 @@ function Shell() {
                 <button onClick={() => go(10)}>系统设置</button>
             </div>
         </Modal>}
+        {leaving && <Modal title="未保存的修改" onClose={cancelLeave}>
+            <p>以下内容有尚未保存的编辑：{leaving.guards.map(guard => guard.label).join('、')}。</p>
+            {saveError && <p role="alert" className="banner alert">{saveError}</p>}
+            <p className="hint">选择「保存并离开」会先保存以上内容，保存失败将停留本页；选择「放弃并离开」会丢弃草稿；取消则保留全部草稿与焦点。</p>
+            <div className="actions">
+                <button className="solid" disabled={saving} onClick={() => void saveAndLeave()}>{saving ? '正在保存…' : '保存并离开'}</button>
+                <button disabled={saving} onClick={discardAndLeave}>放弃并离开</button>
+                <button disabled={saving} onClick={cancelLeave}>取消</button>
+            </div>
+        </Modal>}
         <div className="toast" hidden={!s.toastText}>{s.toastText}</div>
-    </NavContext.Provider>;
+    </LeaveContext.Provider></NavContext.Provider></DraftContext.Provider>;
 }

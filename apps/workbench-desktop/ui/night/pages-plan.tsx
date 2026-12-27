@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useSession } from './session';
 import { useGo } from './nav';
+import { useLeave } from './guard';
 import { Card, Choice, Icon, Line, Modal, Note, PageTitle, Tabs, Tag } from './ui';
 import { ConversationSettings, GiftThanksSettings, SavedScene, SevenDomainMemoryPanel, UnattendedSafetyPanel } from './panels';
 
@@ -109,10 +110,12 @@ type PolicyTab = typeof POLICY_TABS[number][0];
 export function PolicyPage() {
     const s = useSession();
     const go = useGo();
+    const leave = useLeave();
     const [tab, setTab] = useState<PolicyTab>('basic');
     return <>
         <PageTitle title="自主直播策略" />
-        <Tabs label="策略页签" items={POLICY_TABS} value={tab} onChange={setTab} />
+        <Tabs label="策略页签" items={POLICY_TABS} value={tab}
+            onChange={next => { if (next !== tab) leave(() => setTab(next)); }} />
         <div className="col" style={{marginTop: 16}}>
             {tab === 'basic' && <Card title="运行概览">
                 <Line label="当前状态"><Tag tone="vio">{s.sayState}</Tag></Line>

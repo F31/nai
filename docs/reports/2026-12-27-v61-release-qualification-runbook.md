@@ -105,3 +105,4 @@
 - 操作员运行 `NAI_V561_WEBVIEW2_EXTRA_ARGS=--no-sandbox node scripts/check-v561-viewports.mjs --host both --out <目录>` 不变；脚本内 `live` 页对应「场控 → 直播工作台」、`settings` 页对应「设置 → 直播平台」，布局选择器为 `.nightgrid`（原 `.live-grid`/`.live-navigation` 已删除）。
 - 新壳中已交付面板的整体迁入，未改变任何命令契约与安全许可；`build.rs`/`permissions/v561-voice.toml` 仅补开放已注册的 11 条命令（`allow-v561-voice-control` 31 条）。§4 剩余操作员任务清单与 34 ACC 状态不变。
 - 重构提交 `f43ee36` 的 CI run `52007426996` 双平台 `completed/success`（Ubuntu 20:55:50Z→21:06:57Z、Windows 20:55:50Z→21:23:33Z，各 22 步 `BAD []`，step 12「Workbench engineering scope」双平台 success），9.1 重构后复测 36/36 与 CI 同参门控均有真实读数。
+- 「未保存离开」已由外壳统一守卫补齐（详见 [统一未保存离开守卫](2026-12-27-v61-unsaved-leave-guard.md)）：`draft.ts`/`guard.tsx` + 外壳「未保存的修改」弹层（保存并离开 / 放弃并离开 / 取消，取消保留草稿与焦点，保存失败不离开），TTS、LLM、直播平台接入与弹幕桥、评论互动、互动致谢、已确认 FAQ 共 7 个面板接线，策略/模型页签切换同样拦截；`check-v561-pages.mjs --host webview2` 的 `guard.ok` 为真实 WebView2 场景读数。操作员命令与 34 ACC 不变。

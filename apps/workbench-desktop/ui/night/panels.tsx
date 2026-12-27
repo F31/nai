@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Event as AuditionEvent, Kind as AuditionKind } from '../../../../packages/contracts-ts/src/generated/v561/audition_control';
 import timedReplayExample from '../../../../tests/v561/fixtures/douyin-timed-replay.json';
 import { native, message, monotonicNow } from './core';
+import { useDraftGuard, useLeave } from './guard';
 
 type TrialResult = {answer: string; status: string; samples?: number; timing?: AuditionEvent['timing']};
 export function AuditionTiming({timing}: {timing: AuditionEvent['timing']}) {
@@ -270,6 +271,7 @@ export function TtsSettings() {
     const [catalog, setCatalog] = useState<Catalog>({active: null, models: {}});
     const [name, setName] = useState('');
     const [draft, setDraft] = useState(empty);
+    const [baseline, setBaseline] = useState<{name: string; draft: Draft}>({name: '', draft: empty});
     const [busy, setBusy] = useState(false);
     const [feedback, setFeedback] = useState<{text: string; failed: boolean}>();
     const [voiceChoices, setVoiceChoices] = useState<string[] | null>(null);
@@ -284,8 +286,10 @@ export function TtsSettings() {
         : error === 'TTS_CONFIG_IO' ? '无法读取或保存语音配置。' : message(error);
 
     function edit(next: string, models = catalog.models) {
+        const loaded = Object.hasOwn(models, next) ? models[next] : empty;
         setName(next);
-        setDraft(Object.hasOwn(models, next) ? models[next] : empty);
+        setDraft(loaded);
+        setBaseline({name: next, draft: loaded});
         setFeedback(undefined);
         setVoiceChoices(null);
     }
@@ -324,8 +328,8 @@ export function TtsSettings() {
         return () => { active = false; };
     }, []);
 
-    async function apply(action: 'check' | 'save' | 'activate') {
-        if (!native || busy) return;
+    async function apply(action: 'check' | 'save' | 'activate'): Promise<{ok: boolean; error?: string}> {
+        if (!native || busy) return {ok: false, error: '当前不可保存，请稍后重试。'};
         setBusy(true);
         setFeedback(undefined);
         try {
@@ -333,13 +337,20 @@ export function TtsSettings() {
                 request: action === 'activate' ? {action, name} : action === 'check' ? {action, draft} : {action, name, draft},
             });
             if (action !== 'check') setCatalog(value);
-            if (action === 'save') setName(name.trim());
+            if (action === 'save') {
+                const savedName = name.trim();
+                setName(savedName);
+                setBaseline({name: savedName, draft});
+            }
             setFeedback({failed: false, text: action === 'save' ? '语音配置已保存。'
                 : action === 'activate' ? '已选为默认语音配置，重启工作台或重新应用音画设置后生效。'
                 : draft.provider && 'qwen' in draft.provider ? '已发现所选 Qwen3-TTS 模型和音色。' : '语音服务可连接且当前空闲。'});
             if (action === 'check') void loadVoices();
+            return {ok: true};
         } catch (error) {
-            setFeedback({text: errorText(error), failed: true});
+            const text = errorText(error);
+            setFeedback({text, failed: true});
+            return {ok: false, error: text};
         } finally { setBusy(false); }
     }
     const disabled = !native || busy;
@@ -347,6 +358,8 @@ export function TtsSettings() {
     const incomplete = !draft.endpoint.trim() || !voice || !voice.model.trim() || !voice.language.trim()
         || (draft.provider !== null && 'qwen' in draft.provider && !voice.voice.trim());
     const saved = Object.hasOwn(catalog.models, name) ? catalog.models[name] : undefined;
+    const dirty = JSON.stringify({name, draft}) !== JSON.stringify(baseline);
+    useDraftGuard('语音模型配置', dirty, () => apply('save'));
     return <section className="card" aria-label="语音模型配置">
         <h2>语音模型配置</h2>
         <p>默认配置：{catalog.active ?? '随本机音画设置'}。</p>
@@ -632,6 +645,8 @@ export function SemanticSettings() {
     const [name, setName] = useState('');
     const [preset, setPreset] = useState<keyof typeof presets>('custom');
     const [config, setConfig] = useState<Config>({base_url: '', model: '', deadline_ms: 15000});
+    const [baseline, setBaseline] = useState<{name: string; config: Config}>({name: '', config: {base_url: '', model: '', deadline_ms: 15000}});
+    const [secretTouched, setSecretTouched] = useState(false);
     const [busy, setBusy] = useState(false);
     const [feedback, setFeedback] = useState('');
     const [failed, setFailed] = useState(false);
@@ -656,11 +671,13 @@ export function SemanticSettings() {
     const errorText = (error: unknown) => fieldErrors[String(error)] ?? message(error);
     function editModel(value: Catalog, selected: string | null) {
         if (secretInput.current) secretInput.current.value = '';
+        const nextConfig = selected ? value.models[selected] : {base_url: '', model: '', deadline_ms: 15000};
         setSelection(selected);
         setName(selected ?? '');
         setPreset('custom');
-        setConfig(selected ? value.models[selected]
-            : {base_url: '', model: '', deadline_ms: 15000});
+        setConfig(nextConfig);
+        setBaseline({name: selected ?? '', config: nextConfig});
+        setSecretTouched(false);
         setFeedback('');
     }
     useEffect(() => {
@@ -677,8 +694,8 @@ export function SemanticSettings() {
             .finally(() => { if (active) setBusy(false); });
         return () => { active = false; };
     }, []);
-    async function apply(action: 'check' | 'save' | 'test_model' | 'activate') {
-        if (!native || busy) return;
+    async function apply(action: 'check' | 'save' | 'test_model' | 'activate'): Promise<{ok: boolean; error?: string}> {
+        if (!native || busy) return {ok: false, error: '当前不可保存，请稍后重试。'};
         setBusy(true); setFailed(false); setFeedback('');
         const clean = {...config, base_url: config.base_url.trim(), model: config.model.trim()};
         try {
@@ -702,7 +719,13 @@ export function SemanticSettings() {
                 await native.core.invoke('v561_semantic_settings', {request: {action, name: selection}});
                 setFeedback(action === 'test_model' ? '模型请求成功。' : '已保存的 API Key 可读取。');
             }
-        } catch (error) { setFailed(true); setFeedback(errorText(error)); }
+            return {ok: true};
+        } catch (error) {
+            const text = errorText(error);
+            setFailed(true);
+            setFeedback(text);
+            return {ok: false, error: text};
+        }
         finally { setBusy(false); }
     }
     const fields = [
@@ -711,6 +734,8 @@ export function SemanticSettings() {
     ] as const;
     const disabled = !native || busy;
     const incomplete = fields.some(([key]) => !config[key].trim());
+    const dirty = name !== baseline.name || JSON.stringify(config) !== JSON.stringify(baseline.config) || secretTouched;
+    useDraftGuard('LLM 文本模型配置', dirty, () => apply('save'));
     return <section className="card" aria-label="LLM 文本模型配置">
         <div className="actions">
             <label htmlFor="llm-saved-model">已保存模型</label>
@@ -752,7 +777,7 @@ export function SemanticSettings() {
         <div>
             <label htmlFor="semantic-secret">API Key{selection ? '（保留原密钥可留空）' : ''}</label>
             <input id="semantic-secret" ref={secretInput} type="password" autoComplete="new-password"
-                maxLength={4096} disabled={disabled}/>
+                maxLength={4096} disabled={disabled} onChange={() => setSecretTouched(true)}/>
         </div>
         <div className="actions">
             <button disabled={disabled || !selection} onClick={() => void apply('check')}>检查凭据</button>
@@ -1098,27 +1123,34 @@ export function LiveInbox({canAsk}: {canAsk: boolean}) {
 
 export function ConversationSettings() {
     const [prefs, setPrefs] = useState<ConversationPreferences>();
+    const [baseline, setBaseline] = useState<ConversationPreferences>();
     const [busy, setBusy] = useState(false);
     const [feedback, setFeedback] = useState('');
     const [failed, setFailed] = useState(false);
-    async function update(save: boolean) {
-        if (!native || (save && !prefs)) return;
+    async function update(saveFlag: boolean): Promise<{ok: boolean; error?: string}> {
+        if (!native || (saveFlag && !prefs)) return {ok: false, error: '当前不可保存，请稍后重试。'};
         setBusy(true);
         try {
             const result = await native.core.invoke<{conversation_preferences: ConversationPreferences}>('v561_live_inbox', {
-                action: save ? 'configure_conversation' : 'status',
-                conversationPreferences: save ? prefs : undefined,
+                action: saveFlag ? 'configure_conversation' : 'status',
+                conversationPreferences: saveFlag ? prefs : undefined,
             });
             setPrefs(result.conversation_preferences);
+            setBaseline(result.conversation_preferences);
             setFailed(false);
-            setFeedback(save ? '互动设置已保存。' : '');
+            setFeedback(saveFlag ? '互动设置已保存。' : '');
+            return {ok: true};
         } catch (error) {
+            const text = message(error);
             setFailed(true);
-            setFeedback(message(error));
+            setFeedback(text);
+            return {ok: false, error: text};
         } finally {
             setBusy(false);
         }
     }
+    const dirty = !!prefs && !!baseline && JSON.stringify(prefs) !== JSON.stringify(baseline);
+    useDraftGuard('评论互动设置', dirty, () => update(true));
     useEffect(() => { void update(false); }, []);
     return <section className="card" aria-label="评论互动">
         <h2>评论互动</h2>
@@ -1147,30 +1179,38 @@ export function GiftThanksSettings() {
         follow: string; follow_secs: number; like: string; like_min: number; like_secs: number};
     const [policy, setPolicy] = useState<Policy>();
     const [labels, setLabels] = useState('');
+    const [baseline, setBaseline] = useState<{policy: Policy; labels: string}>();
     const [busy, setBusy] = useState(false);
     const [feedback, setFeedback] = useState('');
     const [failed, setFailed] = useState(false);
 
-    async function update(save: boolean) {
-        if (!native || (save && !policy)) return;
+    async function update(saveFlag: boolean): Promise<{ok: boolean; error?: string}> {
+        if (!native || (saveFlag && !policy)) return {ok: false, error: '当前不可保存，请稍后重试。'};
         setBusy(true);
         try {
             const result = await native.core.invoke<{gift_policy: Policy}>('v561_live_inbox', {
-                action: save ? 'configure_gifts' : 'status',
-                giftPolicy: save ? {...policy, priority_gifts: [...new Set(labels.split(/[、，,\n]/).map(label => label.trim()).filter(Boolean))]} : undefined,
+                action: saveFlag ? 'configure_gifts' : 'status',
+                giftPolicy: saveFlag ? {...policy, priority_gifts: [...new Set(labels.split(/[、，,\n]/).map(label => label.trim()).filter(Boolean))]} : undefined,
             });
+            const nextLabels = result.gift_policy.priority_gifts.join('、');
             setPolicy(result.gift_policy);
-            setLabels(result.gift_policy.priority_gifts.join('、'));
+            setLabels(nextLabels);
+            setBaseline({policy: result.gift_policy, labels: nextLabels});
             setFailed(false);
-            setFeedback(save ? '感谢策略已保存。' : '');
+            setFeedback(saveFlag ? '感谢策略已保存。' : '');
+            return {ok: true};
         } catch (error) {
+            const text = message(error);
             setFailed(true);
-            setFeedback(message(error));
+            setFeedback(text);
+            return {ok: false, error: text};
         } finally {
             setBusy(false);
         }
     }
 
+    const dirty = !!policy && !!baseline && (labels !== baseline.labels || JSON.stringify(policy) !== JSON.stringify(baseline.policy));
+    useDraftGuard('互动致谢策略', dirty, () => update(true));
     useEffect(() => { void update(false); }, []);
     return <section className="card" aria-label="互动致谢">
         <h2>互动致谢</h2>
@@ -1218,28 +1258,35 @@ export function GiftThanksSettings() {
 
 export function DanmakuBridgeSettings() {
     const [address, setAddress] = useState('');
+    const [baseline, setBaseline] = useState('');
     const [busy, setBusy] = useState(false);
     const [feedback, setFeedback] = useState('');
     const [failed, setFailed] = useState(false);
 
-    async function update(action: 'status' | 'configure_address', nextAddress = address) {
-        if (!native) return;
+    async function update(action: 'status' | 'configure_address', nextAddress = address): Promise<{ok: boolean; error?: string}> {
+        if (!native) return {ok: false, error: '当前不可保存，请使用原生工作台。'};
         setBusy(true);
         try {
             const result = await native.core.invoke<{address: string}>('v561_live_inbox', {
                 action, address: action === 'configure_address' ? nextAddress : undefined,
             });
             setAddress(result.address);
+            setBaseline(result.address);
             setFailed(false);
             setFeedback(action === 'configure_address' ? '已保存，直播与语音彩排共用。' : '');
+            return {ok: true};
         } catch (error) {
+            const text = message(error);
             setFailed(true);
-            setFeedback(message(error));
+            setFeedback(text);
+            return {ok: false, error: text};
         } finally {
             setBusy(false);
         }
     }
 
+    const dirty = address !== baseline;
+    useDraftGuard('本机弹幕桥接收地址', dirty, () => update('configure_address'));
     useEffect(() => { void update('status'); }, []);
 
     return <section className="card" aria-label="本机弹幕桥设置">
@@ -1274,18 +1321,23 @@ export function ChatConnections() {
     const [platform, setPlatform] = useState<Platform>('douyin');
     const [application, setApplication] = useState('');
     const [channel, setChannel] = useState('');
+    const [baseline, setBaseline] = useState({application: '', channel: ''});
     const [busy, setBusy] = useState(false);
     const [feedback, setFeedback] = useState('');
     const [failed, setFailed] = useState(false);
     const [saved, setSaved] = useState(false);
+    const leave = useLeave();
     const fields = platforms[platform];
     const ready = !!application.trim() || (platform === 'youtube' && !!channel.trim());
 
     function restore(draft: Draft) {
-        setApplication(draft.room_id ?? draft.video_id ?? draft.user_id ??
+        const nextApplication = draft.room_id ?? draft.video_id ?? draft.user_id ??
             (draft.cdp_port !== undefined ? String(draft.cdp_port) :
-                draft.platform === 'douyin' ? draft.channel ?? '' : ''));
-        setChannel(draft.platform === 'youtube' ? draft.channel ?? '' : draft.collector_url ?? '');
+                draft.platform === 'douyin' ? draft.channel ?? '' : '');
+        const nextChannel = draft.platform === 'youtube' ? draft.channel ?? '' : draft.collector_url ?? '';
+        setApplication(nextApplication);
+        setChannel(nextChannel);
+        setBaseline({application: nextApplication, channel: nextChannel});
     }
 
     function currentDraft(): Draft {
@@ -1307,7 +1359,9 @@ export function ChatConnections() {
 
     useEffect(() => {
         let active = true;
-        setApplication(platform === 'wechat' ? '9223' : ''); setChannel(''); setSaved(false); setFeedback('');
+        const initial = platform === 'wechat' ? '9223' : '';
+        setApplication(initial); setChannel(''); setSaved(false); setFeedback('');
+        setBaseline({application: initial, channel: ''});
         if (!native) return;
         setBusy(true);
         void native.core.invoke<Draft | null>('v561_chat_config', {request: {action: 'read', platform}})
@@ -1321,8 +1375,8 @@ export function ChatConnections() {
         return () => { active = false; };
     }, [platform]);
 
-    async function apply(action: 'check' | 'save') {
-        if (!native || busy) return;
+    async function apply(action: 'check' | 'save'): Promise<{ok: boolean; error?: string}> {
+        if (!native || busy) return {ok: false, error: '当前不可保存，请稍后重试。'};
         setBusy(true); setFailed(false); setFeedback('');
         try {
             const draft = await native.core.invoke<Draft>('v561_chat_config', {request: {
@@ -1333,15 +1387,26 @@ export function ChatConnections() {
                 setSaved(true);
             }
             setFeedback(action === 'save' ? '平台草稿已保存到本机数据库。' : '配置格式有效。');
-        } catch (code) { setFailed(true); setFeedback(errorText(code)); }
+            return {ok: true};
+        } catch (code) {
+            const text = errorText(code);
+            setFailed(true);
+            setFeedback(text);
+            return {ok: false, error: text};
+        }
         finally { setBusy(false); }
     }
+    const dirty = application !== baseline.application || channel !== baseline.channel;
+    useDraftGuard('直播平台接入配置', dirty, () => apply('save'));
 
     return <section className="card" aria-label="直播弹幕接入">
         <h2>直播弹幕接入</h2>
         <label htmlFor="chat-platform">直播平台</label>
         <select id="chat-platform" value={platform} disabled={busy}
-            onChange={e => setPlatform(e.target.value as Platform)}>
+            onChange={e => {
+                const next = e.target.value as Platform;
+                if (next !== platform) leave(() => setPlatform(next));
+            }}>
             {Object.entries(platforms).map(([id, item]) => <option key={id} value={id}>{item.name}</option>)}
         </select>
         <label htmlFor="chat-target">{fields.primary}</label>
@@ -1375,8 +1440,8 @@ export function ConfirmedFaqSettings() {
     const [feedback, setFeedback] = useState('');
     const [failed, setFailed] = useState(false);
 
-    async function update(action: 'read' | 'save' | 'publish') {
-        if (!native || (action !== 'read' && !catalog)) return;
+    async function update(action: 'read' | 'save' | 'publish'): Promise<{ok: boolean; error?: string}> {
+        if (!native || (action !== 'read' && !catalog)) return {ok: false, error: '当前不可保存，请稍后重试。'};
         setPending(true);
         try {
             const request = action === 'read' ? {action} : {action, expected: catalog?.edit_version,
@@ -1387,6 +1452,7 @@ export function ConfirmedFaqSettings() {
             setDirty(false);
             setFailed(false);
             setFeedback(action === 'read' ? '' : action === 'save' ? '草稿已保存。' : 'FAQ 已发布。');
+            return {ok: true};
         } catch (error) {
             setFailed(true);
             const code = String(error);
@@ -1395,7 +1461,9 @@ export function ConfirmedFaqSettings() {
                 FAQ_CONFIG_INVALID: '请检查答案是否为空、问题是否重复，或内容是否超长。',
                 FAQ_PUBLISH_ACTIVE: '请先停止讲解与弹幕接收，并离开语音彩排，再发布 FAQ。',
             };
-            setFeedback(errors[code] ?? message(error));
+            const text = errors[code] ?? message(error);
+            setFeedback(text);
+            return {ok: false, error: text};
         } finally {
             setPending(false);
         }
@@ -1406,6 +1474,7 @@ export function ConfirmedFaqSettings() {
         setDirty(true);
     }
 
+    useDraftGuard('已确认 FAQ 草稿', dirty, () => update('save'));
     useEffect(() => { void update('read'); }, []);
     return <section className="card" aria-label="已确认 FAQ">
         <h2>已确认 FAQ</h2>
