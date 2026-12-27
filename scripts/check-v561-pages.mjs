@@ -267,6 +267,73 @@ async function runGuardScenario(cdp) {
   }
 }
 
+// Real native-host scenario for the Runs page request ledger: the empty state
+// on a fresh data root, unknown-request message, then start a session and
+// record received/returned events in the review evidence panel, return to the
+// Runs page, track the listed request and assert the rendered trace.
+async function runLedgerScenario(cdp) {
+  try {
+    const result = await cdp.evaluate(`(async () => {
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+      const byText = (root, text) => root ? [...root.querySelectorAll('button')].find(b => b.textContent.trim() === text) : null;
+      const setInput = (el, value) => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
+        el.dispatchEvent(new Event('input', {bubbles: true}));
+      };
+      const setSelect = (el, value) => {
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, value);
+        el.dispatchEvent(new Event('change', {bubbles: true}));
+      };
+      const rail = label => [...document.querySelectorAll('#side .rail button')].find(b => b.textContent.trim() === label);
+      const ledgerCard = () => [...document.querySelectorAll('.panel .card')].find(c => (c.querySelector('h2')?.textContent || '').includes('逐请求台账'));
+      rail('复盘').click(); await sleep(350);
+      byText(document.querySelector('.subnav'), '运行记录').click(); await sleep(700);
+      const emptyNote = (ledgerCard()?.textContent || '').includes('尚未开始场次台账');
+      setInput(document.querySelector('#ledger-request'), 'req-ledger-1');
+      await sleep(100);
+      byText(ledgerCard(), '追踪请求').click(); await sleep(600);
+      const noSessionAlert = ledgerCard()?.querySelector('[role="alert"]')?.textContent.trim() || null;
+      byText(document.querySelector('.title'), '直播复盘').click(); await sleep(600);
+      setInput(document.querySelector('#evidence-session'), 'night-ledger-1');
+      setInput(document.querySelector('#evidence-policy'), '1');
+      byText(document.querySelector('.panel'), '开始场次台账').click(); await sleep(700);
+      setInput(document.querySelector('#evidence-request'), 'req-ledger-1');
+      await sleep(100);
+      byText(document.querySelector('.panel'), '记录事件').click(); await sleep(600);
+      setSelect(document.querySelector('#evidence-stage'), 'returned');
+      await sleep(150);
+      byText(document.querySelector('.panel'), '记录事件').click(); await sleep(700);
+      const evidenceRecorded = (document.querySelector('.panel')?.textContent || '').includes('可追踪请求：req-ledger-1');
+      byText(document.querySelector('.title'), '运行记录').click(); await sleep(700);
+      const listed = (ledgerCard()?.textContent || '').includes('req-ledger-1');
+      const line = [...(ledgerCard()?.querySelectorAll('.line') || [])].find(l => (l.textContent || '').includes('req-ledger-1'));
+      byText(line, '追踪').click(); await sleep(700);
+      const region = ledgerCard()?.querySelector('[aria-label="请求追踪结果"]');
+      const traceText = (region?.textContent || '').replace(/\\s+/g, ' ').trim();
+      const traceOk = !!region && traceText.includes('请求 req-ledger-1') && traceText.includes('收件 → 归位')
+        && traceText.includes('已归位（本机）') && traceText.includes('设备采样未记录')
+        && traceText.includes('调用 0（完成 0 / 失败 0） · 未调用');
+      setInput(document.querySelector('#ledger-request'), 'req-missing');
+      await sleep(100);
+      byText(ledgerCard(), '追踪请求').click(); await sleep(600);
+      const missingAlert = ledgerCard()?.querySelector('[role="alert"]')?.textContent.trim() || null;
+      const unknownMessage = '当前场次没有这个请求 ID；请核对后重试。';
+      const ok = emptyNote && noSessionAlert === '尚未开始场次台账；请先到直播复盘开始场次。'
+        && evidenceRecorded && listed && traceOk && missingAlert === unknownMessage;
+      return {ok, emptyNote, noSessionAlert, evidenceRecorded, listed, traceOk, traceText, missingAlert};
+    })()`);
+    const shot = await cdp.send('Page.captureScreenshot', {format: 'png'});
+    const file = path.join(out, 'ledger-trace.png');
+    fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
+    result.screenshot = path.relative(process.cwd(), file);
+    console.log(`[webview2] request ledger: ${result.ok ? 'ok' : 'FAIL'} ${JSON.stringify(result)}`);
+    return result;
+  } catch (error) {
+    console.log(`[webview2] request ledger: FAIL(${error.message})`);
+    return {ok: false, error: error.message};
+  }
+}
+
 function freePort() {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -462,6 +529,11 @@ async function inspectPage(cdp, index, page, hostLabel, results) {
   }
   if (metrics.overflow > 0) failures.push(`overflow ${metrics.overflow}px`);
   if (metrics.occluded.length) failures.push(`occluded ${metrics.occluded.length}`);
+  if (page.name === '运行记录') {
+    const notes = metrics.notes || [];
+    if (hostLabel === 'browser' && !notes.some(n => n.includes('逐请求台账仅在桌面宿主可用'))) failures.push('ledger offline note missing');
+    if (hostLabel === 'webview2' && !notes.some(n => n.includes('尚未开始场次台账'))) failures.push('ledger empty note missing');
+  }
   const unexpected = metrics.banners.filter(b => !(hostLabel === 'browser' && b.text.includes(PREVIEW_BANNER)) && !(hostLabel === 'webview2' && SETUP_BANNERS.some(known => b.text.includes(known))));
   if (unexpected.length) failures.push(`banner: ${unexpected.map(b => b.text).join(' | ')}`);
   const tabRecords = [];
@@ -527,7 +599,8 @@ async function runOnCdp(cdp, url, hostLabel, results) {
   }
   console.log(`[${hostLabel}] runtime exceptions: ${exceptions.length}${exceptions.length ? ' -> ' + exceptions.slice(0, 3).join('; ') : ''}`);
   const guard = hostLabel === 'webview2' ? await runGuardScenario(cdp) : null;
-  return {exceptions, guard};
+  const ledger = hostLabel === 'webview2' ? await runLedgerScenario(cdp) : null;
+  return {exceptions, guard, ledger};
 }
 
 async function runBrowser(results) {
@@ -544,7 +617,7 @@ async function runBrowser(results) {
     const version = await browserVersion(port);
     const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
     try {
-      const {exceptions, guard} = await runOnCdp(cdp, `http://127.0.0.1:${httpPort}/v561-voice.html`, 'browser', results);
+      const {exceptions, guard, ledger} = await runOnCdp(cdp, `http://127.0.0.1:${httpPort}/v561-voice.html`, 'browser', results);
       const modalMute = await cdp.evaluate(`(async () => {
         const guide = document.querySelector('.headtools .demoLabel');
         if (!guide) return {opened: false, triggered: false, modalKept: false};
@@ -564,7 +637,7 @@ async function runBrowser(results) {
       })()`);
       const modalMuteOk = modalMute.opened && modalMute.triggered && modalMute.modalKept;
       console.log(`[browser] Alt+M with modal open: ${modalMuteOk ? 'ok' : 'FAIL'} ${JSON.stringify(modalMute)}`);
-      return {host: 'browser', status: modalMuteOk && (!guard || guard.ok) ? 'completed' : 'failed', browserVersion: version, exceptions, modalMute, guard};
+      return {host: 'browser', status: modalMuteOk && (!guard || guard.ok) ? 'completed' : 'failed', browserVersion: version, exceptions, modalMute, guard, ledger};
     } finally {
       cdp.close();
     }
@@ -608,8 +681,8 @@ async function runWebView2(results) {
     const version = await browserVersion(port);
     const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
     try {
-      const {exceptions, guard} = await runOnCdp(cdp, null, 'webview2', results);
-      return {host: 'webview2', status: !exit && (!guard || guard.ok) ? 'completed' : 'failed', browserVersion: version, exceptions, targetUrl: target.url, guard};
+      const {exceptions, guard, ledger} = await runOnCdp(cdp, null, 'webview2', results);
+      return {host: 'webview2', status: !exit && (!guard || guard.ok) && (!ledger || ledger.ok) ? 'completed' : 'failed', browserVersion: version, exceptions, targetUrl: target.url, guard, ledger};
     } finally {
       cdp.close();
     }
@@ -637,7 +710,7 @@ if (host === 'webview2' || host === 'both') hosts.push(await runWebView2(results
 const summary = {generatedAt: new Date().toISOString(), dist, exe, pages: PAGES.map(p => p.name), hosts, results};
 fs.writeFileSync(jsonOut, JSON.stringify(summary, null, 2));
 console.log(`results: ${jsonOut}`);
-const failed = hosts.some(h => h.status !== 'completed') || results.some(r => (r.failures || []).length) || hosts.some(h => (h.exceptions || []).length) || hosts.some(h => h.guard && !h.guard.ok);
+const failed = hosts.some(h => h.status !== 'completed') || results.some(r => (r.failures || []).length) || hosts.some(h => (h.exceptions || []).length) || hosts.some(h => h.guard && !h.guard.ok) || hosts.some(h => h.ledger && !h.ledger.ok);
 console.log(`pages: ${results.filter(r => !(r.failures || []).length).length}/${results.length} clean; hosts=${hosts.map(h => h.host + ':' + h.status).join(',')}`);
 process.exitCode = failed ? 1 : 0;
 

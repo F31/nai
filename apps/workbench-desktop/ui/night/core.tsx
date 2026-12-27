@@ -90,6 +90,12 @@ errors.NARRATIVE_STATE_INCOMPATIBLE = '内容库状态版本不兼容，未静�
 errors.NARRATIVE_FILE_TOO_LARGE = '单个素材超过 2 MiB 上限，已跳过该文件。';
 errors.NARRATIVE_SCAN_LIMIT = '授权目录超出扫描上限，请缩小目录范围。';
 errors.BRIDGE_COMMENT_STALE = '这条评论已经处理或过期。';
+errors.EVIDENCE_NO_SESSION = '尚未开始场次台账；请先到直播复盘开始场次。';
+errors.EVIDENCE_SESSION_ENDED = '当前场次已终止；请先到直播复盘开始新场次。';
+errors.EVIDENCE_SESSION_ACTIVE = '已有进行中的场次；请先记录终止原因再开始新场次。';
+errors.EVIDENCE_REQUEST_INVALID = '请求 ID 不能为空且不超过 120 字符。';
+errors.EVIDENCE_UNKNOWN_REQUEST = '当前场次没有这个请求 ID；请核对后重试。';
+errors.EVIDENCE_SALT_REQUIRED = '请填写脱敏盐后再导出。';
 
 export function prepared(view: Pick<Event, 'visualPrepared' | 'ttsPrepared'>) { return view.visualPrepared && view.ttsPrepared; }
 export function repeatDecision(after: bigint | null, next: Event) {

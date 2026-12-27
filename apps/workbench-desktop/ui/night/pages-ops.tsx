@@ -4,6 +4,7 @@ import { native, message } from './core';
 import { useSession } from './session';
 import { useGo } from './nav';
 import { useLeave } from './guard';
+import { RequestLedger } from './ledger';
 import { Card, Choice, Icon, Line, Note, PageTitle, Tabs, Tag } from './ui';
 import {
     AuditionTiming, ChatConnections, DanmakuBridgeSettings, DouyinReplay, FaqDrill, FaqPreview,
@@ -90,16 +91,21 @@ export function RunsPage() {
             <button onClick={() => go(7)}><Icon name="chart" />直播复盘</button>
             <button onClick={() => go(3)}><Icon name="chip" />策略与异常演练</button>
         </>} />
-        <div className="col">
-            <Card title={'自主导演 · 最近 ' + s.logs.length + ' 条'}>
-                {s.logs.length === 0
-                    ? <Note>{EMPTY_LOG}</Note>
-                    : s.logs.map((entry, index) => (
-                        <Line key={index} label={<><b>{entry.title}</b><p>{entry.detail}</p></>}>
-                            <small>{entry.at}</small>
-                        </Line>
-                    ))}
-            </Card>
+        <div className="cols">
+            <div className="col">
+                <Card title={'自主导演 · 最近 ' + s.logs.length + ' 条'}>
+                    {s.logs.length === 0
+                        ? <Note>{EMPTY_LOG}</Note>
+                        : s.logs.map((entry, index) => (
+                            <Line key={index} label={<><b>{entry.title}</b><p>{entry.detail}</p></>}>
+                                <small>{entry.at}</small>
+                            </Line>
+                        ))}
+                </Card>
+            </div>
+            <div className="col">
+                <RequestLedger />
+            </div>
         </div>
     </>;
 }
