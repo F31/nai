@@ -63,12 +63,19 @@ export interface TrialFaq {
     has_draft: boolean;
 }
 
+/** Applied policy revisions persisted by the host; 0 means no saved change yet. */
+export interface TrialRevisions {
+    conversation: number;
+    gift: number;
+}
+
 export interface TrialSnapshot {
     prefs: TrialPrefs;
     gift: TrialGift;
     flags: TrialFlags;
     model: TrialModel;
     faq: TrialFaq;
+    revisions: TrialRevisions;
 }
 
 export interface FaqPreview {
@@ -127,6 +134,7 @@ const isMode = (value: unknown): value is ConversationMode =>
 const str = (value: unknown, fallback: string) => typeof value === 'string' ? value : fallback;
 const num = (value: unknown, fallback: number) => typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 const bool = (value: unknown, fallback: boolean) => typeof value === 'boolean' ? value : fallback;
+const count = (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : 0;
 const strings = (value: unknown): string[] =>
     Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 
@@ -192,6 +200,10 @@ export function buildSnapshot(status: unknown, model: unknown, catalog: unknown)
             published_revision: revision,
             entries: Array.isArray(faqSource.entries) ? faqSource.entries.length : 0,
             has_draft: bool(faqSource.has_draft, false),
+        },
+        revisions: {
+            conversation: count(inbox.conversation_revision),
+            gift: count(inbox.gift_revision),
         },
     };
 }

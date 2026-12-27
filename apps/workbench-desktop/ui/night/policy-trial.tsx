@@ -122,7 +122,7 @@ export function PolicyTrial() {
             {!native && <Note>已应用规则仅在桌面宿主可读取。</Note>}
             {native && loading && !snapshot && <p role="status">正在读取已应用规则…</p>}
             {snapshot && rows.map(row => <Line key={row.label} label={<><b>{row.label}</b><p>{row.value}</p></>} />)}
-            {snapshot && <p className="hint">以上取自本机实时状态（互动偏好、文本模型与已确认 FAQ 目录）；在对应页签保存后立即生效。</p>}
+            {snapshot && <p className="hint">以上取自本机实时状态（互动偏好、文本模型与已确认 FAQ 目录）；互动修订 {snapshot.revisions.conversation}、致谢修订 {snapshot.revisions.gift}，在对应页签显式保存后于下一次回复/致谢判定起生效。</p>}
         </Card>
     </>;
 }

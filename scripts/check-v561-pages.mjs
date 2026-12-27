@@ -525,8 +525,62 @@ async function runPolicyTrialScenario(cdp) {
       const diffCleared = !document.querySelector('.panel [aria-label="待应用修改"]');
       const diffOk = diffShown && diffCleared;
 
-      const ok = draftSaved && published && appliedOk && hitOk && missOk && noTaskSubmitted && diffOk;
-      return {ok, draftSaved, published, appliedOk, hitOk, missOk, noTaskSubmitted, diffOk, diffShown, diffCleared, appliedText, hitText, missText, diffText};
+      // 6. Revisioned apply: save through the UI, reject stale and unversioned writes, then restore.
+      const invoke = (command, args) => window.__TAURI__.core.invoke(command, args);
+      const giftCard = () => [...document.querySelectorAll('.panel section')].find(s => (s.querySelector('h2')?.textContent || '').trim() === '互动致谢');
+      const before = await invoke('v561_live_inbox', {action: 'status'});
+      const startRevision = before.gift_revision;
+      setInput(document.querySelector('#gift-ordinary-text'), originalOrdinary + '！');
+      await sleep(250);
+      const draftDiffText = (document.querySelector('.panel [aria-label="待应用修改"]')?.textContent || '').replace(/\\s+/g, ' ').trim();
+      const draftRevisionShown = draftDiffText.includes('修订 ' + startRevision + ' → ' + (startRevision + 1));
+      byText(giftCard(), '保存互动致谢策略').click();
+      wait = Date.now() + 5000;
+      let savedStatus = before;
+      while (Date.now() < wait && savedStatus.gift_revision !== startRevision + 1) {
+        await sleep(150);
+        savedStatus = await invoke('v561_live_inbox', {action: 'status'});
+      }
+      const savedRevision = savedStatus.gift_revision === startRevision + 1;
+      const savedValue = savedStatus.gift_policy?.ordinary === originalOrdinary + '！';
+      const savedText = (giftCard()?.textContent || '');
+      const savedShown = savedText.includes('当前已应用修订 ' + (startRevision + 1))
+        && savedText.includes('生效点：下一次致谢判定起（不中断当前在途播放）')
+        && !giftCard()?.querySelector('[aria-label="待应用修改"]');
+      let staleError = '';
+      try {
+        await invoke('v561_live_inbox', {
+          action: 'configure_gifts',
+          giftPolicy: {...savedStatus.gift_policy, ordinary: '不应写入{礼物}'},
+          expectedRevision: startRevision,
+        });
+      } catch (error) { staleError = String(error); }
+      const afterStale = await invoke('v561_live_inbox', {action: 'status'});
+      const staleRejected = staleError === 'POLICY_REVISION_STALE'
+        && afterStale.gift_revision === savedStatus.gift_revision
+        && afterStale.gift_policy?.ordinary === originalOrdinary + '！';
+      let missingError = '';
+      try {
+        await invoke('v561_live_inbox', {action: 'configure_conversation', conversationPreferences: afterStale.conversation_preferences});
+      } catch (error) { missingError = String(error); }
+      const unversionedRejected = missingError === 'POLICY_REVISION_REQUIRED';
+      setInput(document.querySelector('#gift-ordinary-text'), originalOrdinary);
+      await sleep(250);
+      byText(giftCard(), '保存互动致谢策略').click();
+      wait = Date.now() + 5000;
+      let restoredStatus = afterStale;
+      while (Date.now() < wait && restoredStatus.gift_revision !== startRevision + 2) {
+        await sleep(150);
+        restoredStatus = await invoke('v561_live_inbox', {action: 'status'});
+      }
+      const restoredRevision = restoredStatus.gift_revision === startRevision + 2;
+      const restoredText = restoredStatus.gift_policy?.ordinary === originalOrdinary;
+      const conversationUntouched = restoredStatus.conversation_revision === before.conversation_revision;
+      const revisionOk = draftRevisionShown && savedRevision && savedValue && savedShown
+        && staleRejected && unversionedRejected && restoredRevision && restoredText && conversationUntouched;
+
+      const ok = draftSaved && published && appliedOk && hitOk && missOk && noTaskSubmitted && diffOk && revisionOk;
+      return {ok, draftSaved, published, appliedOk, hitOk, missOk, noTaskSubmitted, diffOk, diffShown, diffCleared, revisionOk, draftRevisionShown, savedRevision, savedValue, savedShown, staleRejected, staleError, unversionedRejected, missingError, restoredRevision, restoredText, conversationUntouched, appliedText, hitText, missText, diffText, draftDiffText};
     })()`);
     const shot = await cdp.send('Page.captureScreenshot', {format: 'png'});
     const file = path.join(out, 'policy-trial.png');

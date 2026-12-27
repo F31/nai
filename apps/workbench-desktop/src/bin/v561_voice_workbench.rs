@@ -1401,6 +1401,7 @@ struct LiveInbox {
     review: Option<LiveReview>,
     queued_reviews: std::collections::VecDeque<LiveReview>,
     conversation_preferences: Option<ConversationPreferences>,
+    policy_revisions: Option<PolicyRevisions>,
     gift_memory: Option<v561_viewer_memory::GiftMemory>,
     gift_memory_watermark: u32,
     stream_generation: u32,
@@ -1720,7 +1721,7 @@ fn advance_narration(live: &Live) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Clone, Copy, Default, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 enum ConversationMode {
     Business,
@@ -1731,7 +1732,7 @@ enum ConversationMode {
     Mixed,
 }
 
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct ConversationPreferences {
     #[serde(default)]
@@ -1750,6 +1751,18 @@ struct ConversationPreferences {
     refusal: String,
     #[serde(default = "default_true")]
     speak_refusal: bool,
+}
+
+/// Persisted revision counters for the two saved runtime policies. Each
+/// explicit save replaces the applied snapshot at the next decision boundary;
+/// a save carrying an older expected revision is refused instead of
+/// overwriting a newer value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+struct PolicyRevisions {
+    #[serde(default)]
+    conversation: u32,
+    #[serde(default)]
+    gift: u32,
 }
 
 impl Default for ConversationPreferences {
@@ -1895,6 +1908,106 @@ impl LiveInbox {
         }
         self.conversation_preferences = Some(prefs);
         Ok(())
+    }
+
+    fn load_policy_revisions(&mut self, live: &Live) -> Result<PolicyRevisions, String> {
+        if let Some(revisions) = self.policy_revisions {
+            return Ok(revisions);
+        }
+        let data = live.data.as_ref().map_err(Clone::clone)?;
+        let stored = data
+            .workbench_setting(V561WorkbenchSetting::PolicyRevisions)
+            .map_err(|_| "POLICY_REVISION_IO")?;
+        let revisions: PolicyRevisions = stored
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|_| "POLICY_REVISION_IO")?
+            .unwrap_or_default();
+        self.policy_revisions = Some(revisions);
+        Ok(revisions)
+    }
+
+    fn store_policy_revisions(&mut self, live: &Live, next: PolicyRevisions) -> Result<(), String> {
+        let data = live.data.as_ref().map_err(Clone::clone)?;
+        let key = V561WorkbenchSetting::PolicyRevisions;
+        let old = data
+            .workbench_setting(key)
+            .map_err(|_| "POLICY_REVISION_IO")?;
+        persist_setting_state(data, key, old.as_ref(), &next)
+            .map_err(|_| "POLICY_REVISION_IO")?;
+        self.policy_revisions = Some(next);
+        Ok(())
+    }
+
+    /// Explicitly apply conversation preferences as a new revision. Saving is
+    /// the apply boundary: the new snapshot is used from the next reply
+    /// decision, in-flight playback is not interrupted, and a draft based on
+    /// an older revision is refused instead of overwriting a newer value.
+    fn apply_conversation_preferences(
+        &mut self,
+        live: &Live,
+        prefs: ConversationPreferences,
+        expected_revision: Option<u32>,
+    ) -> Result<u32, String> {
+        let expected = expected_revision.ok_or("POLICY_REVISION_REQUIRED")?;
+        let revisions = self.load_policy_revisions(live)?;
+        if expected != revisions.conversation {
+            return Err("POLICY_REVISION_STALE".into());
+        }
+        let prefs = prefs.normalize()?;
+        self.load_conversation_preferences(live)?;
+        let changed = self.conversation_preferences.as_ref() != Some(&prefs);
+        self.save_conversation_preferences(live, prefs)?;
+        if !changed {
+            return Ok(revisions.conversation);
+        }
+        let next = revisions
+            .conversation
+            .checked_add(1)
+            .ok_or("POLICY_REVISION_IO")?;
+        self.store_policy_revisions(
+            live,
+            PolicyRevisions { conversation: next, ..revisions },
+        )?;
+        Ok(next)
+    }
+
+    /// Explicitly apply the gift thanks policy under the same revision rules as
+    /// conversation preferences. A pending social preview is cleared so stale
+    /// wording is never spoken after the template changed.
+    fn apply_gift_policy(
+        &mut self,
+        live: &Live,
+        policy: v561_gift_thanks::Policy,
+        expected_revision: Option<u32>,
+    ) -> Result<u32, String> {
+        let expected = expected_revision.ok_or("POLICY_REVISION_REQUIRED")?;
+        let revisions = self.load_policy_revisions(live)?;
+        if expected != revisions.gift {
+            return Err("POLICY_REVISION_STALE".into());
+        }
+        policy.check()?;
+        self.read_gift_policy(live)?;
+        let changed = self.gift_policy.as_ref() != Some(&policy);
+        let data = live.data.as_ref().map_err(Clone::clone)?;
+        let key = V561WorkbenchSetting::GiftThanksPolicy;
+        let old = data.workbench_setting(key).map_err(|_| "GIFT_POLICY_IO")?;
+        persist_setting_state(data, key, old.as_ref(), &policy)?;
+        self.gift_policy = Some(policy);
+        if self.review.as_ref().is_some_and(|review| {
+            review.gift || review.welcome || review.follow || review.like
+        }) {
+            let review = self.review.take();
+            if let (Some(bridge), Some(review)) = (&self.bridge, review) {
+                bridge.clear_disposition(review.comment_id);
+            }
+        }
+        if !changed {
+            return Ok(revisions.gift);
+        }
+        let next = revisions.gift.checked_add(1).ok_or("POLICY_REVISION_IO")?;
+        self.store_policy_revisions(live, PolicyRevisions { gift: next, ..revisions })?;
+        Ok(next)
     }
 
     fn refresh_gift_memory(&mut self, live: &Live) -> Result<(), String> {
@@ -2492,6 +2605,8 @@ struct LiveInboxView {
     stream_stats: Option<v561_danmaku_bridge::StreamStats>,
     room_live: Option<bool>,
     room_name: Option<String>,
+    conversation_revision: u32,
+    gift_revision: u32,
 }
 
 #[derive(serde::Serialize)]
@@ -2618,7 +2733,10 @@ fn run_inbox_clock(app: tauri::AppHandle) {
     }
 }
 
+// Tauri maps each command argument by name from the JS invoke payload, so the
+// optional policy fields stay as flat arguments instead of a wrapper object.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn v561_live_inbox(
     clock: tauri::State<'_, InboxClock>,
     live: tauri::State<'_, Live>,
@@ -2627,31 +2745,19 @@ async fn v561_live_inbox(
     address: Option<String>,
     gift_policy: Option<v561_gift_thanks::Policy>,
     conversation_preferences: Option<ConversationPreferences>,
+    expected_revision: Option<u32>,
 ) -> Result<LiveInboxView, String> {
     if matches!(action, LiveInboxAction::ConfigureConversation) {
         let prefs = conversation_preferences.ok_or("CONVERSATION_PREFS_INVALID")?;
         let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
-        inbox.save_conversation_preferences(&live, prefs)?;
+        inbox.apply_conversation_preferences(&live, prefs, expected_revision)?;
         inbox.bridge_address(&live)?;
         return live_inbox_view(&inbox, std::time::Instant::now());
     }
     if matches!(action, LiveInboxAction::ConfigureGifts) {
         let policy = gift_policy.ok_or("GIFT_POLICY_INVALID")?;
-        policy.check()?;
         let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
-        let data = live.data.as_ref().map_err(Clone::clone)?;
-        let key = V561WorkbenchSetting::GiftThanksPolicy;
-        let old = data.workbench_setting(key).map_err(|_| "GIFT_POLICY_IO")?;
-        persist_setting_state(data, key, old.as_ref(), &policy)?;
-        inbox.gift_policy = Some(policy);
-        if inbox.review.as_ref().is_some_and(|review| {
-            review.gift || review.welcome || review.follow || review.like
-        }) {
-            let review = inbox.review.take();
-            if let (Some(bridge), Some(review)) = (&inbox.bridge, review) {
-                bridge.clear_disposition(review.comment_id);
-            }
-        }
+        inbox.apply_gift_policy(&live, policy, expected_revision)?;
         inbox.bridge_address(&live)?;
         return live_inbox_view(&inbox, std::time::Instant::now());
     }
@@ -2890,6 +2996,7 @@ async fn review_live_semantic(live: &Live, event_id: u32, smart_epoch: Option<u6
     } else {
         inbox.review = Some(candidate);
     }
+    inbox.load_policy_revisions(live)?;
     live_inbox_view(&inbox, Instant::now())
 }
 
@@ -3238,6 +3345,7 @@ fn live_inbox_action(
     }
     let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
     inbox.refresh_stream_generation();
+    inbox.load_policy_revisions(live)?;
     let now = std::time::Instant::now();
     match action {
         LiveInboxAction::ConfigureGifts => return Err("GIFT_POLICY_INVALID".into()),
@@ -3499,6 +3607,8 @@ fn live_inbox_view(inbox: &LiveInbox, now: std::time::Instant) -> Result<LiveInb
         stream_stats: active.map(v561_danmaku_bridge::Bridge::stats),
         room_live: room.live,
         room_name: room.name,
+        conversation_revision: inbox.policy_revisions.unwrap_or_default().conversation,
+        gift_revision: inbox.policy_revisions.unwrap_or_default().gift,
     })
 }
 
@@ -4498,6 +4608,103 @@ mod live_inbox_tests {
         .normalize()
         .unwrap();
         assert_eq!(custom.refusal_text(), "稍后请主播解答。");
+    }
+
+    #[test]
+    fn policy_revisions_reject_stale_writes_and_persist() {
+        let root = tempfile::tempdir().unwrap();
+        let live = Live {
+            controller: Mutex::default(),
+            runtime: PathBuf::new(),
+            data: Ok(V561DataRoot::open(root.path()).unwrap()),
+            importing: Arc::default(),
+            trial: Mutex::default(),
+            live_inbox: Mutex::default(),
+            error: Mutex::default(),
+            drill: Mutex::default(),
+            recording: Mutex::default(),
+        };
+        let mut inbox = LiveInbox::default();
+        inbox.bridge_address(&live).unwrap();
+        inbox.load_policy_revisions(&live).unwrap();
+        let view = live_inbox_view(&inbox, std::time::Instant::now()).unwrap();
+        assert_eq!((view.conversation_revision, view.gift_revision), (0, 0));
+
+        // Every save must name the revision its draft was based on.
+        assert_eq!(
+            inbox.apply_conversation_preferences(&live, ConversationPreferences::default(), None),
+            Err("POLICY_REVISION_REQUIRED".into())
+        );
+        let first = ConversationPreferences {
+            mode: ConversationMode::Business,
+            ..ConversationPreferences::default()
+        };
+        assert_eq!(
+            inbox.apply_conversation_preferences(&live, first.clone(), Some(0)),
+            Ok(1)
+        );
+        // Saving an identical policy is idempotent and keeps the revision.
+        assert_eq!(
+            inbox.apply_conversation_preferences(&live, first.clone(), Some(1)),
+            Ok(1)
+        );
+        // A stale draft is refused and cannot overwrite the newer value.
+        let second = ConversationPreferences {
+            mode: ConversationMode::Chat,
+            ..ConversationPreferences::default()
+        };
+        assert_eq!(
+            inbox.apply_conversation_preferences(&live, second.clone(), Some(0)),
+            Err("POLICY_REVISION_STALE".into())
+        );
+        let stored = V561DataRoot::open(root.path())
+            .unwrap()
+            .workbench_setting(V561WorkbenchSetting::ConversationPreferences)
+            .unwrap()
+            .unwrap();
+        let stored: ConversationPreferences = serde_json::from_value(stored).unwrap();
+        assert!(matches!(stored.mode, ConversationMode::Business));
+        assert_eq!(
+            inbox.apply_conversation_preferences(&live, second, Some(1)),
+            Ok(2)
+        );
+
+        // The gift policy has its own revision so editing one form never
+        // invalidates a draft of the other.
+        let policy = v561_gift_thanks::Policy::default();
+        assert_eq!(
+            inbox.apply_gift_policy(&live, policy.clone(), None),
+            Err("POLICY_REVISION_REQUIRED".into())
+        );
+        assert_eq!(inbox.apply_gift_policy(&live, policy.clone(), Some(0)), Ok(0));
+        let changed: v561_gift_thanks::Policy = serde_json::from_value(serde_json::json!({
+            "priority_gifts": [],
+            "ordinary": "谢谢{昵称}送来的{礼物}！！",
+            "priority": "{昵称}，谢谢你送来的{礼物}，这份支持我收到了！"
+        }))
+        .unwrap();
+        assert_eq!(inbox.apply_gift_policy(&live, changed.clone(), Some(0)), Ok(1));
+        assert_eq!(inbox.apply_gift_policy(&live, changed.clone(), Some(1)), Ok(1));
+        assert_eq!(
+            inbox.apply_gift_policy(&live, changed.clone(), Some(0)),
+            Err("POLICY_REVISION_STALE".into())
+        );
+        assert_eq!(inbox.apply_gift_policy(&live, policy.clone(), Some(1)), Ok(2));
+        assert_eq!(
+            inbox.load_policy_revisions(&live).unwrap(),
+            PolicyRevisions { conversation: 2, gift: 2 }
+        );
+
+        // A reopened inbox reads the persisted revisions back from the data root.
+        let mut reopened = LiveInbox::default();
+        assert!(reopened.policy_revisions.is_none());
+        assert_eq!(
+            reopened.load_policy_revisions(&live).unwrap(),
+            PolicyRevisions { conversation: 2, gift: 2 }
+        );
+        reopened.bridge_address(&live).unwrap();
+        let view = live_inbox_view(&reopened, std::time::Instant::now()).unwrap();
+        assert_eq!((view.conversation_revision, view.gift_revision), (2, 2));
     }
 }
 

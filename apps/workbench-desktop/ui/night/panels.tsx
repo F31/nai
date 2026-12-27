@@ -800,7 +800,11 @@ type ConversationPreferences = {mode: ConversationMode; persona: string; remembe
 
 const COMPLIANCE_BASELINE = '合规基线（内置，不可关闭）：回复须遵守法律法规与平台规则；不生成或附和违法违规、政治敏感、色情低俗、暴力恐怖、毒品赌博、诈骗引流、歧视辱骂、侵犯隐私、虚假宣传、功效或收益承诺的内容；不提供站外联系方式、二维码、外链或口令；广告、刷屏、引战不回应；敏感或拿不准的转人工。';
 
-function ReplyRulesDrawer({prefs, close, onSaved}: {prefs?: ConversationPreferences; close: () => void; onSaved: (next: ConversationPreferences) => void}) {
+function ReplyRulesDrawer({prefs, revision, close, onSaved, onStale}: {
+    prefs?: ConversationPreferences; revision: number; close: () => void;
+    onSaved: (next: ConversationPreferences, revision: number) => void;
+    onStale: () => void;
+}) {
     const [draft, setDraft] = useState<ConversationPreferences>({mode: 'business', persona: '', ...prefs});
     const [words, setWords] = useState((prefs?.blocked_words ?? []).join('\n'));
     const [busy, setBusy] = useState(false);
@@ -811,16 +815,19 @@ function ReplyRulesDrawer({prefs, close, onSaved}: {prefs?: ConversationPreferen
         setBusy(true);
         try {
             const blocked_words = words.split(/[\n、，,]/).map(word => word.trim()).filter(Boolean);
-            const result = await native.core.invoke<{conversation_preferences: ConversationPreferences}>('v561_live_inbox', {
+            const result = await native.core.invoke<{conversation_preferences: ConversationPreferences; conversation_revision?: number}>('v561_live_inbox', {
                 action: 'configure_conversation',
                 conversationPreferences: {...draft, blocked_words},
+                expectedRevision: revision,
             });
+            const nextRevision = typeof result.conversation_revision === 'number' ? result.conversation_revision : revision;
             setDraft(result.conversation_preferences);
             setWords((result.conversation_preferences.blocked_words ?? []).join('\n'));
             setFailed(false);
-            setFeedback('回复规则已保存，对新评论立即生效。');
-            onSaved(result.conversation_preferences);
+            setFeedback(`回复规则已保存为修订 ${nextRevision}，对下一条评论立即生效。`);
+            onSaved(result.conversation_preferences, nextRevision);
         } catch (error) {
+            if (String(error) === 'POLICY_REVISION_STALE') onStale();
             setFailed(true);
             setFeedback(message(error));
         } finally {
@@ -870,7 +877,7 @@ export function LiveInbox({canAsk}: {canAsk: boolean}) {
         received_at_ms: number | null; expired: boolean; state: 'avatar_submitted' | 'avatar_unconfirmed' | 'chat_grouped' | 'chat_displaced' | 'chat_full' | 'chat_repeat' | 'invalid_json' | 'invalid_fields' | 'invalid_text' | 'invalid_reference' | 'invalid_response' | 'reply_blocked' | 'pending' | 'submitted' | 'expired' | 'review_expired' | 'rule_blocked' | 'received' | 'candidate' | 'queued_review' | 'needs_clarification' | 'needs_human' | 'speaking' | 'answered' | 'model_answered' | 'human_fallback' | 'model_fallback' | 'playback_stopped' | 'playback_failed' | 'skipped' | 'thanked' | 'welcomed' | 'no_material';
         previous_activity?: {comments: number; joins: number; gifts: number; gift_units: number};
     }[]; review?: {id: number; comment_id: number; revision: number; answer: string; semantic_question?: string; gift?: boolean; welcome?: boolean; follow?: boolean; like?: boolean; conversation?: boolean}};
-    type InboxWithPreferences = Inbox & {conversation_preferences?: ConversationPreferences};
+    type InboxWithPreferences = Inbox & {conversation_preferences?: ConversationPreferences; conversation_revision?: number; gift_revision?: number};
     const [inbox, setInbox] = useState<InboxWithPreferences>({listening: false, voice_mode: false, comments: []});
     const [modeDraft, setModeDraft] = useState<ConversationMode>();
     const [pending, setPending] = useState(false);
@@ -977,8 +984,12 @@ export function LiveInbox({canAsk}: {canAsk: boolean}) {
         <div className="inbox-fill">
         <div className="inbox-head"><h2>实时弹幕</h2>
             <button disabled={!native} onClick={() => setRulesOpen(true)}>回复规则</button></div>
-        {rulesOpen && <ReplyRulesDrawer prefs={inbox.conversation_preferences} close={() => setRulesOpen(false)}
-            onSaved={prefs => setInbox(prev => ({...prev, conversation_preferences: prefs}))}/>}
+        {rulesOpen && <ReplyRulesDrawer prefs={inbox.conversation_preferences}
+            revision={inbox.conversation_revision ?? 0} close={() => setRulesOpen(false)}
+            onStale={() => void read('tick')}
+            onSaved={(prefs, revision) => setInbox(prev => ({
+                ...prev, conversation_preferences: prefs, conversation_revision: revision,
+            }))}/>}
         <p>接入配置见「设置 → 直播平台 → 本机弹幕桥」。</p>
         <button disabled={!native || (pending && !inbox.listening)} onClick={() => void perform(inbox.listening ? 'stop' : 'start')}>{inbox.listening ? '关闭弹幕接收' : '开启弹幕接收'}</button>
         <label htmlFor="live-conversation-mode">纯语音互动模式</label>
@@ -1125,6 +1136,7 @@ export function LiveInbox({canAsk}: {canAsk: boolean}) {
 export function ConversationSettings() {
     const [prefs, setPrefs] = useState<ConversationPreferences>();
     const [baseline, setBaseline] = useState<ConversationPreferences>();
+    const [revision, setRevision] = useState(0);
     const [busy, setBusy] = useState(false);
     const [feedback, setFeedback] = useState('');
     const [failed, setFailed] = useState(false);
@@ -1132,17 +1144,29 @@ export function ConversationSettings() {
         if (!native || (saveFlag && !prefs)) return {ok: false, error: '当前不可保存，请稍后重试。'};
         setBusy(true);
         try {
-            const result = await native.core.invoke<{conversation_preferences: ConversationPreferences}>('v561_live_inbox', {
+            const result = await native.core.invoke<{conversation_preferences: ConversationPreferences; conversation_revision?: number}>('v561_live_inbox', {
                 action: saveFlag ? 'configure_conversation' : 'status',
                 conversationPreferences: saveFlag ? prefs : undefined,
+                expectedRevision: saveFlag ? revision : undefined,
             });
+            const nextRevision = typeof result.conversation_revision === 'number' ? result.conversation_revision : revision;
             setPrefs(result.conversation_preferences);
             setBaseline(result.conversation_preferences);
+            setRevision(nextRevision);
             setFailed(false);
-            setFeedback(saveFlag ? '互动设置已保存。' : '');
+            setFeedback(saveFlag ? `互动设置已保存为修订 ${nextRevision}。生效点：下一次回复判定起。` : '');
             return {ok: true};
         } catch (error) {
             const text = message(error);
+            if (saveFlag && String(error) === 'POLICY_REVISION_STALE') {
+                // Stale drafts never overwrite the newer value: reload the applied
+                // baseline + revision, keep the operator's draft for re-confirmation.
+                try {
+                    const latest = await native.core.invoke<{conversation_preferences: ConversationPreferences; conversation_revision?: number}>('v561_live_inbox', {action: 'status'});
+                    setBaseline(latest.conversation_preferences);
+                    if (typeof latest.conversation_revision === 'number') setRevision(latest.conversation_revision);
+                } catch { /* keep the current baseline; the guard still refuses to leave */ }
+            }
             setFailed(true);
             setFeedback(text);
             return {ok: false, error: text};
@@ -1172,10 +1196,10 @@ export function ConversationSettings() {
             跨场记住送礼互动，用于同一房间的回访问候</label>
         <p>只记录伪名标识和最近结算时间，有效期 30 天，最多 256 位观众。</p>
         {changes.length > 0 && <div className="policy-diff" aria-label="待应用修改">
-            <p>待应用修改 {changes.length} 项（保存后立即替换本场已应用设置）：</p>
+            <p>待应用修改 {changes.length} 项（修订 {revision} → {revision + 1}；保存后立即替换本场已应用设置）：</p>
             <ul>{changes.map(change => <li key={change.label}><b>{change.label}</b>：{change.before} → {change.after}</li>)}</ul>
         </div>}
-        <p className="hint">保存后立即应用；语音互动中修改主播表达风格会停用智能处理并清空最近聊天，需重新开启智能处理。</p>
+        <p className="hint">当前已应用修订 {revision}；保存后立即应用为修订 {revision + 1}，生效点：下一次回复判定起（不中断当前在途播放）。撤权、静音与停止立即生效。语音互动中修改主播表达风格会停用智能处理并清空最近聊天，需重新开启智能处理。</p>
         <button type="button" disabled={!prefs || busy} onClick={() => void update(true)}>保存评论互动设置</button>
         {feedback && <p role={failed ? 'alert' : 'status'}>{feedback}</p>}
     </section>;
@@ -1187,6 +1211,7 @@ export function GiftThanksSettings() {
     const [policy, setPolicy] = useState<Policy>();
     const [labels, setLabels] = useState('');
     const [baseline, setBaseline] = useState<{policy: Policy; labels: string}>();
+    const [revision, setRevision] = useState(0);
     const [busy, setBusy] = useState(false);
     const [feedback, setFeedback] = useState('');
     const [failed, setFailed] = useState(false);
@@ -1195,19 +1220,32 @@ export function GiftThanksSettings() {
         if (!native || (saveFlag && !policy)) return {ok: false, error: '当前不可保存，请稍后重试。'};
         setBusy(true);
         try {
-            const result = await native.core.invoke<{gift_policy: Policy}>('v561_live_inbox', {
+            const result = await native.core.invoke<{gift_policy: Policy; gift_revision?: number}>('v561_live_inbox', {
                 action: saveFlag ? 'configure_gifts' : 'status',
                 giftPolicy: saveFlag ? {...policy, priority_gifts: [...new Set(labels.split(/[、，,\n]/).map(label => label.trim()).filter(Boolean))]} : undefined,
+                expectedRevision: saveFlag ? revision : undefined,
             });
             const nextLabels = result.gift_policy.priority_gifts.join('、');
+            const nextRevision = typeof result.gift_revision === 'number' ? result.gift_revision : revision;
             setPolicy(result.gift_policy);
             setLabels(nextLabels);
             setBaseline({policy: result.gift_policy, labels: nextLabels});
+            setRevision(nextRevision);
             setFailed(false);
-            setFeedback(saveFlag ? '感谢策略已保存。' : '');
+            setFeedback(saveFlag ? `感谢策略已保存为修订 ${nextRevision}。生效点：下一次致谢判定起。` : '');
             return {ok: true};
         } catch (error) {
             const text = message(error);
+            if (saveFlag && String(error) === 'POLICY_REVISION_STALE') {
+                // Keep the draft; load the newly applied baseline so the operator
+                // can review the remaining diff before saving again.
+                try {
+                    const latest = await native.core.invoke<{gift_policy: Policy; gift_revision?: number}>('v561_live_inbox', {action: 'status'});
+                    const latestLabels = latest.gift_policy.priority_gifts.join('、');
+                    setBaseline({policy: latest.gift_policy, labels: latestLabels});
+                    if (typeof latest.gift_revision === 'number') setRevision(latest.gift_revision);
+                } catch { /* keep the current baseline; the guard still refuses to leave */ }
+            }
             setFailed(true);
             setFeedback(text);
             return {ok: false, error: text};
@@ -1260,10 +1298,10 @@ export function GiftThanksSettings() {
         <input id="like-text" maxLength={96} value={policy?.like ?? ''} disabled={busy || !policy}
             onChange={event => policy && setPolicy({...policy, like: event.target.value})}/>
         {changes.length > 0 && <div className="policy-diff" aria-label="待应用修改">
-            <p>待应用修改 {changes.length} 项（保存后立即替换本场已应用设置）：</p>
+            <p>待应用修改 {changes.length} 项（修订 {revision} → {revision + 1}；保存后立即替换本场已应用设置）：</p>
             <ul>{changes.map(change => <li key={change.label}><b>{change.label}</b>：{change.before} → {change.after}</li>)}</ul>
         </div>}
-        <p className="hint">保存后立即应用；若当前有待确认的礼物、进房、关注或点赞致谢预览，该预览会被清除。</p>
+        <p className="hint">当前已应用修订 {revision}；保存后立即应用为修订 {revision + 1}，生效点：下一次致谢判定起（不中断当前在途播放）。若当前有待确认的礼物、进房、关注或点赞致谢预览，该预览会被清除。撤权、静音与停止立即生效。</p>
         <button type="button" disabled={busy || !policy} onClick={() => void update(true)}>保存互动致谢策略</button>
         {feedback && <p role={failed ? 'alert' : 'status'}>{feedback}</p>}
     </section>;
