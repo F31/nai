@@ -74,7 +74,7 @@
 | `openspec validate --all --strict --no-interactive` | **205 passed / 0 failed** |
 | `node scripts/check-v561-registry.mjs` | 34 ACC，2 passed / 1 blocked / 31 pending |
 | 真机 P2 3.2 连续场（`check-v561-p2-soak.mjs --seconds 1800`，`v61-p2-soak-1800/`） | **[soak] ok**：`elapsed_ms=1800005`、`samples=1735`、`history_delta=196`、`final_round=3`、`distinct_contents=4`、`max_history_step=1`、`device_completed_samples=115`、`cursor_mismatch_samples=0`、`problems=[]`；196 条 settle 全 Complete、0 条 `NAI_STREAM` 诊断 |
-| 功能提交 CI | 待提交推送后回填（docs 回填仅观测 1 次，不宣称完成态） |
+| 功能提交 CI（`9e4ca96`，run `52122095958`） | 双平台 `completed/success`，各 22 步全绿，step 12「Workbench engineering scope」双平台 success（Ubuntu `14:22:20Z→14:31:10Z`、Windows `14:22:20Z→14:49:16Z`；稀疏观测 `14:22:32Z→15:07:26Z`，完成态两次读到）；docs 回填仅观测 1 次，不宣称完成态 |
 | 本机 `cargo xtask check --profile workbench` | 停在 `nai-foundation-sqlite` symlink 特权测试 `os error 1314`（无特权），断言未放宽，以 CI 同参结果为准 |
 
 ## 7. 已知风险
