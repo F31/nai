@@ -183,31 +183,3 @@ export function PersonaPage() {
         </div>
     </>;
 }
-
-const SKILL_ROWS: [string, string, number][] = [
-    ['观众问答', '已确认 FAQ、文档导入与语义检索', 5],
-    ['实时互动', '本机弹幕接收、智能审核与自动播报', 8],
-    ['授权内容库', '授权目录索引、断点续讲与撤权', 13],
-    ['故事创作', '大纲、分支投票与逐段审查', 14],
-    ['七域记忆', '跨场续讲、纠错与遗忘', 4],
-    ['无人值守', '独立静音、恢复重检与调用预算', 3],
-    ['复盘证据', '场次台账、追踪与脱敏导出', 7],
-];
-
-export function SkillsPage() {
-    const go = useGo();
-    return <>
-        <PageTitle title="技能管理" />
-        <div className="col">
-            <Card title="本场可用技能">
-                {SKILL_ROWS.map(([name, detail, page]) => (
-                    <Line key={name} label={<><b>{name}</b><p>{detail}</p></>}>
-                        <button className="link" onClick={() => go(page)}>前往 <Icon name="go" /></button>
-                    </Line>
-                ))}
-                <Line label={<b>紧急停止与输出检查</b>}><Tag tone="green">始终启用</Tag></Line>
-                <Note>技能由各自页面中的本机命令承载；本页只做索引，不复制第二份开关。</Note>
-            </Card>
-        </div>
-    </>;
-}

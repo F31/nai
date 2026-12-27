@@ -134,6 +134,7 @@ const measureExpression = `(() => {
       rightpane: !!document.querySelector('.rightpane'),
     },
     modal: !!document.querySelector('.modal-layer'),
+    skillcards: document.querySelectorAll('.panel .skillcard').length,
   };
 })()`;
 
@@ -334,6 +335,83 @@ async function runLedgerScenario(cdp) {
   }
 }
 
+// Real native-host scenario for the Skills page: after the ledger scenario
+// started session `night-ledger-1`, all seven skill cards must list input,
+// permission, cost, dependency and disabled reason from live local status;
+// the memory and evidence skills are ready while the unconfigured ones name
+// their blocking state, and no fake toggles exist inside the cards.
+async function runSkillsScenario(cdp) {
+  try {
+    const result = await cdp.evaluate(`(async () => {
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+      const byText = (root, text) => root ? [...root.querySelectorAll('button')].find(b => b.textContent.trim() === text) : null;
+      const rail = label => [...document.querySelectorAll('#side .rail button')].find(b => b.textContent.trim() === label);
+      rail('智能体').click(); await sleep(300);
+      byText(document.querySelector('.subnav'), '技能管理').click(); await sleep(300);
+      const deadline = Date.now() + 6000;
+      while (Date.now() < deadline && document.querySelectorAll('.panel .skillcard').length !== 7) await sleep(150);
+      const read = () => [...document.querySelectorAll('.panel .skillcard')].map(card => {
+        const lines = {};
+        for (const line of card.querySelectorAll('.line')) {
+          const label = line.querySelector('b')?.textContent.trim() || '';
+          if (label) lines[label] = (line.querySelector('p')?.textContent || '').trim();
+        }
+        return {
+          name: card.querySelector('h2')?.textContent.trim() || '',
+          state: card.querySelector('.cardhead .tag')?.textContent.trim() || '',
+          lines,
+          controls: card.querySelectorAll('input, select, textarea, [role="switch"]').length,
+        };
+      });
+      const rows = read();
+      const byName = Object.fromEntries(rows.map(row => [row.name, row]));
+      const labels = ['输入', '权限', '成本', '依赖', '停用原因'];
+      const fieldsOk = rows.length === 7 && rows.every(row => labels.every(label => (row.lines[label] || '').length > 0));
+      const noFakeToggles = rows.length === 7 && rows.every(row => row.controls === 0);
+      const memory = byName['七域记忆'];
+      const evidence = byName['复盘证据'];
+      const interact = byName['实时互动'];
+      const library = byName['授权内容库'];
+      const qa = byName['观众问答'];
+      const story = byName['故事创作'];
+      const unattended = byName['无人值守'];
+      const reason = row => (row && row.lines['停用原因']) || '';
+      const input = row => (row && row.lines['输入']) || '';
+      const memoryOk = !!memory && memory.state === '可用' && reason(memory) === '无' && input(memory).includes('域 7');
+      const evidenceOk = !!evidence && evidence.state === '可用' && reason(evidence) === '无' && input(evidence).includes('场次 night-ledger-1');
+      const interactOk = !!interact && interact.state === '受限' && reason(interact) === '弹幕收件未启动';
+      const libraryOk = !!library && library.state === '受限' && reason(library) === '未授权任何内容目录';
+      const qaOk = !!qa && qa.state === '受限' && reason(qa) === '尚未发布已确认 FAQ';
+      const storyOk = !!story && story.state === '受限' && reason(story) === '文本模型未授权';
+      const unattendedOk = !!unattended && unattended.state === '受限' && reason(unattended) === '未开始无人值守会话';
+      const summary = (document.querySelector('.panel .card .row.wrap')?.textContent || '').replace(/\\s+/g, ' ').trim();
+      const summaryOk = summary.includes('可用 2') && summary.includes('受限 5') && summary.includes('共 7 项');
+      const order = rows.map(row => row.name);
+      const orderOk = JSON.stringify(order) === JSON.stringify(['观众问答','实时互动','授权内容库','故事创作','七域记忆','无人值守','复盘证据']);
+      const refresh = byText(document.querySelector('.panel .card'), '刷新');
+      if (refresh) refresh.click();
+      await sleep(400);
+      const deadline2 = Date.now() + 6000;
+      while (Date.now() < deadline2 && document.querySelectorAll('.panel .skillcard').length !== 7) await sleep(150);
+      const afterRefresh = document.querySelectorAll('.panel .skillcard').length === 7;
+      const ok = fieldsOk && noFakeToggles && memoryOk && evidenceOk && interactOk && libraryOk
+        && qaOk && storyOk && unattendedOk && summaryOk && orderOk && afterRefresh;
+      return {ok, fieldsOk, noFakeToggles, memoryOk, evidenceOk, interactOk, libraryOk, qaOk, storyOk,
+        unattendedOk, summaryOk, orderOk, afterRefresh, summary,
+        states: rows.map(row => ({name: row.name, state: row.state}))};
+    })()`);
+    const shot = await cdp.send('Page.captureScreenshot', {format: 'png'});
+    const file = path.join(out, 'skills-state.png');
+    fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
+    result.screenshot = path.relative(process.cwd(), file);
+    console.log(`[webview2] skills state: ${result.ok ? 'ok' : 'FAIL'} ${JSON.stringify(result)}`);
+    return result;
+  } catch (error) {
+    console.log(`[webview2] skills state: FAIL(${error.message})`);
+    return {ok: false, error: error.message};
+  }
+}
+
 function freePort() {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -516,6 +594,15 @@ async function inspectPage(cdp, index, page, hostLabel, results) {
     await sleep(350);
   }
   await sleep(350);
+  if (page.name === '技能管理' && hostLabel === 'webview2') {
+    const deadline = Date.now() + 6000;
+    while (Date.now() < deadline) {
+      const count = await cdp.evaluate(`document.querySelectorAll('.panel .skillcard').length`);
+      if (count === 7) break;
+      await sleep(150);
+    }
+    await sleep(150);
+  }
   const metrics = await cdp.evaluate(measureExpression);
   const shot = await cdp.send('Page.captureScreenshot', {format: 'png'});
   const file = path.join(out, `${tag}.png`);
@@ -533,6 +620,14 @@ async function inspectPage(cdp, index, page, hostLabel, results) {
     const notes = metrics.notes || [];
     if (hostLabel === 'browser' && !notes.some(n => n.includes('逐请求台账仅在桌面宿主可用'))) failures.push('ledger offline note missing');
     if (hostLabel === 'webview2' && !notes.some(n => n.includes('尚未开始场次台账'))) failures.push('ledger empty note missing');
+  }
+  if (page.name === '技能管理') {
+    const notes = metrics.notes || [];
+    if (hostLabel === 'browser' && !notes.some(n => n.includes('技能运行态仅在桌面宿主可读取'))) failures.push('skills offline note missing');
+    if (hostLabel === 'webview2') {
+      if (metrics.skillcards !== 7) failures.push(`skill cards ${metrics.skillcards}`);
+      if (!notes.some(n => n.includes('停用原因只展示本机状态'))) failures.push('skills note missing');
+    }
   }
   const unexpected = metrics.banners.filter(b => !(hostLabel === 'browser' && b.text.includes(PREVIEW_BANNER)) && !(hostLabel === 'webview2' && SETUP_BANNERS.some(known => b.text.includes(known))));
   if (unexpected.length) failures.push(`banner: ${unexpected.map(b => b.text).join(' | ')}`);
@@ -600,7 +695,8 @@ async function runOnCdp(cdp, url, hostLabel, results) {
   console.log(`[${hostLabel}] runtime exceptions: ${exceptions.length}${exceptions.length ? ' -> ' + exceptions.slice(0, 3).join('; ') : ''}`);
   const guard = hostLabel === 'webview2' ? await runGuardScenario(cdp) : null;
   const ledger = hostLabel === 'webview2' ? await runLedgerScenario(cdp) : null;
-  return {exceptions, guard, ledger};
+  const skills = hostLabel === 'webview2' ? await runSkillsScenario(cdp) : null;
+  return {exceptions, guard, ledger, skills};
 }
 
 async function runBrowser(results) {
@@ -617,7 +713,7 @@ async function runBrowser(results) {
     const version = await browserVersion(port);
     const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
     try {
-      const {exceptions, guard, ledger} = await runOnCdp(cdp, `http://127.0.0.1:${httpPort}/v561-voice.html`, 'browser', results);
+      const {exceptions, guard, ledger, skills} = await runOnCdp(cdp, `http://127.0.0.1:${httpPort}/v561-voice.html`, 'browser', results);
       const modalMute = await cdp.evaluate(`(async () => {
         const guide = document.querySelector('.headtools .demoLabel');
         if (!guide) return {opened: false, triggered: false, modalKept: false};
@@ -637,7 +733,7 @@ async function runBrowser(results) {
       })()`);
       const modalMuteOk = modalMute.opened && modalMute.triggered && modalMute.modalKept;
       console.log(`[browser] Alt+M with modal open: ${modalMuteOk ? 'ok' : 'FAIL'} ${JSON.stringify(modalMute)}`);
-      return {host: 'browser', status: modalMuteOk && (!guard || guard.ok) ? 'completed' : 'failed', browserVersion: version, exceptions, modalMute, guard, ledger};
+      return {host: 'browser', status: modalMuteOk && (!guard || guard.ok) ? 'completed' : 'failed', browserVersion: version, exceptions, modalMute, guard, ledger, skills};
     } finally {
       cdp.close();
     }
@@ -681,8 +777,8 @@ async function runWebView2(results) {
     const version = await browserVersion(port);
     const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
     try {
-      const {exceptions, guard, ledger} = await runOnCdp(cdp, null, 'webview2', results);
-      return {host: 'webview2', status: !exit && (!guard || guard.ok) && (!ledger || ledger.ok) ? 'completed' : 'failed', browserVersion: version, exceptions, targetUrl: target.url, guard, ledger};
+      const {exceptions, guard, ledger, skills} = await runOnCdp(cdp, null, 'webview2', results);
+      return {host: 'webview2', status: !exit && (!guard || guard.ok) && (!ledger || ledger.ok) && (!skills || skills.ok) ? 'completed' : 'failed', browserVersion: version, exceptions, targetUrl: target.url, guard, ledger, skills};
     } finally {
       cdp.close();
     }
@@ -710,7 +806,7 @@ if (host === 'webview2' || host === 'both') hosts.push(await runWebView2(results
 const summary = {generatedAt: new Date().toISOString(), dist, exe, pages: PAGES.map(p => p.name), hosts, results};
 fs.writeFileSync(jsonOut, JSON.stringify(summary, null, 2));
 console.log(`results: ${jsonOut}`);
-const failed = hosts.some(h => h.status !== 'completed') || results.some(r => (r.failures || []).length) || hosts.some(h => (h.exceptions || []).length) || hosts.some(h => h.guard && !h.guard.ok) || hosts.some(h => h.ledger && !h.ledger.ok);
+const failed = hosts.some(h => h.status !== 'completed') || results.some(r => (r.failures || []).length) || hosts.some(h => (h.exceptions || []).length) || hosts.some(h => h.guard && !h.guard.ok) || hosts.some(h => h.ledger && !h.ledger.ok) || hosts.some(h => h.skills && !h.skills.ok);
 console.log(`pages: ${results.filter(r => !(r.failures || []).length).length}/${results.length} clean; hosts=${hosts.map(h => h.host + ':' + h.status).join(',')}`);
 process.exitCode = failed ? 1 : 0;
 
