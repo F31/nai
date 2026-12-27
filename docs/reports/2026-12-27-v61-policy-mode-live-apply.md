@@ -52,7 +52,9 @@
 
 ## 5. 提交与 CI
 
-待提交推送后回填。
+- 功能提交 `32fbacb`（`fix(v61): apply conversation mode revisions to live voice routing`，7 文件 +293 −5）已推送 `c030ad8..32fbacb`。
+- CI run `52086918896`（head `32fbacb0bf4aa47496807139b26b72e913008da0`）双平台 `completed/success`：`created_at=2026-12-27T09:17:29Z`、`updated_at=2026-12-27T09:45:07Z`；Ubuntu `09:17:33Z→09:28:07Z`、Windows `09:17:32Z→09:45:06Z`，两 job 各 22 步 `BAD []`，step 12「Workbench engineering scope」双平台 success（Ubuntu `09:18:51Z→09:26:42Z`、Windows `09:19:22Z→09:35:38Z`）。
+- 观测窗口 `09:17:35Z→09:45:57Z`：4 分钟稀疏轮询共 8 次，其中 `09:21:37Z`、`09:25:39Z` 两次匿名 API 配额提示不据此判态，`09:45:53Z` 读到完成态后直接查询 run 与 jobs 确认。
 
 ## 6. 遗留与下一步
 
