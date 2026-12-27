@@ -49,4 +49,5 @@
 
 ## 6. 提交与 CI
 
-- 待提交、推送并观测 CI 后回填。
+- 提交 `7a138ba`（`feat(v61): add request-level ledger entry to runs page`，10 文件 +414 −20：`ledger-model.ts`、`ledger.tsx`、`pages-ops.tsx`、`core.tsx`、`scripts/check-v561-pages.mjs`、`tests/v561/request-ledger-ui.test.cjs`、本报告、走查记录、runbook、计划顶部）已推送 `5d1b717..7a138ba`，远端 `main` 与本地一致（`7a138bac14977f5aab18cfc0c19d84113ac6a47f`）。
+- CI run `52037665430` 双平台 `completed/success`（head `7a138bac…`）：Ubuntu `01:24:11Z→01:31:22Z`、Windows `01:24:11Z→01:58:41Z`，各 22 步 `BAD []`；step 12「Workbench engineering scope」双平台 success（Ubuntu `01:25:09Z→01:30:29Z`、Windows `01:26:22Z→01:46:44Z`）。观测窗口 `01:24:15Z→02:01:29Z`，期间无匿名配额缺失。
