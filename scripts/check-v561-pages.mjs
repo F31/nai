@@ -55,7 +55,7 @@ const PAGES = [
   {name: '直播复盘', rail: '复盘', sub: '直播复盘'},
   {name: '直播平台', rail: '设置', sub: '直播平台'},
   {name: '模型配置', rail: '设置', sub: '模型配置', tabs: [
-    {label: 'TTS 语音模型'}, {label: 'LLM 文本模型'}, {label: '视频模型'}, {label: '任务分配', off: '尚未接入'},
+    {label: 'TTS 语音模型'}, {label: 'LLM 文本模型'}, {label: '视频模型'}, {label: '任务分配'},
   ]},
   {name: '系统设置', rail: '设置', sub: '系统设置'},
   {name: '角色与人设', rail: '智能体', sub: '角色与人设'},
@@ -126,6 +126,7 @@ const measureExpression = `(() => {
     alerts: [...document.querySelectorAll('[role="alert"]')].filter(visible).map(describe),
     cards: panel ? panel.querySelectorAll('.card').length : 0,
     notes: panel ? [...panel.querySelectorAll('.note')].map(el => (el.textContent || '').replace(/\\s+/g, ' ').trim()) : [],
+    text: panel ? (panel.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 8000) : '',
     tabs: [...document.querySelectorAll('[role="tab"]')].map(b => ({text: b.textContent.trim(), selected: b.getAttribute('aria-selected') === 'true'})),
     live: {
       nightgrid: !!document.querySelector('.nightgrid'),
@@ -1069,6 +1070,11 @@ async function inspectPage(cdp, index, page, hostLabel, results) {
     if (hostLabel === 'browser' && !notes.some(n => n.includes('逐请求台账仅在桌面宿主可用'))) failures.push('ledger offline note missing');
     if (hostLabel === 'webview2' && !notes.some(n => n.includes('尚未开始场次台账'))) failures.push('ledger empty note missing');
   }
+  if (page.name === '系统设置') {
+    for (const needle of ['快捷键', 'Alt+M', '仅此一项键盘快捷键', '数据位置', '--data-root', 'nai.db', '不读取或显示数据根绝对路径']) {
+      if (!(metrics.text || '').includes(needle)) failures.push(`settings block missing: ${needle}`);
+    }
+  }
   if (page.name === '技能管理') {
     const notes = metrics.notes || [];
     if (hostLabel === 'browser' && !notes.some(n => n.includes('技能运行态仅在桌面宿主可读取'))) failures.push('skills offline note missing');
@@ -1094,10 +1100,29 @@ async function inspectPage(cdp, index, page, hostLabel, results) {
     tabIndex += 1;
     await clickTab(cdp, tab.label);
     await sleep(300);
+    if (tab.label === '任务分配') {
+      const deadline = Date.now() + 4000;
+      while (Date.now() < deadline) {
+        const ready = await cdp.evaluate(`(() => {
+          const text = (document.querySelector('.panel')?.textContent || '').replace(/\\s+/g, ' ');
+          return text.includes('任务分配总览') && (text.includes('任务分配仅在桌面宿主') || (text.includes('默认文本模型：') && !text.includes('尚未读取')));
+        })()`);
+        if (ready) break;
+        await sleep(150);
+      }
+    }
     const tm = await cdp.evaluate(measureExpression);
     const record = {label: tab.label, selected: tm.tabs.some(t => t.text === tab.label && t.selected), cards: tm.cards, overflow: tm.overflow, offOk: null};
     if (!record.selected) failures.push(`tab not selected: ${tab.label}`);
     if (tm.overflow > 0) failures.push(`tab overflow: ${tab.label} ${tm.overflow}px`);
+    if (tab.label === '任务分配') {
+      const expected = hostLabel === 'browser'
+        ? ['任务分配总览', '任务分配仅在桌面宿主可读取本机模型配置', '按用途路由尚未接入']
+        : ['任务分配总览', '已汇总 3 项默认配置', '默认文本模型：', '默认语音配置：', '本场肖像：', '按用途路由尚未接入'];
+      for (const needle of expected) if (!(tm.text || '').includes(needle)) failures.push(`task routing missing: ${needle}`);
+      if (hostLabel === 'webview2' && (tm.text || '').includes('尚未读取')) failures.push('task routing still loading');
+      record.routeText = (tm.text || '').slice(0, 320);
+    }
     if (tab.off) {
       record.offOk = tm.notes.some(note => note.includes(tab.off));
       record.note = tm.notes.find(note => note.includes(tab.off)) || null;

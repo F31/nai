@@ -1,10 +1,13 @@
 // Pages 2, 7, 8, 9, 10, 15 of the V6.1 night studio.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { native, message } from './core';
 import { useSession } from './session';
 import { useGo } from './nav';
 import { useLeave } from './guard';
 import { RequestLedger } from './ledger';
+import { buildTaskRouting, TASK_ROUTING_UNAVAILABLE } from './task-routing-model';
+import type { LlmCatalog, TaskRoutingRow, TtsCatalog } from './task-routing-model';
+import { DATA_ROOT_ARGUMENT, DATA_ROOT_ENTRIES, DATA_ROOT_NOTES, SHORTCUT_NOTE, SHORTCUT_ROWS } from './settings-model';
 import { Card, Choice, Icon, Line, Note, PageTitle, Tabs, Tag } from './ui';
 import {
     AuditionTiming, ChatConnections, DanmakuBridgeSettings, DouyinReplay, FaqDrill, FaqPreview,
@@ -128,20 +131,95 @@ const MODEL_TABS = [
     ['tts', 'TTS 语音模型'], ['llm', 'LLM 文本模型'], ['video', '视频模型'], ['route', '任务分配'],
 ] as const;
 type ModelTab = typeof MODEL_TABS[number][0];
-const ROUTE_NOTE = '任务到模型的用途路由尚未接入；当前固定使用已保存的默认文本模型。';
+const ROUTE_OFFLINE = '任务分配仅在桌面宿主可读取本机模型配置；当前固定使用已保存的默认文本模型、默认语音配置与已选肖像。';
+const ROUTE_TAB_LABELS: Record<TaskRoutingRow['tab'], string> = {
+    llm: 'LLM 文本模型', tts: 'TTS 语音模型', video: '视频模型',
+};
+
+function TaskRouting({ onOpenTab }: { onOpenTab: (tab: ModelTab) => void }) {
+    const s = useSession();
+    const [tts, setTts] = useState<TtsCatalog | null>(null);
+    const [llm, setLlm] = useState<LlmCatalog | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    const [tick, setTick] = useState(0);
+    useEffect(() => {
+        if (!native) return;
+        let active = true;
+        setBusy(true);
+        setError('');
+        // Both settings commands take the host import lock briefly; read them
+        // one after another and retry once when the other side reports BUSY.
+        const read = async <T,>(name: string): Promise<T> => {
+            try {
+                return await native!.core.invoke<T>(name, {request: {action: 'read'}});
+            } catch (reason) {
+                if (String(reason) !== 'BUSY') throw reason;
+                return await native!.core.invoke<T>(name, {request: {action: 'read'}});
+            }
+        };
+        void (async () => {
+            let ttsValue: TtsCatalog | null = null;
+            let llmValue: LlmCatalog | null = null;
+            let failed = '';
+            try {
+                ttsValue = await read<TtsCatalog>('v561_tts_settings');
+            } catch (reason) {
+                failed = message(reason);
+            }
+            try {
+                llmValue = await read<LlmCatalog>('v561_semantic_settings');
+            } catch (reason) {
+                failed = failed || message(reason);
+            }
+            if (!active) return;
+            setTts(ttsValue);
+            setLlm(llmValue);
+            setError(failed);
+            setBusy(false);
+        })();
+        return () => { active = false; };
+    }, [tick]);
+    if (!native) {
+        return <section className="card" aria-label="任务分配总览">
+            <h2>任务分配总览</h2>
+            <Note>{ROUTE_OFFLINE}</Note>
+            <Note>{TASK_ROUTING_UNAVAILABLE}</Note>
+        </section>;
+    }
+    const view = buildTaskRouting({
+        tts, llm, visual: s.visual ?? null, visualPrepared: s.view.visualPrepared,
+    });
+    return <section className="card" aria-label="任务分配总览">
+        <div className="between cardhead">
+            <h2>任务分配总览</h2>
+            <button disabled={busy} onClick={() => setTick(n => n + 1)}>{busy ? '读取中…' : '刷新模型配置'}</button>
+        </div>
+        <p className="hint">{view.summary}</p>
+        {error && <p role="alert" className="error">{error}</p>}
+        {view.rows.map(row => <div key={row.key}>
+            <Line label={<b>{row.label}</b>}><span>{row.value}</span></Line>
+            <p className="hint">{row.note}</p>
+            <button onClick={() => onOpenTab(row.tab)}>前往 {ROUTE_TAB_LABELS[row.tab]}</button>
+        </div>)}
+        <Note>{view.unavailable}</Note>
+    </section>;
+}
 
 export function ModelsPage() {
     const leave = useLeave();
     const [tab, setTab] = useState<ModelTab>('tts');
+    const selectTab = (next: ModelTab) => {
+        if (next !== tab) leave(() => setTab(next));
+    };
     return <>
         <PageTitle title="模型配置" />
-        <Tabs label="模型类型" items={MODEL_TABS} value={tab}
-            onChange={next => { if (next !== tab) leave(() => setTab(next)); }} />
+        <Tabs label="模型类型" items={MODEL_TABS} value={tab} onChange={selectTab} />
         <div className="col" style={{marginTop: 16}}>
             {tab === 'tts' && <TtsSettings />}
             {tab === 'llm' && <SemanticSettings />}
             {tab === 'video' && <><VideoModelCard /><PortraitCard /></>}
-            {tab === 'route' && <Card title="任务分配"><Note>{ROUTE_NOTE}</Note></Card>}
+            {tab === 'route' && <TaskRouting onOpenTab={selectTab} />}
         </div>
     </>;
 }
@@ -236,6 +314,13 @@ export function SettingsPage() {
                         : <Note>{OBS_MISSING}</Note>}
                     <Choice title="视频模型与肖像" detail="FlashHead 目录、肖像导入与面部裁剪" onClick={() => go(9)} />
                 </Card>
+                <Card title="快捷键" ariaLabel="快捷键">
+                    {SHORTCUT_ROWS.map(row => <div key={row.keys}>
+                        <Line label={<b>{row.title}</b>}><kbd>{row.keys}</kbd></Line>
+                        <p className="hint">{row.detail}</p>
+                    </div>)}
+                    <Note>{SHORTCUT_NOTE}</Note>
+                </Card>
             </div>
             <div className="col">
                 <Card title="运行与诊断">
@@ -254,6 +339,12 @@ export function SettingsPage() {
                         <button onClick={() => go(7)}>直播复盘</button>
                     </div>
                     <Note>{BASELINE_NOTE}</Note>
+                </Card>
+                <Card title="数据位置" ariaLabel="数据位置">
+                    <Line label="单一数据根"><span>本机数据目录</span></Line>
+                    <Line label="启动参数"><code>{DATA_ROOT_ARGUMENT}</code></Line>
+                    <ul>{DATA_ROOT_ENTRIES.map(entry => <li key={entry}>{entry}</li>)}</ul>
+                    {DATA_ROOT_NOTES.map(note => <p className="hint" key={note}>{note}</p>)}
                 </Card>
             </div>
         </div>

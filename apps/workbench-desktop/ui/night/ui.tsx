@@ -52,10 +52,10 @@ export function Emblem() {
     return <svg viewBox="0 0 36 32" style={{ width: 36, height: 32 }} aria-hidden="true"><path d="M3 21V12M10 26V6M17 21V11M24 28V4M31 21V11" /></svg>;
 }
 
-export function Card({ title, action, children, className }: {
-    title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string;
+export function Card({ title, action, children, className, ariaLabel }: {
+    title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string; ariaLabel?: string;
 }) {
-    return <section className={'card' + (className ? ' ' + className : '')}>
+    return <section className={'card' + (className ? ' ' + className : '')} aria-label={ariaLabel}>
         {(title || action) && <div className="between cardhead"><h2>{title}</h2>{action}</div>}
         {children}
     </section>;
