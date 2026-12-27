@@ -96,4 +96,5 @@ pub type ProgressSink = Arc<dyn Fn(Progress) + Send + Sync>;
 
 ## 6. 提交与 CI
 
-待提交推送后回填。
+- 提交 `622aac5 feat(v61): report live output level progress during device playback`（10 文件 +689 −14）已推送 `00d7509..622aac5`，40 位 `head_sha=622aac5efc8f074ba3c9e1c10484fc070fb285aa` 与本地一致。
+- CI run `52070274964` 双平台 `completed/success`（`created_at=2026-12-27T06:41:11Z`、`updated_at=2026-12-27T07:04:44Z`）：Ubuntu `06:41:15Z→06:49:45Z`、Windows `06:41:15Z→07:04:44Z`，两 job 各 22 步 `BAD []`；step 12「Workbench engineering scope」双平台 success（Ubuntu `06:42:38Z→06:48:41Z`、Windows `06:42:53Z→06:56:50Z`）。观测窗口 `06:41:18Z→07:14:16Z`（约 33 分钟，4 分钟稀疏轮询，带 `cb=` 与 `Cache-Control: no-cache`；`06:49:48Z`、`07:06:05Z`、`07:10:11Z` 三次匿名 API 配额提示不据此判态；`07:14:13Z` 读到 `completed/success`，随后 `/jobs` 明细确认）。
