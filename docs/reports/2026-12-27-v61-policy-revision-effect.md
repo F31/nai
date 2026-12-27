@@ -67,4 +67,5 @@
 
 ## 5. 提交与 CI
 
-待提交推送后回填。
+- 提交 `df82537`（`feat(v61): version saved policies with explicit apply point and stale rejection`，13 文件 +498 −39：后端 `v561_voice_workbench.rs`/`v561_gift_thanks.rs`/`storage-sqlite v561.rs`，界面 `core.tsx`/`panels.tsx`/`policy-trial-model.ts`/`policy-trial.tsx`，走查脚本 `scripts/check-v561-pages.mjs`，新增 `tests/v561/policy-revision-ui.test.cjs` 与本报告，走查 §2/§4/§7、runbook §8、计划顶部）已推送 `b364af8..df82537`，远端 `main` 与本地一致（`df8253730af238eb8dc6402d7d6af21f47e5bbb1`）。
+- CI run `52077290367` 双平台 `completed/success`：40 位 `head_sha=df8253730af238eb8dc6402d7d6af21f47e5bbb1` 与本地一致；Ubuntu `07:49:12Z→07:57:48Z`、Windows `07:49:12Z→08:23:24Z`，两 job 各 22 步全绿（`BAD []`），step 12「Workbench engineering scope」双平台 `success`（Ubuntu `07:50:19Z→07:56:45Z`、Windows `07:51:14Z→08:11:38Z`）；run `created_at=2026-12-27T07:49:09Z`、`updated_at=2026-12-27T08:23:25Z`。观测窗口 `07:49:32Z→08:26:13Z`（4 分钟稀疏轮询 10 次），其中 `08:05:47Z`、`08:17:58Z`、`08:22:02Z` 三次匿名 API 配额缺失不据此判态，`08:26:07Z` 读到完成态、随后直查 run 与 jobs 确认。
