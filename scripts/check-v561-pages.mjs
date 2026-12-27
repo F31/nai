@@ -579,8 +579,68 @@ async function runPolicyTrialScenario(cdp) {
       const revisionOk = draftRevisionShown && savedRevision && savedValue && savedShown
         && staleRejected && unversionedRejected && restoredRevision && restoredText && conversationUntouched;
 
-      const ok = draftSaved && published && appliedOk && hitOk && missOk && noTaskSubmitted && diffOk && revisionOk;
-      return {ok, draftSaved, published, appliedOk, hitOk, missOk, noTaskSubmitted, diffOk, diffShown, diffCleared, revisionOk, draftRevisionShown, savedRevision, savedValue, savedShown, staleRejected, staleError, unversionedRejected, missingError, restoredRevision, restoredText, conversationUntouched, appliedText, hitText, missText, diffText, draftDiffText};
+      // 7. Draft-mode trial (read-only) then explicit apply as a conversation revision, then restore.
+      const setSelect = (el, value) => {
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, value);
+        el.dispatchEvent(new Event('change', {bubbles: true}));
+      };
+      const draftVerdict = () => bench()?.querySelector('[aria-label="草稿试算结果"]');
+      const applyResultText = () => (bench()?.querySelector('[aria-label="草稿应用结果"]')?.textContent || '').replace(/\\s+/g, ' ').trim();
+      const convStart = restoredStatus.conversation_revision;
+      const giftRevBeforeDraft = restoredStatus.gift_revision;
+      setTextarea(document.querySelector('#policy-trial-query'), '退款怎么申请？');
+      await sleep(200);
+      const draftSelect = document.querySelector('#policy-trial-draft-mode');
+      const initialDraftMode = draftSelect?.value;
+      setSelect(draftSelect, 'business');
+      await sleep(250);
+      byText(bench(), '试算草稿规则').click();
+      wait = Date.now() + 5000;
+      while (Date.now() < wait && !draftVerdict()) await sleep(150);
+      const draftText = (draftVerdict()?.textContent || '').replace(/\\s+/g, ' ').trim();
+      const draftShown = initialDraftMode === 'mixed'
+        && draftText.includes('试算草稿互动模式：业务问答（当前已应用：混合）')
+        && draftText.includes('业务问答模式只回答已发布 FAQ；未命中不会回答。')
+        && draftText.includes('草稿尚未生效')
+        && !draftText.includes('候选答案');
+      const afterDraftTrial = await invoke('v561_live_inbox', {action: 'status'});
+      const draftNotApplied = afterDraftTrial.conversation_revision === convStart
+        && afterDraftTrial.conversation_preferences?.mode === 'mixed';
+      const applyBtn = document.querySelector('#policy-trial-apply-draft');
+      const applyLabel = (applyBtn?.textContent || '').trim();
+      applyBtn.click();
+      wait = Date.now() + 5000;
+      let afterDraftApply = afterDraftTrial;
+      while (Date.now() < wait && !(afterDraftApply.conversation_revision === convStart + 1 && afterDraftApply.conversation_preferences?.mode === 'business')) {
+        await sleep(150);
+        afterDraftApply = await invoke('v561_live_inbox', {action: 'status'});
+      }
+      await sleep(250);
+      const firstApplyText = applyResultText();
+      const draftApplied = applyLabel === '应用草稿为修订 ' + (convStart + 1)
+        && afterDraftApply.conversation_revision === convStart + 1
+        && afterDraftApply.conversation_preferences?.mode === 'business'
+        && afterDraftApply.gift_revision === giftRevBeforeDraft
+        && firstApplyText.includes('草稿已应用为修订 ' + (convStart + 1) + '。生效点：下一次回复判定起（不中断当前在途播放）。');
+      const appliedRulesText = (cardByTitle('已应用规则')?.textContent || '').replace(/\\s+/g, ' ').trim();
+      const draftAppliedShown = appliedRulesText.includes('业务问答（只回答已发布 FAQ）')
+        && appliedRulesText.includes('互动修订 ' + (convStart + 1));
+      setSelect(document.querySelector('#policy-trial-draft-mode'), 'mixed');
+      await sleep(250);
+      byText(bench(), '应用草稿为修订 ' + (convStart + 2)).click();
+      wait = Date.now() + 5000;
+      let afterDraftRestore = afterDraftApply;
+      while (Date.now() < wait && !(afterDraftRestore.conversation_revision === convStart + 2 && afterDraftRestore.conversation_preferences?.mode === 'mixed')) {
+        await sleep(150);
+        afterDraftRestore = await invoke('v561_live_inbox', {action: 'status'});
+      }
+      const draftRestored = afterDraftRestore.conversation_revision === convStart + 2
+        && afterDraftRestore.conversation_preferences?.mode === 'mixed'
+        && afterDraftRestore.gift_revision === giftRevBeforeDraft;
+      const draftOk = draftShown && draftNotApplied && draftApplied && draftAppliedShown && draftRestored;
+
+      const ok = draftSaved && published && appliedOk && hitOk && missOk && noTaskSubmitted && diffOk && revisionOk && draftOk;
+      return {ok, draftSaved, published, appliedOk, hitOk, missOk, noTaskSubmitted, diffOk, diffShown, diffCleared, revisionOk, draftRevisionShown, savedRevision, savedValue, savedShown, staleRejected, staleError, unversionedRejected, missingError, restoredRevision, restoredText, conversationUntouched, draftOk, draftShown, draftNotApplied, draftApplied, applyLabel, draftAppliedShown, draftRestored, draftText, firstApplyText, lastApplyText: applyResultText(), conversationStart: convStart, conversationAppliedRevision: afterDraftApply.conversation_revision, conversationRestoredRevision: afterDraftRestore.conversation_revision, appliedText, hitText, missText, diffText, draftDiffText};
     })()`);
     const shot = await cdp.send('Page.captureScreenshot', {format: 'png'});
     const file = path.join(out, 'policy-trial.png');

@@ -211,10 +211,25 @@ export function buildSnapshot(status: unknown, model: unknown, catalog: unknown)
 const onOff = (value: boolean) => value ? '已开启' : '未开启';
 const listText = (items: string[], empty = '（无）') => items.length ? items.join('、') : empty;
 
-function modeSummary(mode: ConversationMode): string {
+export function modeSummary(mode: ConversationMode): string {
     if (mode === 'business') return '业务问答（只回答已发布 FAQ）';
     if (mode === 'chat') return '闲聊（不使用 FAQ，由文本模型回复）';
     return '混合（先查 FAQ，未命中交文本模型）';
+}
+
+/** Copy of the applied preferences with only the conversation mode overridden. */
+export function draftPrefs(snapshot: TrialSnapshot, mode: ConversationMode): TrialPrefs {
+    return {...snapshot.prefs, mode, blocked_words: [...snapshot.prefs.blocked_words]};
+}
+
+/** True when the trial draft differs from the applied conversation mode. */
+export function draftChanged(snapshot: TrialSnapshot | undefined, mode: ConversationMode): boolean {
+    return !!snapshot && snapshot.prefs.mode !== mode;
+}
+
+/** Snapshot view used to preview one comment against the draft mode. */
+export function draftSnapshot(snapshot: TrialSnapshot, mode: ConversationMode): TrialSnapshot {
+    return {...snapshot, prefs: draftPrefs(snapshot, mode)};
 }
 
 export function appliedRows(snapshot: TrialSnapshot): Row[] {

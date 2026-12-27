@@ -146,7 +146,27 @@ test('gift diff normalizes priority gift labels and reports real field edits', (
   assert.deepEqual(changes[1], { label: '普通礼物话术', before: '谢谢{昵称}送来的{礼物}！', after: '谢谢{昵称}' });
 });
 
-test('policy trial page only calls read-only commands and diff preview is wired into both policy forms', () => {
+test('draft trial copies applied prefs with only the mode overridden and never mutates the snapshot', () => {
+  const m = loadTrialModel();
+  const snap = m.buildSnapshot({ conversation_preferences: { mode: 'mixed', persona: '口语', blocked_words: ['广告'] } }, {}, {});
+  const draft = m.draftPrefs(snap, 'business');
+  assert.equal(draft.mode, 'business');
+  assert.equal(draft.persona, '口语');
+  assert.deepEqual(draft.blocked_words, ['广告']);
+  assert.notEqual(draft.blocked_words, snap.prefs.blocked_words);
+  assert.equal(snap.prefs.mode, 'mixed');
+  assert.equal(m.draftChanged(snap, 'mixed'), false);
+  assert.equal(m.draftChanged(snap, 'business'), true);
+  assert.equal(m.draftChanged(undefined, 'business'), false);
+  const preview = { outcome: 'handoff', rule: 'no_confirmed_match', answer: null, revision: 1 };
+  const draftVerdict = m.trialVerdict(preview, m.draftSnapshot(snap, 'business'));
+  assert.equal(draftVerdict.route, '业务问答模式只回答已发布 FAQ；未命中不会回答。');
+  const appliedVerdict = m.trialVerdict(preview, snap);
+  assert.match(appliedVerdict.route, /^混合模式：未命中 FAQ 时交由文本模型/);
+  assert.equal(m.modeSummary('chat'), '闲聊（不使用 FAQ，由文本模型回复）');
+});
+
+test('policy trial bench is read-only except the explicit revisioned draft apply', () => {
   const trial = fs.readFileSync(path.join(UI, 'night', 'policy-trial.tsx'), 'utf8');
   for (const command of ['v561_live_inbox', 'v561_semantic_settings', 'v561_confirmed_faq_catalog', 'v561_faq_preview']) {
     assert.ok(trial.includes(`'${command}'`), 'missing read command ' + command);
@@ -155,7 +175,16 @@ test('policy trial page only calls read-only commands and diff preview is wired 
   assert.match(trial, /\{request: \{action: 'read'\}\}/);
   assert.match(trial, /不提交任务/);
   assert.match(trial, /仅在桌面宿主可用/);
-  assert.doesNotMatch(trial, /configure_conversation|configure_gifts|confirm_faq|bridge_start|'speak'/);
+  assert.equal((trial.match(/configure_conversation/g) || []).length, 1);
+  assert.match(trial, /action: 'configure_conversation',[\s\S]{0,180}expectedRevision: snapshot\.revisions\.conversation/);
+  assert.match(trial, /POLICY_REVISION_STALE/);
+  assert.match(trial, /草稿尚未生效/);
+  assert.match(trial, /应用草稿为修订/);
+  assert.doesNotMatch(trial, /configure_gifts|confirm_faq|bridge_start|'speak'/);
+  const model = fs.readFileSync(path.join(UI, 'night', 'policy-trial-model.ts'), 'utf8');
+  assert.match(model, /export function draftPrefs\(/);
+  assert.match(model, /export function draftChanged\(/);
+  assert.match(model, /export function draftSnapshot\(/);
   const plan = fs.readFileSync(path.join(UI, 'night', 'pages-plan.tsx'), 'utf8');
   assert.match(plan, /import \{ PolicyTrial \} from '\.\/policy-trial'/);
   assert.match(plan, /<PolicyTrial \/>/);
