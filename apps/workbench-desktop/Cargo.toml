@@ -42,4 +42,10 @@ png="=0.17.16"
 [lints.rust]
 unsafe_code="forbid"
 
+# This package is excluded from the root workspace, so mirror the root
+# development profile for the measured media path; assertions stay enabled.
+[profile.dev.package.sha2]
+opt-level = 2
 
+[profile.dev.package.nai-media-core]
+opt-level = 2

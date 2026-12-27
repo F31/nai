@@ -1558,6 +1558,33 @@ fn next_program_candidate(
     }
 }
 
+/// 每句开播前写入内容库 pending 断点。同一内容的多句共用待播候选，直到最后
+/// 一句提交后由 `commit_program_receipt` 换成下一候选。
+fn mark_program_pending(
+    inbox: &mut LiveInbox,
+    data: Option<&V561DataRoot>,
+    index: usize,
+) -> Result<(), String> {
+    let program = inbox
+        .narration
+        .as_ref()
+        .is_some_and(|narration| matches!(narration.source, NarrationSource::Program(_)));
+    let marked = match (&inbox.pending_candidate, data) {
+        (Some(candidate), Some(data)) => narrative_library(data)
+            .and_then(|mut library| {
+                library
+                    .mark_pending(candidate, index)
+                    .map_err(|error| error.to_owned())
+            })
+            .map(|()| true)?,
+        _ => false,
+    };
+    if program && !marked {
+        return Err("NARRATIVE_PENDING_COMMIT".into());
+    }
+    Ok(())
+}
+
 /// 仅在设备 Complete 回执后提交断点与历史；部分/未知位置显式阻断续播。
 fn commit_program_receipt(live: &Live, inbox: &mut LiveInbox) -> Result<(), String> {
     let Some(state) = inbox.program_receipt.take() else {
@@ -1688,14 +1715,7 @@ fn advance_narration(live: &Live) -> Result<(), String> {
                 }
                 return Ok(());
             }
-            if let (Some(candidate), Ok(data)) =
-                (inbox.pending_candidate.take(), live.data.as_ref())
-                && let Err(code) = narrative_library(data).and_then(|mut library| {
-                    library
-                        .mark_pending(&candidate, index)
-                        .map_err(|error| error.to_owned())
-                })
-            {
+            if let Err(code) = mark_program_pending(&mut inbox, live.data.as_ref().ok(), index) {
                 voice.stop();
                 if let Some(narration) = inbox.narration.as_mut() {
                     narration.failure = Some(code);
@@ -2367,6 +2387,14 @@ impl LiveInbox {
             Err(DirectorError::IncompleteSamples) => PlaybackState::Partial,
             Err(_) => PlaybackState::Unknown,
         };
+        #[cfg(debug_assertions)]
+        trace_voice(
+            u32::try_from(permit.id).unwrap_or(0),
+            format_args!(
+                "settle busy={} completed={} code={} kind={} samples={:?} played={:?} state={state:?} settled={settled:?}",
+                view.busy, view.completed, event.code, event.kind, event.samples, event.played_samples
+            ),
+        );
         let story_cursor = self.narration.as_ref().and_then(|narration| match &narration.source {
             NarrationSource::Story(cursor) => Some(cursor.clone()),
             _ => None,
@@ -5019,6 +5047,34 @@ fn begin_narration(
         if inbox.voice_mode || inbox.voice_busy() || inbox.narration.is_some() {
             return Err("LIVE_VOICE_ACTIVE".into());
         }
+        let _ = inbox.load_conversation_preferences(live);
+        inbox
+            .conversation_preferences
+            .as_ref()
+            .map(|prefs| prefs.mode)
+            .unwrap_or_default()
+    };
+    // Danmaku bridge and voice interaction are best-effort: narration must
+    // still run when the bridge is not configured, with listening state
+    // reported honestly by the inbox view. Start the inbox before installing
+    // the narration: on a fresh session with no running bridge, StartVoice
+    // closes and restarts the inbox, which otherwise clears the pending
+    // narration and candidate (observed on the real host with real TTS).
+    let start = match mode {
+        ConversationMode::Business => LiveInboxAction::StartVoice,
+        ConversationMode::Chat => LiveInboxAction::StartChat,
+        ConversationMode::Mixed => LiveInboxAction::StartMixed,
+    };
+    if live_inbox_action(live, start, None, None).is_ok() {
+        let _ = live_inbox_action(live, LiveInboxAction::EnableSmart, None, None);
+        let _ = live_inbox_action(live, LiveInboxAction::EnableAutoSpeak, None, None);
+    }
+    {
+        let _trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+        let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+        if inbox.voice_busy() || inbox.narration.is_some() {
+            return Err("LIVE_VOICE_ACTIVE".into());
+        }
         inbox.narration = Some(Narration {
             sentences,
             next: 0,
@@ -5029,24 +5085,6 @@ fn begin_narration(
         inbox.program_receipt = None;
         inbox.story_receipt = None;
         inbox.pending_candidate = candidate;
-        let _ = inbox.load_conversation_preferences(live);
-        inbox
-            .conversation_preferences
-            .as_ref()
-            .map(|prefs| prefs.mode)
-            .unwrap_or_default()
-    };
-    // Danmaku bridge and voice interaction are best-effort: narration must
-    // still run when the bridge is not configured, with listening state
-    // reported honestly by the inbox view.
-    let start = match mode {
-        ConversationMode::Business => LiveInboxAction::StartVoice,
-        ConversationMode::Chat => LiveInboxAction::StartChat,
-        ConversationMode::Mixed => LiveInboxAction::StartMixed,
-    };
-    if live_inbox_action(live, start, None, None).is_ok() {
-        let _ = live_inbox_action(live, LiveInboxAction::EnableSmart, None, None);
-        let _ = live_inbox_action(live, LiveInboxAction::EnableAutoSpeak, None, None);
     }
     advance_narration(live)
 }
@@ -6955,6 +6993,109 @@ mod narrative_library_store_tests {
         let rolled = after.catalog(14);
         assert_eq!(rolled.history, 1);
         assert!(rolled.checkpoint.unwrap().unknown);
+    }
+}
+
+#[cfg(test)]
+mod program_checkpoint_tests {
+    use super::*;
+
+    fn live_with(data: V561DataRoot) -> Live {
+        Live {
+            controller: Mutex::default(),
+            runtime: PathBuf::new(),
+            data: Ok(data),
+            importing: Arc::default(),
+            trial: Mutex::default(),
+            live_inbox: Mutex::default(),
+            error: Mutex::default(),
+            drill: Mutex::default(),
+            recording: Mutex::default(),
+        }
+    }
+
+    #[test]
+    fn each_program_sentence_marks_pending_and_keeps_its_candidate() {
+        let root = tempfile::tempdir().unwrap();
+        let library = tempfile::tempdir().unwrap();
+        fs::write(library.path().join("a.txt"), "第一句。第二句！").unwrap();
+        fs::write(library.path().join("b.txt"), "第三句。第四句！").unwrap();
+        let data = V561DataRoot::open(root.path()).unwrap();
+        let mut opened = narrative_library(&data).unwrap();
+        opened
+            .add_reference(library.path().to_owned(), None, 10)
+            .unwrap();
+        let candidate = opened.next_candidate(11, 3).unwrap();
+        assert_eq!(candidate.sentences.len(), 2);
+        let candidate_sentences = candidate.sentences.clone();
+        let live = live_with(data);
+        let mut inbox = LiveInbox {
+            narration: Some(Narration {
+                sentences: candidate.sentences.clone(),
+                next: 1,
+                current: Some(0),
+                failure: None,
+                source: NarrationSource::Program(ProgramCursor {
+                    content_id: candidate.content_id.clone(),
+                    round: candidate.round,
+                }),
+            }),
+            pending_candidate: Some(candidate),
+            ..Default::default()
+        };
+        mark_program_pending(&mut inbox, live.data.as_ref().ok(), 0).unwrap();
+        inbox.program_receipt = Some(PlaybackState::Complete);
+        commit_program_receipt(&live, &mut inbox).unwrap();
+        let data = live.data.as_ref().unwrap();
+        let first = narrative_library(data).unwrap().catalog(20);
+        assert_eq!(first.history, 1);
+        let checkpoint = first.checkpoint.unwrap();
+        assert_eq!(checkpoint.sentence_index, 1);
+        assert!(!checkpoint.pending && !checkpoint.unknown);
+        assert!(
+            inbox.pending_candidate.is_some(),
+            "a content keeps its candidate until its last sentence commits"
+        );
+        mark_program_pending(&mut inbox, Some(data), 1).unwrap();
+        assert!(
+            narrative_library(data)
+                .unwrap()
+                .catalog(21)
+                .checkpoint
+                .unwrap()
+                .pending
+        );
+        inbox.program_receipt = Some(PlaybackState::Complete);
+        commit_program_receipt(&live, &mut inbox).unwrap();
+        let second = narrative_library(data).unwrap().catalog(22);
+        assert_eq!(second.history, 2);
+        let narration = inbox.narration.as_ref().unwrap();
+        assert_eq!(narration.sentences.len(), 2);
+        assert_ne!(narration.sentences, candidate_sentences);
+        assert!(matches!(narration.source, NarrationSource::Program(_)));
+        assert_eq!(narration.next, 0);
+        assert!(narration.failure.is_none());
+    }
+
+    #[test]
+    fn program_sentence_without_candidate_refuses_to_start_uncommittable() {
+        let mut inbox = LiveInbox {
+            narration: Some(Narration {
+                sentences: vec!["第一句。".into()],
+                next: 0,
+                current: None,
+                failure: None,
+                source: NarrationSource::Program(ProgramCursor {
+                    content_id: "c".into(),
+                    round: 1,
+                }),
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            mark_program_pending(&mut inbox, None, 0),
+            Err("NARRATIVE_PENDING_COMMIT".into())
+        );
     }
 }
 

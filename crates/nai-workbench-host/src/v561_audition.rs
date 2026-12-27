@@ -144,13 +144,19 @@ impl Controller {
         Ok(())
     }
     pub fn status(&self) -> Event {
+        // Read the busy flag before cloning the cached event. `supervise`
+        // publishes the terminal view and then stores busy=false; sampling
+        // busy first means a false value always pairs with the terminal view,
+        // while a true value can never make a stale running view look
+        // terminal (which would be misread as a partial playback).
+        let busy = self.inner.busy.load(Ordering::Acquire);
         let mut view = self.inner.view.lock().map(|v| v.clone()).unwrap_or(Event {
             version: 1,
             kind: Kind::Failed as i32,
             code: "STATE_FAILED".into(),
             ..Default::default()
         });
-        view.busy = self.inner.busy.load(Ordering::Acquire);
+        view.busy = busy;
         if self.inner.run_nonce.load(Ordering::Acquire) != self.inner.nonce.load(Ordering::Acquire)
         {
             view.kind = if view.busy {
@@ -521,5 +527,53 @@ mod timing_tests {
         event.timing.as_mut().unwrap().terminal_ms = Some(101);
         event.busy = true;
         assert!(!valid(&event));
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+
+    fn idle_controller() -> (tempfile::TempDir, Controller) {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = dir.path().join(format!(
+            "nai-v561-audition-control{}",
+            std::env::consts::EXE_SUFFIX
+        ));
+        let audio = dir.path().join(format!(
+            "nai-v561-stream-audio-output{}",
+            std::env::consts::EXE_SUFFIX
+        ));
+        std::fs::write(&engine, b"").unwrap();
+        std::fs::write(&audio, b"").unwrap();
+        (dir, Controller::new(engine, audio, None).unwrap())
+    }
+
+    #[test]
+    fn cached_terminal_view_reports_busy_until_the_flag_is_published() {
+        let (_dir, controller) = idle_controller();
+        // A terminal event can already be cached while `supervise` has not yet
+        // stored busy=false. `status` must keep reporting the run as busy and
+        // only pair the terminal view with an idle flag once it is published.
+        *controller.inner.view.lock().unwrap() = Event {
+            version: 1,
+            task_id: 1,
+            request_sequence: 2,
+            kind: Kind::Completed as i32,
+            code: "COMPLETED".into(),
+            busy: false,
+            samples: Some(4800),
+            played_samples: Some(4800),
+            ..Default::default()
+        };
+        controller.inner.busy.store(true, Ordering::Release);
+        let mid_publish = controller.status();
+        assert!(mid_publish.busy);
+        assert_eq!(mid_publish.kind, Kind::Completed as i32);
+        controller.inner.busy.store(false, Ordering::Release);
+        let finished = controller.status();
+        assert!(!finished.busy);
+        assert_eq!(finished.samples, Some(4800));
+        assert_eq!(finished.played_samples, Some(4800));
     }
 }
