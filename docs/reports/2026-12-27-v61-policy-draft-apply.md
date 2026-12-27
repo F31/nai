@@ -58,4 +58,5 @@
 
 ## 5. 提交与 CI
 
-待提交推送后回填。
+- 提交 `5c65fc0`（`feat(v61): trial policy draft before applying it as a revision`，9 文件 +286 −17：界面 `policy-trial-model.ts`/`policy-trial.tsx`/`v561-voice.css`，走查脚本 `scripts/check-v561-pages.mjs`，单测 `tests/v561/policy-trial-ui.test.cjs`，本报告，走查 §2/§4/§7、runbook §8、计划顶部）已推送 `73eeb46..5c65fc0`，远端 `main` 与本地一致（`5c65fc0235ce8213f97bb31f542e9cf98ba52cbd`）。
+- CI run `52082517549` 双平台 `completed/success`：40 位 `head_sha=5c65fc0235ce8213f97bb31f542e9cf98ba52cbd` 与本地一致；Ubuntu `08:37:47Z→08:46:42Z`、Windows `08:37:47Z→09:05:31Z`，两 job 各 22 步全绿（`BAD []`），step 12「Workbench engineering scope」双平台 `success`（Ubuntu `08:39:07Z→08:45:35Z`、Windows `08:39:57Z→08:56:11Z`）；run `created_at=2026-12-27T08:37:44Z`、`updated_at=2026-12-27T09:05:32Z`。观测窗口 `08:37:52Z→09:06:13Z`（4 分钟稀疏轮询 8 次），其中 `08:41:54Z`、`08:49:59Z`、`09:02:06Z` 三次匿名 API 配额缺失不据此判态，`09:06:08Z` 读到完成态、随后直查 run 与 jobs 确认。
