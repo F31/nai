@@ -76,25 +76,29 @@ pub(super) fn save_unattended_safety(
     Ok(())
 }
 
-pub(super) fn open_session_evidence(data: &V561DataRoot) -> std::result::Result<SessionEvidence, String> {
+pub(super) fn open_session_evidence(
+    data: &V561DataRoot,
+) -> std::result::Result<(SessionEvidence, Option<serde_json::Value>), String> {
     let stored = data
         .workbench_setting(V561WorkbenchSetting::SessionEvidence)
         .map_err(|_| "EVIDENCE_IO".to_owned())?;
-    SessionEvidence::open(stored).map_err(|code| code.to_owned())
+    let expected = stored.clone();
+    Ok((
+        SessionEvidence::open(stored).map_err(|code| code.to_owned())?,
+        expected,
+    ))
 }
 
 pub(super) fn save_session_evidence(
     data: &V561DataRoot,
+    expected: Option<&serde_json::Value>,
     evidence: &SessionEvidence,
 ) -> std::result::Result<(), String> {
-    let expected = data
-        .workbench_setting(V561WorkbenchSetting::SessionEvidence)
-        .map_err(|_| "EVIDENCE_IO".to_owned())?;
     let value = evidence.persist().map_err(|code| code.to_owned())?;
     if !data
         .compare_workbench_setting(
             V561WorkbenchSetting::SessionEvidence,
-            expected.as_ref(),
+            expected,
             &value,
         )
         .map_err(|_| "EVIDENCE_IO".to_owned())?

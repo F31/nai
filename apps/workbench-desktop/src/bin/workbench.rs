@@ -844,14 +844,21 @@ struct EvidenceResponse {
     export: Option<serde_json::Value>,
 }
 
-#[tauri::command]
-fn session_evidence(
+/// Applies one evidence action against the data root. Read-only actions
+/// (`status`, `trace`, `export-redacted`) never touch SQLite; mutating
+/// actions persist with the snapshot read at entry as their CAS baseline.
+fn apply_session_evidence(
+    data: &V561DataRoot,
     request: EvidenceRequest,
-    live: tauri::State<Live>,
+    now: u64,
 ) -> Result<EvidenceResponse, String> {
-    let data = live.data.as_ref().map_err(|error| error.clone())?;
-    let now = wall_clock_ms();
-    let mut evidence = open_session_evidence(data)?;
+    let read_only = matches!(
+        &request,
+        EvidenceRequest::Status
+            | EvidenceRequest::Trace { .. }
+            | EvidenceRequest::ExportRedacted { .. }
+    );
+    let (mut evidence, expected) = open_session_evidence(data)?;
     let result = (|| -> std::result::Result<(Option<serde_json::Value>, Option<serde_json::Value>), String> {
         let mut trace = None;
         let mut export = None;
@@ -920,7 +927,11 @@ fn session_evidence(
         }
         Ok((trace, export))
     })();
-    let save = save_session_evidence(data, &evidence);
+    let save = if read_only {
+        Ok(())
+    } else {
+        save_session_evidence(data, expected.as_ref(), &evidence)
+    };
     let (trace, export) = result?;
     save?;
     Ok(EvidenceResponse {
@@ -928,6 +939,15 @@ fn session_evidence(
         trace,
         export,
     })
+}
+
+#[tauri::command]
+fn session_evidence(
+    request: EvidenceRequest,
+    live: tauri::State<Live>,
+) -> Result<EvidenceResponse, String> {
+    let data = live.data.as_ref().map_err(|error| error.clone())?;
+    apply_session_evidence(data, request, wall_clock_ms())
 }
 
 #[tauri::command]
@@ -1226,3 +1246,7 @@ mod story_playback_tests;
 #[cfg(test)]
 #[path = "tests/story_prompt_tests.rs"]
 mod story_prompt_tests;
+
+#[cfg(test)]
+#[path = "tests/session_evidence_tests.rs"]
+mod session_evidence_tests;

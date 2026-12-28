@@ -1,7 +1,7 @@
-// Measures the read-only `status` path of the unattended-safety and playback
-// checkpoint commands on the real desktop host: per-poll SQLite writes to the
-// settings table plus command latency. Used as stage 6 evidence for the
-// "read-only status must not write" fix.
+// Measures the read-only `status` path of the unattended-safety, playback
+// checkpoint and session-evidence commands on the real desktop host: per-poll
+// SQLite writes to the settings table plus command latency. Used as evidence
+// for the "read-only status must not write" fixes (stage 6 and follow-up).
 //
 // Usage:
 //   node scripts/measure-workbench-status.mjs [--out <dir>] [--polls 12] [--exe <path>]
@@ -20,6 +20,7 @@ const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-workben
 const COMMANDS = [
   {command: 'unattended_safety', key: 'workbench.unattended_safety'},
   {command: 'playback_checkpoint_command', key: 'workbench.playback_checkpoint'},
+  {command: 'session_evidence', key: 'workbench.session_evidence'},
 ];
 const TAURI_READY = `!!(window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke && document.querySelector('#side .rail'))`;
 const round = value => +value.toFixed(3);
