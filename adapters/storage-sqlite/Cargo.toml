@@ -12,6 +12,8 @@ nai-contracts.workspace=true
 nai-runtime-core={path="../../crates/nai-runtime-core"}
 nai-live={path="../../crates/nai-live"}
 nai-avatar-files={path="../../crates/nai-avatar-files"}
+nai-studio={path="../../crates/nai-studio"}
+serde.workspace=true
 rusqlite.workspace=true
 sha2.workspace=true
 serde_json.workspace=true
