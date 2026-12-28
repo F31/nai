@@ -128,6 +128,7 @@
 | 本机 `cargo xtask check --profile workbench` | 停在 `nai-foundation-sqlite` symlink 特权测试 `os error 1314`（无特权），断言未放宽，以 CI 同参结果为准 |
 | 架构守卫与旧壳清理提交 CI（`f00e569`，run `52287403837`） | 双平台 `completed/success`，两个 job 各 22 步 `BAD []`，step 12「Workbench engineering scope」（含架构守卫）双平台 success（Ubuntu `11:42:05Z→11:50:14Z`、Windows `11:42:16Z→11:55:22Z`；Ubuntu `11:40:40Z→11:51:42Z`、Windows `11:40:40Z→12:03:09Z`；稀疏观测 `11:44:46Z→12:05:05Z` 完成态） |
 | 工作台命令单一目录提交 CI（`497179b`，run `52295511125`） | 双平台 `completed/success`，两个 job 各 22 步 `BAD []`，step 12「Workbench engineering scope」（含目录校验与架构守卫）双平台 success（Ubuntu `12:32:41Z→12:39:26Z`、Windows `12:33:28Z→12:53:50Z`；Ubuntu `12:31:29Z→12:40:38Z`、Windows `12:31:29Z→13:05:54Z`；稀疏观测 `12:35:24Z→13:07:51Z` 完成态） |
+| 工作台去版本化阶段 3 提交 CI（`0eab020`/`c651e33`/`2669ffa`，修复 `a6e71f2`，run `52316891588`） | 双平台 `completed/success`，各 22 步 `BAD []`，step 12「Workbench engineering scope」Ubuntu `14:38:11Z→14:44:42Z` / Windows `14:38:47Z→14:55:07Z` success（Ubuntu `14:37:01Z→14:45:53Z`、Windows `14:37:01Z→15:04:56Z`；首次 run `52309822516` Ubuntu step 18 因 CI venv `.nai-python` 未被忽略命中凭据扫描，补 `/.nai-python/` 后修复） |
 
 ## 7. 已知风险
 - 本机 `cargo xtask check --profile workbench` 受无 symlink 特权阻塞；CI unix 分支通过，不放宽断言，以 CI run 同参为准。

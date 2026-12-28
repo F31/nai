@@ -2,7 +2,7 @@
 
 按 [去版本化与架构重构规划](architecture/studio-deversioning-and-modularity-plan.md)、[ADR 0211](adr/0211-workbench-command-catalog-and-stable-identifiers.md) 与 OpenSpec change `refactor-studio-stable-identifiers`，分三个可独立回滚提交落地**阶段 3**（不改命令功能/参数/返回/权限语义、不改 34 ACC、不保留双名兼容）：① `0eab020` `schemas/v561`→`schemas/studio`、9 个 proto 包名 `nai.v561.<domain>.v1`→`nai.studio.<domain>.v1`、四语言重生成与全仓导入适配；② `c651e33` 命令目录 38 条命令与权限标识去前缀、架构守卫反转为禁止任何 `v561_*` 命令、UI 调用与真机脚本同步；③ `2669ffa` 二进制 `nai-workbench.exe` 等、管道 `\.\pipe\nai-*`、环境变量 `NAI_*`、capability `workbench`/窗口 `main`/`cn.nai.workbench.voice`/标题 `nai · 夜航工作台`、UI 入口 `ui/workbench.tsx`/`workbench.css`/`workbench.html`/`vite.workbench.config.mjs` 与通用脚本 `build-workbench-ui.mjs`/`check-workbench-{pages,viewports}.mjs` 同步。保留 `%LOCALAPPDATA%\nai-v561` 数据根、`tests/v561` 与 34 ACC 基线、历史文档。读数：目录 38 条 4 组无漂移、守卫 38/38/38/37（旧名退役 29 条）、`tests/v561` **70/70**、桌面串行 **172/0/6**、桌面 clippy/build 与全工作区 check 通过、走查 **32/32 clean**、视口 **36/36**、schema 35/327、secrets **3969 文件 0 诊断**、OpenSpec 207/0、registry 34 ACC 2/1/31、xtask lib 62/0、host 21/0。后端 Rust 模块文件名与 `V561*` 类型保留至阶段 4 与域库抽取同批处理。报告见 `docs/reports/2026-12-28-v61-workbench-stable-identifiers.md`。
 
-提交与 CI：待回填。
+提交 `0eab020`（契约，182 文件 +4696 −4625）、`c651e33`（命令与权限，109 文件 +933 −933）、`2669ffa`（进程与界面，94 文件 +277 −262）已推送；CI 修复 `a6e71f2`（补 `/.nai-python/` 忽略）后 run `52316891588` 双平台 `completed/success`（Ubuntu `14:37:01Z→14:45:53Z`、Windows `14:37:01Z→15:04:56Z`，各 22 步 `BAD []`，step 12 双平台 success；首次 run `52309822516` 因 CI venv 未被忽略导致 Ubuntu step 18 凭据扫描失败，已修复）。
 
 ## 2026-12-28 V6.1 工作台命令单一目录（去版本化规划阶段 2）
 

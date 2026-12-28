@@ -53,8 +53,8 @@
 
 ## 5. 提交与 CI
 
-- 功能提交：`0eab020`、`c651e33`、`2669ffa` 已推送 `66d3851..2669ffa`。
-- CI：`（待回填）`
+- 功能提交：`0eab020`（契约）、`c651e33`（命令与权限）、`2669ffa`（进程与界面）已推送 `66d3851..2669ffa`；CI 修复提交 `a6e71f2`（`fix(ci): ignore avatar interpreter venv created by workflow`，补 `/.nai-python/` 忽略）已推送 `7f470c1..a6e71f2`；文档同步提交 `7f470c1` 在两者之间。
+- CI：首次 run `52309822516`（head `2669ffa`）双平台 step 12「Workbench engineering scope」均 success、Windows job `completed/success`（`13:57:28Z→14:33:43Z`），Ubuntu job step 18「Scan repository and diagnostics」因 CI venv `.nai-python` 未被 `.gitignore` 排除、numpy `RECORD` 命中 `pk-` 规则失败；补忽略后 run `52316891588`（head `a6e71f2`）**双平台 `completed/success`**（created `14:36:58Z`、updated `15:04:57Z`；Ubuntu `14:37:01Z→14:45:53Z`、Windows `14:37:01Z→15:04:56Z`），两个 job 各 22 步 `BAD []`，step 12 Ubuntu `14:38:11Z→14:44:42Z` / Windows `14:38:47Z→14:55:07Z` success；稀疏观测 `14:40:59Z` 配额提示、`14:45:01/14:53:12/14:57:16/15:01:20Z` in_progress、`15:05:25Z` completed/success（`target-windows/tmp/s3-fix-ci-poll.log`、`s3-fix-jobs.json`）。
 
 ## 6. 后续
 
