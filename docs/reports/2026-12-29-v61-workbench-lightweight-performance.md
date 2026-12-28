@@ -13,6 +13,7 @@
 | `393a4fe` | `tests/v561/device-level-ui.test.cjs` 的 CSS 读取面同步到 `workbench.css` + `night/styles/*.css`（断言不变，修复阶段 5c 拆 CSS 后的读取面遗漏） |
 | `bcc4cff` | 新增 `scripts/lib/workbench-harness.mjs`（静态服务、`option`/`sleep`/`freePort`、CDP 客户端、Chrome/WebView2 启动与清理、目标/外壳等待、按钮与页签点击）；12 个脚本（`check-workbench-pages`、`check-workbench-viewports`、`check-v561-p2/p3/p4/p5/p6/p8-*`）删除各自副本改用共享底座，净减 1,099 行（+276 / −1,375） |
 | `61457c2` | 补全残留管道字面量：`workbench-engine::v561_continuous_session` 与 `public-output-keeper::v561_stream_audio_output` 改用 `STREAM_PIPE_PREFIX` |
+| `8bc97b0` | 新增 `ui/night/timing.ts`（`TIMING`：live/trial/bridge/faq/safety 轮询、inbox 兜底与看门狗、时钟/提示/录音上限、策略读超时与重试、安全回执超时、退避上限），替换 `api.ts`/`core.tsx`/`live.tsx`/`panels-*`/`policy-trial.tsx`/`session.tsx`/`usePolling.ts` 中的散落字面量 |
 
 ## 3. 关键设计
 
@@ -45,6 +46,8 @@
 | `node --test tests/v561/*.test.cjs` | **71 passed / 0 failed** |
 | 双宿主走查 `--host both` | **32/32 clean**，runtime exceptions 0 |
 | 双宿主视口 `--host both` | **36/36 通过**，runtime exceptions 0 |
+| 双平台 CI（run `52401270484`，head `8bc97b0`） | Windows / Ubuntu 均 `completed/success`，各 24 步 `BAD []`（Ubuntu `22:41:31Z→22:52:24Z`、Windows `22:41:31Z→23:16:32Z`） |
+| 前端构建（含 `timing.ts`） | `workbench-B_wQnIZC.js` 466.59 kB / gzip 144.62 kB、`workbench-CT3tAG2A.css` 41.20 kB / gzip 10.47 kB |
 | 真机 P5 `check-v561-p5-memory-real.mjs`（harness 接入后） | **`[p5] ok 110 checks`** |
 | 测量脚本冒烟 `--polls 3` | 两命令均为 0 写、0 失败 |
 | `git diff --check` | CLEAN |

@@ -132,6 +132,8 @@
 | 工作台命令单一目录提交 CI（`497179b`，run `52295511125`） | 双平台 `completed/success`，两个 job 各 22 步 `BAD []`，step 12「Workbench engineering scope」（含目录校验与架构守卫）双平台 success（Ubuntu `12:32:41Z→12:39:26Z`、Windows `12:33:28Z→12:53:50Z`；Ubuntu `12:31:29Z→12:40:38Z`、Windows `12:31:29Z→13:05:54Z`；稀疏观测 `12:35:24Z→13:07:51Z` 完成态） |
 | 工作台去版本化阶段 3 提交 CI（`0eab020`/`c651e33`/`2669ffa`，修复 `a6e71f2`，run `52316891588`） | 双平台 `completed/success`，各 22 步 `BAD []`，step 12「Workbench engineering scope」Ubuntu `14:38:11Z→14:44:42Z` / Windows `14:38:47Z→14:55:07Z` success（Ubuntu `14:37:01Z→14:45:53Z`、Windows `14:37:01Z→15:04:56Z`；首次 run `52309822516` Ubuntu step 18 因 CI venv `.nai-python` 未被忽略命中凭据扫描，补 `/.nai-python/` 后修复） |
 | 工作台去版本化阶段 4 提交 CI（`f65dd22`/`b5bf29f`/`431dbb0`，诊断 `e52c5f9`/`63e5ce5`/`e1e1e20`，修复 `286a73f`，最终 run `52339785657`） | 双平台 `completed/success`，各 24 步 `BAD []`（Windows `16:44:15Z→17:18:24Z`、Ubuntu `16:44:15Z→16:53:27Z`），step 12「Workbench engineering scope」双平台 success；首次 run `52328855041` Windows step 12 失败，根因为 `narrative_library` 删除源目录后 Windows 8.3 短名祖先与 `canonicalize` 长名比对不等，`comparable_path` 规范化最深存在祖先并补回尾部后修复、补 1 项回归单测；工作流新增失败时上传 gate 日志产物与 `::error::` 单条注解，不改门控语义 |
+| 工作台去版本化阶段 5 提交 CI（`9ecc02b`/`3f6c6e3`/`094fb0b`） | 三个 run `52349009741`/`52350255235`/`52350331216` 双平台 `completed/success`，各 24 步 `BAD []`、step 12「Workbench engineering scope」success |
+| 工作台去版本化阶段 6 提交 CI（`67def2c` run `52351299747`；最终 `e30d886`/`393a4fe`/`bcc4cff`/`61457c2`/`8bc97b0`，run `52401270484`） | 双平台 `completed/success`，各 24 步 `BAD []`（Ubuntu `22:41:31Z→22:52:24Z`、Windows `22:41:31Z→23:16:32Z`）；`67def2c` run 亦双平台 success、24 步 `BAD []` |
 
 ## 7. 已知风险
 - 本机 `cargo xtask check --profile workbench` 受无 symlink 特权阻塞；CI unix 分支通过，不放宽断言，以 CI run 同参为准。
@@ -147,7 +149,7 @@
 - 批量门控首跑桌面测试偶发 `LNK1104`（测试 exe 被上次残留/占用）；清 `target-windows/build/debug/deps/nai_workbench-*.exe` 后重跑即可，不代表代码回归。
 - 架构守卫（2026-12-28）口径：命令面为 `invoke_handler` = `build.rs` manifest = 权限授予 ⊇ 前端字面量；受控文件现 3,961、`ui/` 仅余 `night/`、`workbench.tsx`、`workbench.css` 与 `vite.workbench.config.mjs`，`tests/ui` 与 `apps/workbench-desktop/tests` 已删；旧 `tauri.conf.json` 删除后 `build.rs` 必须保留 `.config_path("workbench/tauri.conf.json")`。
 - 命令目录（阶段 2）实现约定：`build.rs` 以 `serde_json` 读取 `../../schemas/workbench/commands.json` 并用 `String::leak` 满足 tauri-build `AppManifest::commands(&'static [&'static str])`；修改目录后须同步 `permissions/workbench.toml`（`node scripts/workbench-commands.mjs --write`），`scripts/workbench-commands.mjs --check` 与守卫会拒绝漂移；`tests/v561/voice-desktop-boundary.test.cjs` 已改为断言目录与注册集合一致。
-- 去版本化进度：阶段 0–6 全部落地。后期阶段：`crates/nai-studio` 域库与 `adapters/storage-sqlite::studio`（阶段 4）、`ui/night/{api,usePolling,panels-*,styles/*}` 前端按域拆分（阶段 5）、`nai_contracts::identifiers` 常量收口 + 只读 `status` 去写库 + `scripts/lib/workbench-harness.mjs` 12 脚本复用（阶段 6）。保留项：`V561*` 持久化类型、`adapters/storage-sqlite::v561` 模块名、`check-v561-p*` 真机脚本名、`%LOCALAPPDATA%\nai-v561` 数据根与 `v561_live_control.exe`（均按 ADR 0211 或 SQLite/跨 crate 接口约束保留）。
+- 去版本化进度：阶段 0–6 全部落地。后期阶段：`crates/nai-studio` 域库与 `adapters/storage-sqlite::studio`（阶段 4）、`ui/night/{api,usePolling,panels-*,styles/*}` 前端按域拆分（阶段 5）、`nai_contracts::identifiers` 与 `ui/night/timing.ts` 常量收口 + 只读 `status` 去写库 + `scripts/lib/workbench-harness.mjs` 12 脚本复用（阶段 6）。保留项：`V561*` 持久化类型、`adapters/storage-sqlite::v561` 模块名、`check-v561-p*` 真机脚本名、`%LOCALAPPDATA%\nai-v561` 数据根与 `v561_live_control.exe`（均按 ADR 0211 或 SQLite/跨 crate 接口约束保留）。
 - `scripts/contracts/*` 历史元门控表（`npm-scripts.mjs` 等）在当前仓库已漂移（`tests/contracts/npm-scripts.test.mjs` 基线即 5 失败，宿主 `xtask/src/registry.rs`/`engineering_checks` 不存在），未纳入本轮门控、未修改，重启需单独排期。
 - 旧配置不迁移（阶段 1b）：`video-references.json`、`video-model-directory.json`、`live-portrait-selection.json` 与旧 `application`/`channel` 聊天草稿不再被读取；`v561_chat::save` 在旧文件无法解析时以「无当前设置」为比较基线，允许一次显式保存写回新格式（CAS 仍拒绝覆盖已有当前设置）。
 - WebView2 CDP 巡检偶发瞬态（2026-12-28 阶段 2 首次双宿主同跑时 policy trial `CDP timeout: Runtime.evaluate`、persona trial `Illegal invocation`，单跑 webview2 16/16 与重跑双宿主 32/32 clean）；未改运行代码，复跑即恢复，报告与读数如实记录。
@@ -159,7 +161,7 @@
 3. 夜航工作台界面闭合第二批/第三批待排期：第二批「恢复自动」需先决定是否允许新增宿主动作（`LiveSafetyAction::Resume` 或 `v561_live_resume`），随后以 `live_inbox status` 回填顶栏；第三批为记忆中心/复盘证据操作员化、方案页脏标记与离开守卫、通知中心、过时文案清理。
 4. TTS/数字人全链路实机界面截图待补。
 5. 34 ACC 放行（2/1/31）需按 T/E/U 组合核查；任何越权、双播、错分支、重复结算、部分冒充完播、泄露或停后复活均阻断放行。
-6. 去版本化阶段 0–6：全部落地（阶段 4 域库/适配下沉/桌面壳 1,224 行；阶段 5 前端按域拆面板 + `api.ts`/`usePolling`/CSS 分层；阶段 6 常量收口 + 只读 `status` 零写入 24→0 + `workbench-harness` 12 脚本复用）。阶段 4 最终 CI run `52339785657` 双平台 24 步 `BAD []`；阶段 5/6 提交与 CI 待回填。后续可选：CSS 死选择器保守清理、其他 1 Hz 轮询写库审计、`scripts/contracts/*` 历史元门控表重启单独排期。
+6. 去版本化阶段 0–6：全部落地（阶段 4 域库/适配下沉/桌面壳 1,224 行；阶段 5 前端按域拆面板 + `api.ts`/`usePolling`/CSS 分层；阶段 6 常量收口 + 只读 `status` 零写入 24→0 + `workbench-harness` 12 脚本复用）。阶段 4 最终 CI run `52339785657`、阶段 5 run `52349009741`/`52350255235`/`52350331216`、阶段 6 最终 run `52401270484`（head `8bc97b0`）均双平台 24 步 `BAD []`。后续可选：CSS 死选择器保守清理、其他 1 Hz 轮询写库审计、`scripts/contracts/*` 历史元门控表重启单独排期。
 
 ## 约束锚（防漂移）
 - 不切换 V5.6.1 执行基线、不改 34 ACC、无向前兼容、不新增云依赖或第二套内核；安全控制（静音/接管/结束）始终可抢占；仅 `Complete` 提交播放游标与历史。
