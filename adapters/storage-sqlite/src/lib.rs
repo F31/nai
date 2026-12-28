@@ -1,6 +1,5 @@
 //! Isolated RF02 writer. No legacy storage, provider, media, Tauri or SDK dependency.
 mod assistance;
-#[allow(dead_code)] // Inventory prototype; no migration or IPC entry point yet.
 mod avatar_backup;
 mod avatar_draft;
 mod browse;

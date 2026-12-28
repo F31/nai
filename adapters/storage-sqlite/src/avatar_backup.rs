@@ -243,6 +243,7 @@ pub(super) fn copy_videos(
 /// Create a bounded SQLite snapshot and enumerate only that snapshot's closure.
 /// The caller must own an isolated destination and verify/copy all files before
 /// using this as a backup; neither this result nor the snapshot grants rights.
+#[cfg(test)]
 fn snapshot_inventory(
     source: &Connection,
     snapshot: &mut Connection,
@@ -308,6 +309,7 @@ pub(super) fn copy_inventory(
 
 /// Compare metadata from a verified database snapshot with metadata from
 /// independently verified copies. This cannot verify the files or issue a grant.
+#[cfg(test)]
 fn compare_copies(
     expected: &BTreeMap<String, String>,
     database_sha256: &str,

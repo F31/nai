@@ -6,9 +6,11 @@ const path = require('node:path');
 test('V561 night studio window keeps project-local assets and a closed command ACL', () => {
   const directory = path.resolve('apps/workbench-desktop/v561-voice');
   const config = JSON.parse(fs.readFileSync(path.join(directory, 'tauri.conf.json'), 'utf8'));
-  const legacy = JSON.parse(fs.readFileSync('apps/workbench-desktop/tauri.conf.json', 'utf8'));
+  // 旧壳的默认 tauri.conf.json / capabilities（identifier cn.nai.workbench.bootstrap）已退役；
+  // 这里以字面量钉住它不得回归，也保证夜航窗口不会与旧壳共用 identifier / productName。
+  assert.notEqual(config.identifier, 'cn.nai.workbench.bootstrap');
+  assert.notEqual(config.productName, 'nai Preparation Workbench');
   const capability = JSON.parse(fs.readFileSync('apps/workbench-desktop/capabilities/v561-voice.json', 'utf8'));
-  assert.notEqual(config.identifier, legacy.identifier);
   assert.deepEqual(config.app.security.capabilities, ['v561-voice']);
   assert.deepEqual(capability.windows, ['v561-voice']);
   assert.deepEqual(capability.permissions, [

@@ -56,10 +56,6 @@ fn workbench_checks(root: &Path) -> Result<(), String> {
             "tests/contracts/preparation.test.mjs",
             "tests/contracts/publication.test.mjs",
             "tests/contracts/workbench-ci.test.mjs",
-            "tests/ui/v43-bootstrap.test.mjs",
-            "tests/ui/v43-preparation.test.mjs",
-            "tests/ui/v43-faq.test.mjs",
-            "tests/ui/v43-llm.test.mjs",
         ],
     )?;
     run(
@@ -118,6 +114,7 @@ fn workbench_checks(root: &Path) -> Result<(), String> {
         ],
     )?;
     schema::node(root, &["scripts/workbench-frontend.mjs"])?;
+    schema::node(root, &["scripts/check-workbench-architecture.mjs"])?;
     println!(
         "V5.6.1 engineering scope passed; acceptance remains tests/v561/registry.yaml (no complete product certification)"
     );

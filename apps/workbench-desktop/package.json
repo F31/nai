@@ -4,12 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --strictPort",
+    "dev": "vite --host 127.0.0.1 --strictPort --config vite.v561-voice.config.mjs",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build",
-    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+    "build": "tsc --noEmit && vite build --config vite.v561-voice.config.mjs"
   },
-  "dependencies": { "@nai/contracts": "workspace:*", "react": "19.2.0", "react-dom": "19.2.0" },
+  "dependencies": {
+    "@nai/contracts": "workspace:*",
+    "react": "19.2.0",
+    "react-dom": "19.2.0"
+  },
   "devDependencies": {
     "@types/react": "19.2.2",
     "@types/react-dom": "19.2.2",
@@ -17,4 +20,3 @@
     "vite": "7.1.9"
   }
 }
-

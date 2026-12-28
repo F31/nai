@@ -1,5 +1,5 @@
 use super::v561_avatar_stage::{CropSetting, DEFAULT_FACE_RATIO, StageResources};
-use super::{Live, data_path, find_root, load, python_executable, read_setup_config};
+use super::{Live, data_path, find_root, load, python_executable};
 use base64::Engine as _;
 use nai_foundation_sqlite::v561::{
     V561AssetKind, V561DataRoot, V561ImportOptions, V561WorkbenchSetting,
@@ -53,8 +53,6 @@ struct Portrait {
     hash: String,
 }
 
-const MODEL: &str = "video-model-directory.json";
-const PORTRAIT: &str = "live-portrait-selection.json";
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -84,33 +82,14 @@ fn default_face_ratio() -> f64 {
     DEFAULT_FACE_RATIO
 }
 
-fn legacy_setting<T: serde::de::DeserializeOwned>(
-    data: &V561DataRoot,
-    name: &str,
-) -> Result<Option<T>, String> {
-    let path = data_path(data, name)?;
-    if !path.exists() {
-        return Ok(None);
-    }
-    let value = read_setup_config(&path, 16384).ok_or("VIDEO_SETTINGS_IO")?;
-    serde_json::from_value(value)
-        .map(Some)
-        .map_err(|_| "VIDEO_SETTINGS_IO".into())
-}
-
+// 旧文件 video-model-directory.json / live-portrait-selection.json 不再迁移（项目规则：不向前兼容）；
+// 两项状态只来自 V561WorkbenchSetting::{VideoModelDirectory, LivePortrait}。
 fn model_state(data: &V561DataRoot) -> Result<Option<serde_json::Value>, String> {
-    super::setting_state(data, V561WorkbenchSetting::VideoModelDirectory, || {
-        Ok(legacy_setting::<Option<PathBuf>>(data, MODEL)?
-            .map(|directory| serde_json::json!({ "directory": directory })))
-    })
+    super::setting_state(data, V561WorkbenchSetting::VideoModelDirectory, || Ok(None))
 }
 
 fn portrait_state(data: &V561DataRoot) -> Result<Option<serde_json::Value>, String> {
-    super::setting_state(data, V561WorkbenchSetting::LivePortrait, || {
-        Ok(legacy_setting::<String>(data, PORTRAIT)?.map(|id| {
-            serde_json::json!({ "id": id, "face_ratio": DEFAULT_FACE_RATIO })
-        }))
-    })
+    super::setting_state(data, V561WorkbenchSetting::LivePortrait, || Ok(None))
 }
 
 fn selected_id(state: Option<&serde_json::Value>) -> Option<String> {
@@ -564,20 +543,18 @@ mod tests {
     }
 
     #[test]
-    fn video_model_auto_choice_wins_over_old_manual_path_after_reopen() {
+    fn legacy_manual_path_is_not_migrated_and_auto_choice_persists_after_reopen() {
         let root = tempfile::tempdir().unwrap();
         let data = V561DataRoot::open(root.path()).unwrap();
-        let legacy = data.resolve(MODEL).unwrap();
+        let legacy = data.resolve("video-model-directory.json").unwrap();
         fs::write(&legacy, serde_json::to_vec(&root.path()).unwrap()).unwrap();
-        let imported = model_state(&data).unwrap().unwrap();
-        assert_eq!(
-            imported["directory"],
-            serde_json::to_value(root.path()).unwrap()
-        );
+        // 旧文件还在磁盘上，但不再被读入：初始状态为空，只能走新的设置记录。
+        assert!(model_state(&data).unwrap().is_none());
+        assert!(legacy.is_file());
         super::super::persist_setting_state(
             &data,
             V561WorkbenchSetting::VideoModelDirectory,
-            Some(&imported),
+            None,
             &ModelDirectory { directory: None },
         )
         .unwrap();
@@ -713,16 +690,12 @@ mod tests {
     }
 
     #[test]
-    fn legacy_portrait_selection_imports_with_default_crop() {
+    fn legacy_portrait_selection_file_is_rejected_not_migrated() {
         let root = tempfile::tempdir().unwrap();
         let data = V561DataRoot::open(root.path()).unwrap();
-        let legacy = data.resolve(PORTRAIT).unwrap();
+        let legacy = data.resolve("live-portrait-selection.json").unwrap();
         fs::write(&legacy, serde_json::to_vec("portrait-1").unwrap()).unwrap();
-        let state = portrait_state(&data).unwrap().unwrap();
-        assert_eq!(state["id"], "portrait-1");
-        assert_eq!(state["face_ratio"], 2.0);
-        let selection = selected_selection(Some(&state)).unwrap();
-        assert_eq!(selection.id.as_deref(), Some("portrait-1"));
-        assert_eq!(selection.face_ratio, 2.0);
+        assert!(portrait_state(&data).unwrap().is_none());
+        assert!(legacy.is_file());
     }
 }

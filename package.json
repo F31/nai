@@ -11,7 +11,6 @@
   "scripts": {
     "typecheck": "pnpm --recursive typecheck",
     "build": "pnpm --recursive build",
-    "test:ui": "node --experimental-strip-types --test tests/ui/*.test.mjs",
     "check:frontend": "node scripts/frontend-gate.mjs",
     "spec:validate": "openspec validate --all --strict --no-interactive",
     "check:workbench-frontend": "node scripts/workbench-frontend.mjs",

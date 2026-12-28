@@ -37,17 +37,11 @@ impl Platform {
     }
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Legacy {
-    platform: Platform,
-    application: String,
-    channel: String,
-}
-
+/// 当前平台配置。旧格式 `{platform, application, channel}` 不再识别（项目规则：不向前兼容），
+/// 只接受带平台标签的当前结构。
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "platform", rename_all = "snake_case", deny_unknown_fields)]
-pub(super) enum Current {
+pub(super) enum Draft {
     Douyin {
         room_id: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -62,13 +56,6 @@ pub(super) enum Current {
     },
     Wechat { cdp_port: u16 },
     Kuaishou { user_id: String },
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(untagged)]
-pub(super) enum Draft {
-    Current(Current),
-    Legacy(Legacy),
 }
 
 #[derive(Deserialize)]
@@ -102,7 +89,13 @@ pub(super) fn read(data: &V561DataRoot, platform: Platform) -> Result<Option<Dra
 pub(super) fn save(data: &V561DataRoot, draft: Draft) -> Result<Draft, String> {
     draft.check()?;
     let platform = draft.platform();
-    let old = stored_state(data, platform)?;
+    // 旧格式文件不参与迁移；它存在且无法解析时，只把「数据库里没有当前设置」作为比较基线，
+    // 让一次显式的保存可以写回新格式（比较并交换仍会拒绝覆盖已存在的当前设置）。
+    let old = match stored_state(data, platform) {
+        Ok(value) => value,
+        Err(error) if error == "CHAT_CONFIG_INVALID" => None,
+        Err(error) => return Err(error),
+    };
     if let Some(value) = old.clone() {
         Draft::from_value(value, platform)?;
     }
@@ -113,12 +106,11 @@ pub(super) fn save(data: &V561DataRoot, draft: Draft) -> Result<Draft, String> {
 impl Draft {
     pub(super) fn platform(&self) -> Platform {
         match self {
-            Self::Legacy(draft) => draft.platform,
-            Self::Current(Current::Douyin { .. }) => Platform::Douyin,
-            Self::Current(Current::Bilibili { .. }) => Platform::Bilibili,
-            Self::Current(Current::Youtube { .. }) => Platform::Youtube,
-            Self::Current(Current::Wechat { .. }) => Platform::Wechat,
-            Self::Current(Current::Kuaishou { .. }) => Platform::Kuaishou,
+            Self::Douyin { .. } => Platform::Douyin,
+            Self::Bilibili { .. } => Platform::Bilibili,
+            Self::Youtube { .. } => Platform::Youtube,
+            Self::Wechat { .. } => Platform::Wechat,
+            Self::Kuaishou { .. } => Platform::Kuaishou,
         }
     }
 
@@ -129,21 +121,19 @@ impl Draft {
         }
 
         let valid = match self {
-            Self::Legacy(draft) => matches!(draft.platform, Platform::Douyin | Platform::Twitch | Platform::Youtube)
-                && identifier(&draft.application) && identifier(&draft.channel),
-            Self::Current(Current::Douyin { room_id, collector_url }) => identifier(room_id)
+            Self::Douyin { room_id, collector_url } => identifier(room_id)
                 && collector_url.as_deref().is_none_or(|value| {
                     value.strip_prefix("ws://127.0.0.1:").is_some_and(|port| {
                         port.len() <= 5 && port.bytes().all(|byte| byte.is_ascii_digit())
                             && port.parse::<u16>().is_ok_and(|value| value > 0)
                     })
                 }),
-            Self::Current(Current::Bilibili { room_id }) => identifier(room_id),
-            Self::Current(Current::Youtube { video_id, channel }) => (video_id.is_some() || channel.is_some())
+            Self::Bilibili { room_id } => identifier(room_id),
+            Self::Youtube { video_id, channel } => (video_id.is_some() || channel.is_some())
                 && video_id.as_deref().is_none_or(identifier)
                 && channel.as_deref().is_none_or(|value| identifier(value.strip_prefix('@').unwrap_or(value))),
-            Self::Current(Current::Wechat { cdp_port }) => *cdp_port > 0,
-            Self::Current(Current::Kuaishou { user_id }) => identifier(user_id),
+            Self::Wechat { cdp_port } => *cdp_port > 0,
+            Self::Kuaishou { user_id } => identifier(user_id),
         };
         valid.then_some(()).ok_or("CHAT_CONFIG_INVALID")
     }
@@ -180,13 +170,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn platform_drafts_roundtrip_independently_and_import_existing_douyin() {
+    fn platform_drafts_roundtrip_independently() {
         let dir = tempfile::tempdir().unwrap();
         let data = V561DataRoot::open(dir.path()).unwrap();
-        let legacy = r#"{"platform":"douyin","application":"old_app","channel":"123"}"#;
-        std::fs::write(data.resolve(Platform::Douyin.file()).unwrap(), legacy).unwrap();
-        assert!(matches!(read(&data, Platform::Douyin).unwrap(), Some(Draft::Legacy(_))));
-
         let fixtures = [
             (Platform::Douyin, r#"{"platform":"douyin","room_id":"123","collector_url":"ws://127.0.0.1:1089"}"#),
             (Platform::Bilibili, r#"{"platform":"bilibili","room_id":"456"}"#),
@@ -203,6 +189,30 @@ mod tests {
             assert_eq!(serde_json::to_value(stored).unwrap(), serde_json::from_str::<serde_json::Value>(fixture).unwrap());
         }
         assert!(read(&reopened, Platform::Twitch).unwrap().is_none());
+    }
+
+    #[test]
+    fn legacy_flat_platform_draft_is_rejected_not_migrated() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = V561DataRoot::open(dir.path()).unwrap();
+        let legacy = r#"{"platform":"douyin","application":"old_app","channel":"123"}"#;
+        let path = data.resolve(Platform::Douyin.file()).unwrap();
+        std::fs::write(&path, legacy).unwrap();
+        assert_eq!(
+            read(&data, Platform::Douyin).err().as_deref(),
+            Some("CHAT_CONFIG_INVALID")
+        );
+        // 旧文件不会被改写或导入；新格式保存仍可正常写回。
+        save(
+            &data,
+            serde_json::from_str(r#"{"platform":"douyin","room_id":"123"}"#).unwrap(),
+        )
+        .unwrap();
+        let reopened = V561DataRoot::open(dir.path()).unwrap();
+        assert_eq!(
+            serde_json::to_value(read(&reopened, Platform::Douyin).unwrap().unwrap()).unwrap(),
+            serde_json::json!({"platform":"douyin","room_id":"123"})
+        );
     }
 
     #[test]

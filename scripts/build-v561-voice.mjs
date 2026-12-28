@@ -17,8 +17,8 @@ while(true){try{const candidate=JSON.parse(await readFile(path.join(wireRoot,'pa
 const wireTypes=path.resolve(wireRoot,wirePackage.exports['./wire'].import.types);
 const wireModule=path.resolve(wireRoot,wirePackage.exports['./wire'].import.default);
 const stage=path.join(root,'target-windows/tool-cache/voice-ui-build');await mkdir(stage,{recursive:true});
-const source=JSON.parse(await readFile(path.join(root,'apps/workbench-desktop/tsconfig.v561-voice.json'),'utf8'));
-const tsconfig={...source,compilerOptions:{...source.compilerOptions,baseUrl:root,paths:{
+const source=JSON.parse(await readFile(path.join(root,'apps/workbench-desktop/tsconfig.json'),'utf8'));
+const tsconfig={...source,compilerOptions:{...source.compilerOptions,types:[],baseUrl:root,paths:{
  'react':[path.join(typesReact,'index.d.ts')],'react/*':[path.join(typesReact,'*')],
  'react-dom/*':[path.join(typesDom,'*')],
  '@bufbuild/protobuf/wire':[wireTypes]

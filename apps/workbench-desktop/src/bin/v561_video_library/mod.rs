@@ -284,8 +284,6 @@ fn scan(root: &Path) -> Reference {
     result
 }
 
-const LEGACY_REFERENCES: &str = "assets/video-references.json";
-
 #[derive(Default, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct SavedReferences {
@@ -310,16 +308,9 @@ pub(super) fn references(
     selected: Option<PathBuf>,
 ) -> std::result::Result<Catalog, String> {
     let key = V561WorkbenchSetting::VideoReferences;
-    let original = super::setting_state(data, key, || {
-        let legacy = super::data_path(data, LEGACY_REFERENCES)?;
-        if !legacy.exists() {
-            return Ok(None);
-        }
-        let value = super::read_setup_config(&legacy, 65536).ok_or("VIDEO_LIBRARY_IO")?;
-        let paths: Vec<PathBuf> = serde_json::from_value(value).map_err(|_| "VIDEO_LIBRARY_IO")?;
-        check_paths(&paths)?;
-        Ok(Some(serde_json::json!({"paths": paths})))
-    })?;
+    // 旧格式 assets/video-references.json 不再迁移（项目规则：不向前兼容）；
+    // 授权目录状态只来自 V561WorkbenchSetting::VideoReferences。
+    let original = super::setting_state(data, key, || Ok(None))?;
     let mut paths = original
         .clone()
         .map(serde_json::from_value::<SavedReferences>)
@@ -465,14 +456,15 @@ mod tests {
         )
         .unwrap();
         assert!(cleared.references.is_empty());
-        let legacy = database.resolve(LEGACY_REFERENCES).unwrap();
+        let legacy = database.resolve("assets/video-references.json").unwrap();
         fs::write(&legacy, serde_json::to_vec(&[source.path()]).unwrap()).unwrap();
         let reopened = V561DataRoot::open(data.path()).unwrap();
         assert!(
             references(&library, &reopened, Request::List, None)
                 .unwrap()
                 .references
-                .is_empty()
+                .is_empty(),
+            "legacy video-references.json must not be migrated after removal was emptied"
         );
         assert!(legacy.is_file());
         assert!(source.path().join("课程/演示.mp4").is_file());

@@ -31,8 +31,6 @@ const STEPS = [
   ['apps/workbench-desktop', 'typecheck'],
   ['packages/contracts-ts', 'build'],
   ['apps/workbench-desktop', 'build'],
-  ['apps/workbench-desktop', 'test'],
-  ['.', 'test:ui'],
 ];
 
 /** 已知可执行。scripts 里出现别的名字一律具名拒绝（不落到 PATH 上猜）。 */

@@ -5,14 +5,14 @@
 ## 1. 项目概况
 - 一句话目标：在单操作员/单房间/单形象约束下，把 V5.6.1 纯语音直播演进为 V6.1 Harness 自主直播智能体与数字人平台。
 - 当前阶段：③ 模块实现收尾（P0–P8 主体代码已落地，非真机界面缺口清零；剩余为操作员真机证据、实施包归档与发布放行）。
-- 最后更新时间：2026-12-28（同步至夜航工作台闭合第一批：导航深链页签落点、AI 创作投票/失败归类闸门与 `datetime-local` 截止、无人值守 `SafetyView` 字段与 1 秒轮询/待决例外倒计时、内容库撤权二次确认与开播禁用原因；纯前端、未改宿主/契约/权限/34 ACC；功能提交与 CI 读数见 §6）。
+- 最后更新时间：2026-12-28（同步至工作台架构守卫与旧壳清理：去版本化规划阶段 0–1 落地——新增 `scripts/check-workbench-architecture.mjs` 命令面四方一致 + 命名只收缩 + 域 crate 边界 + 旧壳退役守卫，删除旧壳/旧 UI/旧权限/旧 `tests/ui` 共 138 文件 5,606 行，`build.rs` manifest 61→38、`frontend-gate.mjs` 6→4 步、`workbench-frontend.mjs` 改构建夜航产物，移除 3 处旧配置兼容分支并收紧 `#[allow(dead_code)]`；零行为变化、未改 proto/命令名/权限语义/34 ACC；功能提交与 CI 读数见 §6）。
 
 ## 2. 技术栈与版本
 - Rust 1.96.0（rustfmt/clippy，已确认）；Tauri 桌面壳 `apps/workbench-desktop` 为独立 workspace；`cargo xtask check --profile workbench` 为现行门控。
 - Node 22.23.1、pnpm 8.15.0、Vite 7.1.9（构建输出已确认）；OpenSpec 校验走 `node_modules/@fission-ai/openspec/bin/openspec.js`。
 - TTS：本机 audiocpp CosyVoice3（`http://127.0.0.1:8080/v1`），audiocpp / 模型版本待核实；渲染：独立 Python/PyTorch FlashHead Lite worker，版本待核实。
 - 数据：`V561DataRoot`（单数据根 + SQLite settings 表 CAS），无新增迁移；单一数据根含 `config.json`/`nai.db`/`assets/`/`logs/`/`recordings/`/`cache/`，启动参数 `--data-root <目录>`，切换不自动迁移。
-- 前端：夜航工作台 `apps/workbench-desktop/ui/night/`（React + 深色主题，6 入口 16 页）；旧两页 `ui/v561-voice.tsx` 已退役为 9 行引导入口。改前端后须 `node scripts/build-v561-voice.mjs` 并重编 exe（前端在编译时内嵌）。
+- 前端：夜航工作台 `apps/workbench-desktop/ui/night/`（React + 深色主题，6 入口 16 页）；`apps/workbench-desktop/ui/v561-voice.tsx` 为夜航入口引导（旧两页界面与旧 `ui/*` 已于 2026-12-28 删除），vite 配置 `vite.v561-voice.config.mjs`，`tsconfig.v561-voice.json` 已合并进 `tsconfig.json`。改前端后须 `node scripts/workbench-frontend.mjs`（或 `node scripts/build-v561-voice.mjs`）并重编 exe（前端在编译时内嵌）；`scripts/frontend-gate.mjs` 现为 4 步（契约与桌面 typecheck/build）。
 
 ## 3. 架构决策记录（ADR）
 | 编号 | 场景 → 决策 | 理由 / 代价 / 被否备选 / 状态 |
@@ -39,6 +39,7 @@
 | P3 真实文本模型混答真机证 | 真实宿主（隔离 `--data-root`，只播种默认根 `workbench.text_models` 453 B：`active=agnes-2.5-flash`、`credential_cipher` 加封凭据）经回环 TCP v1 事件端口文件接入订阅桥，`mixed`+`smart_review`+`auto_speak`+`speak_refusal`，偏好 `rules:"回复必须极短，最多 6 个汉字，不要标点以外的符号，不要表情"`/`max_reply_chars=24`/`refusal:"这个先不聊，晚点再说。"`；脚本 `scripts/check-v561-p3-llm-real.mjs` 30 项检查全过 `[p3-llm] ok`（`elapsedMs=50020`/`55739` 连续两次）：`test_model` 2396 ms、无 FAQ 聊天 `晚上好呀`→`chat=reply`→`model_answered`+真实 TTS `COMPLETED`（`samples=played=52918`，`ReplyTiming={pending_ms:532, review_ms:2643, queue_ms:1, tts_pcm_ms:2946, device_ms:3610, terminal_ms:5851}`）、业务问句→`chat=business`→`no_material` 不播报、注入→`LLM_ANSWER_TRUNCATED`→`invalid_response` 不播报不泄露（另轮 `human`→`human_fallback` 播固定拒答话术）、迟到回复 `stop` 后 20,976 ms 无晚到决策/无播报、`v561_trial_semantic` 命中 `有什么节目`/「今晚有夜航故事。」2390 ms 与未命中 `null` 2395 ms | 载荷为回环合成 v1 事件，非真实平台评论、非 30 分钟混合场、非数字人；推理模型 256 输出上限下非确定（约 1/3–1/2 `LLM_ANSWER_TRUNCATED`，脚本多候选句重试）、无规则自由回复超 TTS 地板被 `WORKBENCH_ERROR_TRUNCATED` 拒播、`settle` trace 的 `event=` 是许可 id、`status` 并发偶发瞬时 `BUSY`、run3 一次 stop 后约 11 s 桥重开未复现/根因未定位；仍缺技能权限/撤权、人工例外超时、真实 LLM `skip`/`clarify` 正向分支、30 分钟混合场与数字人 2.3；未改生产代码/契约/34 ACC；2.2 与总规格 4.1/4.2/4.3 保持未勾、包保持活动。见 [P3 真实文本模型混答真机证据](docs/reports/2026-12-28-v61-p3-llm-real.md) |
 | P3 技能权限与人工例外超时真机证 | 真实宿主（隔离 `--data-root`，只播种默认根 `workbench.text_models` 453 B：`active=agnes-2.5-flash`）经 WebView2 CDP 驱 `v561_narrative_library`/`v561_live_begin_library`/`v561_story_skill`/`v561_unattended_safety`/`v561_live_inbox` 与真实本机 TTS；脚本 `scripts/check-v561-p3-permission-real.mjs` 51 项检查全过 `[p3-perm] ok`（三次 `elapsedMs=47966`/`48447`/`52126`）：未授权/过期/未知引用拒绝且零残留、故事/互动/安全门控拒绝、授权两文件目录→真实讲述首句（`STARTING`）→播放中撤权→句完播 `COMPLETED` 后 `NARRATIVE_UNAUTHORIZED`→`checkpoint.unknown`→重启 `NARRATIVE_UNKNOWN_POSITION`→`clear-unknown` 后仍 `NARRATIVE_REFERENCE_UNAVAILABLE`→`stop` 清收件；`speak_refusal:false` 下真实模型 `转人工` 截断不播、`我要找人工客服`→`chat=human`→行 `needs_human` 不播报（`timing/voice=null`）→30 s TTL `expired:true` 且 state 仍 `needs_human`→过期后 `preview` `BRIDGE_COMMENT_STALE`/`confirm` `LIVE_REVIEW_STALE`→6 s 无晚到审核/播报；无人值守 `human_exception_timeout_ms:0` `SAFETY_POLICY_INVALID`、`end`（1200 ms）真实墙钟超时→`ended/muted`+`no-response-end` 静音延迟 183 ms+`recovery:required`+`SAFETY_SESSION_ENDED`、`skip`（800 ms）→保持 `running/armed`、`silences:0` | 载荷为回环合成 v1 事件、讲述参考为合成文本，非真实平台评论、非 30 分钟混合场、非数字人；差异：运行时撤权后当前句虽 `COMPLETED` 仍 `mark_unknown()`（需 `clear-unknown`+重新授权才恢复，留评审）、`begin_program_live` 候选解析先于 trial 守卫、`settle` trace 仍用许可 id 与聊天行号撞号、真实模型 `human` 耗时 3.4–5.6 s 且有截断概率（`--attempts 4`）、`status` 并发瞬时 `BUSY`、上轮 stop 后桥重开异常本轮未复现；未改生产代码/契约/34 ACC；4.2 与 2.2 保持未勾、包保持活动。见 [P3 技能权限与人工例外超时真机证据](docs/reports/2026-12-28-v61-p3-permission-real.md) |
 | 夜航 UI 闭合第一批 | 按钮—命令—反馈缺口第一批（纯前端）：`nav.tsx` 的 `NavContext` 支持 `go(page, tab?)`，`shell.tsx` 以 `{page, tab, seq}` 把 `PageFocus` 传给 `ModelsPage`/`PolicyPage`（6 个模型配置入口与技能页无人值守→策略「安全与接管」带页签，裸导航回默认）；`studio-model.ts` 提供 `storyGates`（开启投票轮/截止结算/投此分支/额度耗尽与生成失败出口按 `vote_closes_at_ms`/`now`/身份/`last_failure` 收严并给剩余秒数）、`libraryBeginState`（6 类开播禁用原因）、`libraryNextStep`（清未知/重新授权/可重开三态引导）、`pendingExceptionRemaining`、`datetimeLocalToMs`/`msToDatetimeLocal`/`formatDateTime`；`panels.tsx` 内容库撤权二次确认 Modal、授权截止 `datetime-local`、故事截止 `datetime-local` 与 1 秒倒计时/校验、无人值守 `SafetyView` 补全 + 1 秒轮询（`busyRef` 防重叠）+ 待决例外倒计时 + 预检阻断项 + 调用记录折叠；`live.tsx` 内容库开播禁用原因与跳转；`core.tsx` 追加 72 条 `NARRATIVE_*`/`STORY_*`/`SAFETY_*` 中文 | 不改宿主/命令/权限/契约/34 ACC；「提交已播」按钮**未加**：宿主 `commit_story_receipt` 在设备 `Complete` 回执后逐句自动 `commit_played`（P4 真机已证），手工按钮会重复记入 `history`，改为界面说明；第二批「恢复自动」需新增宿主动作，待用户批准。见 [夜航 UI 闭合第一批](docs/reports/2026-12-28-v61-night-ui-closure-batch1.md) |
+| 工作台架构守卫与旧壳清理（去版本化阶段 0–1） | 新增 `scripts/check-workbench-architecture.mjs`：命令面 `invoke_handler` = `build.rs` manifest = 权限授予 ⊇ 前端字面量（38/38/38/37）、`v561_*` 命名只收缩禁新增、域 crate（`nai-workbench-host`，阶段 4 加 `nai-studio`）禁 `tauri`/`rusqlite`/`nai-foundation-sqlite`、旧壳 18 路径与旧 UI 根目录不得回归；删除旧壳 5 文件、旧 UI 62 文件、旧配置/权限、`tests/ui` 30 文件共 138 文件 5,606 行；移除 `v561_video_library`/`v561_visual_settings`/`v561_chat` 旧配置兼容分支（改为拒绝旧格式断言）；`build.rs` 加 `.config_path("v561-voice/tauri.conf.json")` | 零行为变化，先减旧门控空转与 5,000+ 行死代码，以守卫阻止回归；代价是新增 1 个门控脚本与 1 个单测文件；命令去 `v561_` 前缀、proto 与二进制改名留阶段 3（需 ADR + OpenSpec，命名口径 `nai.studio.<domain>.v1` / `nai-workbench`）。已落地 |
 
 ## 4. 模块清单与进度
 | 模块 | 状态 | 说明 |
@@ -53,7 +54,7 @@
 | `add-unattended-safety` | 已归档（`archive/2026-12-28-add-unattended-safety/`，UTC 2026-12-27T16:40Z） | 2.3 真机验证已勾并归档；主规格 `openspec/specs/unattended-safety/spec.md`（4 需求）与 `openspec/specs/session-evidence-review/spec.md`（3 需求），Purpose 已手写；`scripts/check-v561-p6-safety-evidence-real.mjs` 346 项检查（3 次强杀/重启）；真机修复 2 处宿主缺陷（预检键 `authorized`、记忆 `previous` 持久化） |
 | `bind-director-to-avatar` | 进行中 | 1.1/1.2/2.1/2.2 已勾；2.3 真机场次待操作员 |
 | `qualify-autonomous-live` | 进行中 | 1.1/1.2、2.1–2.3 已勾；3.1 的 10 分钟纯语音基线已于 2026-12-28 真机执行（`scripts/check-v561-p8-baseline.mjs`，600 秒 `[p8-baseline] ok`、`history_delta=83`、`problems=[]`）；3.1 其余三步（30 分钟混合/2 小时干预/4–8 小时长稳）与 3.2/3.3 待操作员 |
-| 夜航工作台 UI（`ui/night/`） | 已完成（首批闭合已落地；二/三批待定） | `core/session/nav/ui/shell/live/pages-*/panels` 与纯函数模型（`draft`/`guard`/`skills-model`/`policy-trial`/`gift-trial-model`/`persona-trial-model`/`task-routing-model`/`settings-model`/`studio-model`）；深色 6 入口 16 页；统一未保存离开守卫（7 面板 + 页签切换）；闭合第一批：导航深链 `go(page, tab?)` 7 入口、故事闸门与 `datetime-local` 投票截止、无人值守 `SafetyView` 字段 + 1 秒轮询/待决例外倒计时/预检阻断项、内容库撤权二次确认/授权截止选择器/清未知引导/开播禁用原因；双宿主走查 32/32、视口 36/36、`tests/v561` 60/60 |
+| 夜航工作台 UI（`ui/night/`） | 已完成（首批闭合已落地；二/三批待定；旧 UI 已删除） | `core/session/nav/ui/shell/live/pages-*/panels` 与纯函数模型（`draft`/`guard`/`skills-model`/`policy-trial`/`gift-trial-model`/`persona-trial-model`/`task-routing-model`/`settings-model`/`studio-model`）；深色 6 入口 16 页；统一未保存离开守卫（7 面板 + 页签切换）；闭合第一批：导航深链 `go(page, tab?)`、故事闸门、无人值守视图、内容库确认；2026-12-28 旧界面 62 文件、旧入口构建配置与旧 `tests/ui` 30 文件随阶段 1 退役，命令面由架构守卫守住（注册 38 / manifest 38 / 授权 38 / 前端字面量 37） |
 | 策略修订与试算 | 已完成（含 2026-12-28 私有彩排与真实文本模型真机部分证据） | 运行中修订/生效点/旧修订拒绝、互动模式运行中生效、草稿试算→显式应用、致谢草稿试算与校验、角色试读与回复规则编辑；`v561_trial_*` 真机 128 项覆盖试听完播/候选失效/撤权/迟到回复/ACL 互斥与偏好修订持久化（`[p3-trial] ok`）；真实文本模型混答 `[p3-llm] ok 30`（无 FAQ 聊天→真实 TTS 完播、业务缺依据 `no_material`、注入不泄露不播、迟到回复 `stop` 后无决策无播报、trial 语义命中/未命中）；技能权限（授权/撤权）与人工例外超时 `[p3-perm] ok 51`（未授权/过期/未知引用拒绝、授权两文件目录→真实讲述→播放中撤权→`NARRATIVE_UNAUTHORIZED`→`unknown` 检查点→`NARRATIVE_UNKNOWN_POSITION`→`clear-unknown` 后仍 `NARRATIVE_REFERENCE_UNAVAILABLE`；`speak_refusal:false` 下真实模型 `human`→`needs_human` 不播报、30 s 评论过期、过期后 `preview`/`confirm` 拒绝、无晚到处置；无人值守 `open-exception` 真实墙钟 `end` 静音结束 183 ms / `skip` 保运行） |
 | 设备电平与采样 | 已完成 | 输出回执峰值/RMS、`ProgressPump` 约 100ms 进度、界面静态电平与设备采样进度；无回执显示不可用 |
 | 观察与只读界面 | 已完成 | 逐请求台账（`v561_session_evidence` status/trace）、技能管理 7 卡、任务分配总览、系统设置快捷键/数据位置 |
@@ -76,22 +77,27 @@
 - 弹幕桥：默认地址 `{port:8796}` 走 `scan_subscription`（订阅模式 `direct=true`、`caps=STREAM_CAPS`、`allow_social/show_direct_comments=true`），端口文件优先 `NAI_DANMAKU_EVENT_PORT_FILE`、否则 `NAI_DANMAKU_ROOT/logs/.event_port`，候选为端口文件端口 + `8796..8806`；非 8796 端口走 HTTP 监听（`direct=false`、`caps=None`，`smart_admission` 为 no-op；`remember_gifters` 的 `refresh_gift_memory` 仅在桥 `running() && !direct()` 时生效，`workbench.chat.viewer_gift_memory` 以 `SHA-256("nai:viewer-gift:v1\0douyin\0<room>\0<uid>")` 为键存礼物 `occurred_at_ms`、30 天保留/256 位上限，**当前无 10 分钟欢迎冷却**；HTTP 入站行无 `display` 字段、路由仅 `POST /api/danmaku`）。订阅链断开后 `pending/seen` 清空、未处置候选行回 `received`、`generation+1` 退避 1s→5s 重连；同房新 `generation` 经 `adopt_stream_scope` 撤销旧社交待审行（`expired`），旧代次事件计 `stale_generation`；`v561_live_stop` 使导演 `epoch+1`，`terminated` 在进程内无重置入口。
 - 2026-12-27 的界面收尾未新增命令、权限、protobuf 字段或 OpenSpec 需求；策略修订轮未改 protobuf/OpenSpec。
 - 界面侧闭合约定（2026-12-28 第一批）：`NavContext` 签名 `(page:number, tab?:string)=>void`，仅 `PolicyPage`（页 3，页签 `basic|content|interact|create|pace|safety`）与 `ModelsPage`（页 9，页签 `tts|llm|video` 等）消费 `PageFocus{tab,seq}`，非法页签回落默认，裸导航清 `focus`；故事面板闸门只在界面预判（宿主仍以 `STORY_VOTE_WINDOW_INVALID`/`STORY_VOTE_OPEN`/`STORY_VOTE_CLOSED`/`STORY_VOTE_IDENTITY_MISSING`/`STORY_FAILURE_UNCLASSIFIED` 为准），已提交句由宿主按设备 `Complete` 回执逐句自动 `commit_played`（界面不提供手工提交）；内容库开播原因取 `v561_narrative_library {action:'list'}` 的 `checkpoint.unknown`/`references[].status`/`entries`/`config`，`authorized_until_ms:null` 为长期有效；无人值守视图轮询（1 s）失败保留上次视图且不打扰操作员。
+- 架构守卫口径（2026-12-28）：命令面唯一注册来源 `v561_voice_workbench.rs` 的 `invoke_handler!`（38 条）须等于 `build.rs` `AppManifest::commands`（38 条）与权限授予集合（`permissions/v561-voice.toml` + `autogenerated/*.toml`，38 条），且包含前端 `ui/night` 中的全部命令字面量（37 条，`v561_live_config` 仅由面板间接引用）；新增命令禁止使用 `v561_` 前缀；域 crate 不得依赖 `tauri`/`rusqlite`/`nai-foundation-sqlite`；`build.rs` 必须显式 `.config_path("v561-voice/tauri.conf.json")`，根 `tauri.conf.json`、`capabilities/default.json`、旧权限与 `tests/ui` 不再恢复；旧配置（`assets/video-references.json`、`video-model-directory.json`、`live-portrait-selection.json`、`application`/`channel` 旧聊天草稿）不再迁移，显式保存可写回新格式。
 
-## 6. 验证基线（2026-12-28，夜航工作台闭合第一批）
+## 6. 验证基线（2026-12-28，工作台架构守卫与旧壳清理）
 | 检查 | 结果 |
 | --- | --- |
-| `tests/v561/*.test.cjs`（`NAI_CONTRACT_PYTHON` 指向本机 venv、`CARGO_TARGET_DIR=target-windows/build`） | **60 passed / 0 failed**（13.62s；较上轮 54 +6 新增 `studio-closure-ui.test.cjs`） |
-| 双宿主走查 `check-v561-pages.mjs --host both` | **32/32 clean**（browser 16/16 + WebView2 16/16，`runtime exceptions: 0`，WebView2 guard/ledger/skills/policy trial/persona trial 全 ok；本轮重跑 `v61-pages-closure`/`v61-pages-closure-wv`） |
-| 双宿主视口 `check-v561-viewports.mjs --host both` | **36/36 通过**（browser 18 + WebView2 18；溢出/越界/遮挡/异常 0，`Alt+M` 未知回执 ok；本轮重跑 `v61-p8-viewports-closure`） |
-| 桌面串行 Rust 单测 | **171 passed / 0 failed / 6 ignored**（21.55s；首跑一次 `LNK1104` 测试 exe 被占用，清残留后重跑通过） |
-| host `cargo test -p nai-workbench-host --lib` | **21 passed / 0 failed**（0.66s） |
+| `node scripts/check-workbench-architecture.mjs` | 通过：注册 38 / manifest 38 / 授权 38 / 前端字面量 37；域 crate 边界与旧壳退役检查完成 |
+| `node scripts/workbench-frontend.mjs` / `node scripts/frontend-gate.mjs` / `node scripts/build-v561-voice.mjs` | 通过（前端门控 4 步；产物 `v561-voice-CyGKbdtN.js` 466.22 kB / `v561-voice-CT3tAG2A.css` 41.20 kB，哈希同前） |
+| storage `cargo test -p nai-foundation-sqlite migration` / `v561 -- --skip rejects_symlink_escape_when_parent_exists` | 21/0、15/0（未过滤时该 symlink 项因本机无特权 `Os error 1314` 失败，断言未放宽） |
+| `cargo xtask check-deps` / `cargo test -p nai-xtask --lib` | 18 workspace packages 通过；62 passed / 0 failed |
+| `tests/v561/*.test.cjs`（`NAI_CONTRACT_PYTHON` 指向本机 venv、`CARGO_TARGET_DIR=target-windows/build`） | **66 passed / 0 failed / 0 skipped**（13.9s；较上轮 60 +6 新增 `workbench-architecture.test.cjs`） |
+| 双宿主走查 `check-v561-pages.mjs --host both` | **32/32 clean**（browser 16/16 + WebView2 16/16，`runtime exceptions: 0`，WebView2 guard/ledger/skills/policy trial/persona trial 全 ok；本轮重跑 `s1-pages`） |
+| 双宿主视口 `check-v561-viewports.mjs --host both` | **36/36 通过**（9 场景 × 2 页 × 2 宿主；`bad 0`，溢出/越界/遮挡/异常 0；本轮重跑 `s1-viewports`） |
+| 桌面串行 Rust 单测 | **172 passed / 0 failed / 6 ignored**（178 tests，20.95s；较上轮 171 +1，为 `v561_chat` 旧格式拒绝测试拆分） |
+| host `cargo test -p nai-workbench-host --lib` | **21 passed / 0 failed** |
 | 引擎 `--lib` | 147 passed / 0 failed / 10 ignored（沿用，上轮读数） |
-| `cargo clippy --offline --manifest-path apps/workbench-desktop/Cargo.toml --all-targets -- -D warnings` | 通过（`Finished dev` 13.81s） |
+| `cargo clippy --offline --manifest-path apps/workbench-desktop/Cargo.toml --all-targets -- -D warnings` | 通过；storage `cargo clippy -p nai-foundation-sqlite --lib --bins -- -D warnings` 通过 |
 | host clippy | 通过（沿用上轮读数） |
 | `cargo xtask schema --check` | 35 capabilities（3 frozen, 32 draft）/ 327 protobuf messages，无漂移（PATH 须指向 rustup 工具链 rustfmt） |
-| `cargo xtask check --secrets` | **4095 文件 0 诊断**（较上轮 4092 +3：`studio-model.ts`、`studio-closure-ui.test.cjs` 与本报告） |
+| `cargo xtask check --secrets` | **3961 文件 0 诊断**（4,095 − 138 + 4 新增：规划文档、守卫脚本、守卫单测、本报告） |
 | `openspec validate --all --strict --no-interactive` | **206 passed / 0 failed** |
-| `node scripts/check-v561-registry.mjs` | 34 ACC，2 passed / 1 blocked / 31 pending |
+| `node scripts/check-v561-registry.mjs` | 34 ACC，2 passed / 1 blocked / 31 pending（未改） |
 | 真机 P2 3.2 连续场（`check-v561-p2-soak.mjs --seconds 1800`，`v61-p2-soak-1800/`） | **[soak] ok**：`elapsed_ms=1800005`、`samples=1735`、`history_delta=196`、`final_round=3`、`distinct_contents=4`、`max_history_step=1`、`device_completed_samples=115`、`cursor_mismatch_samples=0`、`problems=[]`；196 条 settle 全 Complete、0 条 `NAI_STREAM` 诊断 |
 | 真机 P5 6.1/6.2（`check-v561-p5-memory-real.mjs`，`v61-p5-memory-real/`） | **`[p5] ok 110 checks`**：6 次 `taskkill`/重启、四类崩溃点归位、显式处置/去重、记忆跨进程保持（`prefetch_epoch=12`、2 墓碑、1 已播事实、`resume night-01/main/v1/4800/2`） |
 | 真机 P6 7.1/7.2（`check-v561-p6-safety-evidence-real.mjs`，`v61-p6-safety-real/`） | **`[p6] ok 346 checks`**：3 次 `taskkill`/重启；S01 五类故障静音延迟 250/265/248/247/242 ms、硬截止 439 ms、租约 301/297 ms、重启后过期租约 4714/2547 ms、恢复重检不自动出声；S02 13 事件/4 请求、费用「已知 ¥1.450000 + 2 笔未知」、加盐脱敏、跨重启保持；回滚演习撤销 `scratch` 保留已播事实且跨重启回滚成功 |
@@ -126,6 +132,10 @@
 - WebView2 走查需 `NAI_V561_WEBVIEW2_EXTRA_ARGS=--no-sandbox`；改前端后未重编 exe 会测到旧内嵌前端。
 - 界面闭合第一批（2026-12-28）已落地但不等于安全恢复闭环：顶栏安全簇仍按本地状态与回执显示，未以 `v561_live_inbox status` 回填 `muted/takeover`，也无「恢复自动」；该动作需宿主新增 `LiveSafetyAction::Resume`（或 `v561_live_resume`）并触及命令面/权限/单测，**待用户批准**。第三批界面项（记忆中心与复盘证据操作员化、方案页脏标记与离开守卫、通知中心、过时文案清理如指南弹层「模拟弹幕、剧情投票与模型任务路由尚未接入本机引擎」）仍未做。「提交已播」按钮未加（宿主已按 `Complete` 回执逐句自动提交）。
 - 批量门控首跑桌面测试偶发 `LNK1104`（测试 exe 被上次残留/占用）；清 `target-windows/build/debug/deps/nai_v561_voice_workbench-*.exe` 后重跑即可，不代表代码回归。
+- 架构守卫（2026-12-28）口径：命令面为 `invoke_handler` = `build.rs` manifest = 权限授予 ⊇ 前端字面量；受控文件现 3,961、`ui/` 仅余 `night/`、`v561-voice.tsx`、`v561-voice.css` 与 `vite.v561-voice.config.mjs`，`tests/ui` 与 `apps/workbench-desktop/tests` 已删；旧 `tauri.conf.json` 删除后 `build.rs` 必须保留 `.config_path("v561-voice/tauri.conf.json")`。
+- 去版本化阶段 2–6 未启动：命令仍为 38 条 `v561_*`（仅冻结、不得新增）、proto 包仍 `nai.v561.<domain>.v1`、二进制仍 `nai-v561-voice-workbench.exe`、数据根保留 `%LOCALAPPDATA%\nai-v561`；阶段 3 改名（`nai.studio.<domain>.v1` / `nai-workbench`）需 ADR 0211 + OpenSpec change 与权限/单测同步，阶段 2 的 `schemas/workbench/commands.json` 单一目录待批准。
+- `scripts/contracts/*` 历史元门控表（`npm-scripts.mjs` 等）在当前仓库已漂移（`tests/contracts/npm-scripts.test.mjs` 基线即 5 失败，宿主 `xtask/src/registry.rs`/`engineering_checks` 不存在），未纳入本轮门控、未修改，重启需单独排期。
+- 旧配置不迁移（阶段 1b）：`video-references.json`、`video-model-directory.json`、`live-portrait-selection.json` 与旧 `application`/`channel` 聊天草稿不再被读取；`v561_chat::save` 在旧文件无法解析时以「无当前设置」为比较基线，允许一次显式保存写回新格式（CAS 仍拒绝覆盖已有当前设置）。
 - 后台全仓 `grep` 会挂起（曾 2m17s），检索须用 Grep 工具或精确路径。
 
 ## 8. 待办
@@ -134,6 +144,7 @@
 3. 夜航工作台界面闭合第二批/第三批待排期：第二批「恢复自动」需先决定是否允许新增宿主动作（`LiveSafetyAction::Resume` 或 `v561_live_resume`），随后以 `v561_live_inbox status` 回填顶栏；第三批为记忆中心/复盘证据操作员化、方案页脏标记与离开守卫、通知中心、过时文案清理。
 4. TTS/数字人全链路实机界面截图待补。
 5. 34 ACC 放行（2/1/31）需按 T/E/U 组合核查；任何越权、双播、错分支、重复结算、部分冒充完播、泄露或停后复活均阻断放行。
+6. 去版本化阶段 2–6：阶段 2（`schemas/workbench/commands.json` 单一命令目录）待批准；阶段 3（proto → `nai.studio.<domain>.v1`、命令去 `v561_`、二进制 `nai-workbench.exe`、权限/管道/环境变量/前端入口同步，ADR 0211 + OpenSpec `refactor-studio-stable-identifiers`）待批准；阶段 4–6（抽 `crates/nai-studio`、拆 `panels.tsx`/`api.ts`/`usePolling`/CSS、常量收口与 `Status` 只读修复、抽脚本 harness）。
 
 ## 约束锚（防漂移）
 - 不切换 V5.6.1 执行基线、不改 34 ACC、无向前兼容、不新增云依赖或第二套内核；安全控制（静音/接管/结束）始终可抢占；仅 `Complete` 提交播放游标与历史。
