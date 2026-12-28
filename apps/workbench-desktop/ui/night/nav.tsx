@@ -26,5 +26,8 @@ export function railOf(page: number) {
     return RAIL.find(entry => (entry.pages as readonly number[]).includes(page)) ?? RAIL[0];
 }
 
-export const NavContext = createContext<(page: number) => void>(() => {});
+export type PageFocus = {tab: string; seq: number};
+
+/** Navigate to a page; an optional tab id opens that page on a specific tab. */
+export const NavContext = createContext<(page: number, tab?: string) => void>(() => {});
 export const useGo = () => useContext(NavContext);

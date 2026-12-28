@@ -1,11 +1,11 @@
 // V6.1 night studio shell: left rail, header safety cluster and page routing.
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Kind } from '../../../../packages/contracts-ts/src/generated/v561/live_session';
 import { errors, message, native } from './core';
 import { createDraftHub, savePending, type DraftGuard } from './draft';
 import { DraftContext, LeaveContext } from './guard';
 import { useNightSession, useSession } from './session';
-import { ICONS, NAMES, RAIL, NavContext, railOf } from './nav';
+import { ICONS, NAMES, RAIL, NavContext, railOf, type PageFocus } from './nav';
 import { Emblem, Icon, Modal, Tag } from './ui';
 import { LiveDesk } from './live';
 import { MemoryPage, PlanPage, PolicyPage, PersonaPage } from './pages-plan';
@@ -16,18 +16,18 @@ import { PrivateTrial, SavedScene } from './panels';
 
 type ShellModal = 'save' | 'guide' | 'notices' | 'overview' | null;
 
-function pageBody(page: number) {
+function pageBody(page: number, focus: PageFocus | null) {
     switch (page) {
         case 0: return null;
         case 1: return <PlanPage />;
         case 2: return <RehearsalPage />;
-        case 3: return <PolicyPage />;
+        case 3: return <PolicyPage focus={focus} />;
         case 4: return <MemoryPage />;
         case 5: return <KnowledgePage />;
         case 6: return <MediaPage />;
         case 7: return <ReviewPage />;
         case 8: return <PlatformPage />;
-        case 9: return <ModelsPage />;
+        case 9: return <ModelsPage focus={focus} />;
         case 10: return <SettingsPage />;
         case 11: return <PersonaPage />;
         case 12: return <SkillsPage />;
@@ -53,6 +53,8 @@ function scrollTop() {
 function Shell() {
     const s = useSession();
     const [page, setPage] = useState(0);
+    const [focus, setFocus] = useState<(PageFocus & {page: number}) | null>(null);
+    const focusSeq = useRef(0);
     const [modal, setModal] = useState<ShellModal>(null);
     const [hub] = useState(createDraftHub);
     const [leaving, setLeaving] = useState<Leaving | null>(null);
@@ -100,14 +102,15 @@ function Shell() {
         setLeaving(null);
         proceed();
     }
-    function go(next: number) {
-        if (next === current && !trialing) {
+    function go(next: number, tab?: string) {
+        if (next === current && !trialing && tab === undefined) {
             setModal(null);
             scrollTop();
             return;
         }
         leave(() => {
             setPage(next);
+            setFocus(tab === undefined ? null : {page: next, tab, seq: ++focusSeq.current});
             setModal(null);
             scrollTop();
         });
@@ -196,7 +199,7 @@ function Shell() {
                                     </button>
                                 ))}
                             </div>
-                            {pageBody(current)}
+                            {pageBody(current, focus && focus.page === current ? {tab: focus.tab, seq: focus.seq} : null)}
                         </div>}
             </div>
         </main>

@@ -10,6 +10,7 @@ export interface SkillMeta {
     name: string;
     detail: string;
     page: number;
+    tab?: string;
     permission: string;
     cost: string;
     dependency: string;
@@ -49,7 +50,7 @@ export const SKILL_META: Record<SkillKey, SkillMeta> = {
         dependency: '本机数据根可读写',
     },
     unattended: {
-        name: '无人值守', detail: '独立静音、恢复重检与调用预算', page: 3,
+        name: '无人值守', detail: '独立静音、恢复重检与调用预算', page: 3, tab: 'safety',
         permission: '静音与接管绝对优先；恢复须重检并显式武装，不随模型请求放开。',
         cost: '按调用上限计次；失败与费用未知逐项计数。',
         dependency: '时间、路线、授权、内容、调用余量五项启动校验',

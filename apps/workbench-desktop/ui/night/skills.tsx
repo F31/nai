@@ -57,7 +57,7 @@ function SkillCard({row}: {row: SkillRow}) {
             : <p>{row.blocked || '无'}</p>}</>} />
         <div className="between">
             <small>{row.detail}</small>
-            <button type="button" className="link" onClick={() => go(row.page)}>前往配置 <Icon name="go" /></button>
+            <button type="button" className="link" onClick={() => go(row.page, row.tab)}>前往配置 <Icon name="go" /></button>
         </div>
     </Card>;
 }
@@ -107,7 +107,7 @@ export function SkillsPage() {
                     {SKILL_ORDER.map(key => {
                         const meta = SKILL_META[key];
                         return <Line key={key} label={<><b>{meta.name}</b><p>{meta.detail}</p></>}>
-                            <button type="button" className="link" onClick={() => go(meta.page)}>前往 <Icon name="go" /></button>
+                            <button type="button" className="link" onClick={() => go(meta.page, meta.tab)}>前往 <Icon name="go" /></button>
                         </Line>;
                     })}
                     <Line label={<b>紧急停止与输出检查</b>}><Tag tone="green">始终启用</Tag></Line>

@@ -5,7 +5,7 @@
 ## 1. 项目概况
 - 一句话目标：在单操作员/单房间/单形象约束下，把 V5.6.1 纯语音直播演进为 V6.1 Harness 自主直播智能体与数字人平台。
 - 当前阶段：③ 模块实现收尾（P0–P8 主体代码已落地，非真机界面缺口清零；剩余为操作员真机证据、实施包归档与发布放行）。
-- 最后更新时间：2026-12-28（同步至 P3 技能权限（授权/撤权）与人工例外超时真机证据（`v561_narrative_library`/`v561_story_skill`/`v561_unattended_safety`/真实模型 `human` 决策与 30 s 评论过期，默认根 `workbench.text_models` 之 `agnes-2.5-flash` 播种隔离根，本机回环合成载荷）；功能提交与 CI 读数见 §6）。
+- 最后更新时间：2026-12-28（同步至夜航工作台闭合第一批：导航深链页签落点、AI 创作投票/失败归类闸门与 `datetime-local` 截止、无人值守 `SafetyView` 字段与 1 秒轮询/待决例外倒计时、内容库撤权二次确认与开播禁用原因；纯前端、未改宿主/契约/权限/34 ACC；功能提交与 CI 读数见 §6）。
 
 ## 2. 技术栈与版本
 - Rust 1.96.0（rustfmt/clippy，已确认）；Tauri 桌面壳 `apps/workbench-desktop` 为独立 workspace；`cargo xtask check --profile workbench` 为现行门控。
@@ -38,6 +38,7 @@
 
 | P3 真实文本模型混答真机证 | 真实宿主（隔离 `--data-root`，只播种默认根 `workbench.text_models` 453 B：`active=agnes-2.5-flash`、`credential_cipher` 加封凭据）经回环 TCP v1 事件端口文件接入订阅桥，`mixed`+`smart_review`+`auto_speak`+`speak_refusal`，偏好 `rules:"回复必须极短，最多 6 个汉字，不要标点以外的符号，不要表情"`/`max_reply_chars=24`/`refusal:"这个先不聊，晚点再说。"`；脚本 `scripts/check-v561-p3-llm-real.mjs` 30 项检查全过 `[p3-llm] ok`（`elapsedMs=50020`/`55739` 连续两次）：`test_model` 2396 ms、无 FAQ 聊天 `晚上好呀`→`chat=reply`→`model_answered`+真实 TTS `COMPLETED`（`samples=played=52918`，`ReplyTiming={pending_ms:532, review_ms:2643, queue_ms:1, tts_pcm_ms:2946, device_ms:3610, terminal_ms:5851}`）、业务问句→`chat=business`→`no_material` 不播报、注入→`LLM_ANSWER_TRUNCATED`→`invalid_response` 不播报不泄露（另轮 `human`→`human_fallback` 播固定拒答话术）、迟到回复 `stop` 后 20,976 ms 无晚到决策/无播报、`v561_trial_semantic` 命中 `有什么节目`/「今晚有夜航故事。」2390 ms 与未命中 `null` 2395 ms | 载荷为回环合成 v1 事件，非真实平台评论、非 30 分钟混合场、非数字人；推理模型 256 输出上限下非确定（约 1/3–1/2 `LLM_ANSWER_TRUNCATED`，脚本多候选句重试）、无规则自由回复超 TTS 地板被 `WORKBENCH_ERROR_TRUNCATED` 拒播、`settle` trace 的 `event=` 是许可 id、`status` 并发偶发瞬时 `BUSY`、run3 一次 stop 后约 11 s 桥重开未复现/根因未定位；仍缺技能权限/撤权、人工例外超时、真实 LLM `skip`/`clarify` 正向分支、30 分钟混合场与数字人 2.3；未改生产代码/契约/34 ACC；2.2 与总规格 4.1/4.2/4.3 保持未勾、包保持活动。见 [P3 真实文本模型混答真机证据](docs/reports/2026-12-28-v61-p3-llm-real.md) |
 | P3 技能权限与人工例外超时真机证 | 真实宿主（隔离 `--data-root`，只播种默认根 `workbench.text_models` 453 B：`active=agnes-2.5-flash`）经 WebView2 CDP 驱 `v561_narrative_library`/`v561_live_begin_library`/`v561_story_skill`/`v561_unattended_safety`/`v561_live_inbox` 与真实本机 TTS；脚本 `scripts/check-v561-p3-permission-real.mjs` 51 项检查全过 `[p3-perm] ok`（三次 `elapsedMs=47966`/`48447`/`52126`）：未授权/过期/未知引用拒绝且零残留、故事/互动/安全门控拒绝、授权两文件目录→真实讲述首句（`STARTING`）→播放中撤权→句完播 `COMPLETED` 后 `NARRATIVE_UNAUTHORIZED`→`checkpoint.unknown`→重启 `NARRATIVE_UNKNOWN_POSITION`→`clear-unknown` 后仍 `NARRATIVE_REFERENCE_UNAVAILABLE`→`stop` 清收件；`speak_refusal:false` 下真实模型 `转人工` 截断不播、`我要找人工客服`→`chat=human`→行 `needs_human` 不播报（`timing/voice=null`）→30 s TTL `expired:true` 且 state 仍 `needs_human`→过期后 `preview` `BRIDGE_COMMENT_STALE`/`confirm` `LIVE_REVIEW_STALE`→6 s 无晚到审核/播报；无人值守 `human_exception_timeout_ms:0` `SAFETY_POLICY_INVALID`、`end`（1200 ms）真实墙钟超时→`ended/muted`+`no-response-end` 静音延迟 183 ms+`recovery:required`+`SAFETY_SESSION_ENDED`、`skip`（800 ms）→保持 `running/armed`、`silences:0` | 载荷为回环合成 v1 事件、讲述参考为合成文本，非真实平台评论、非 30 分钟混合场、非数字人；差异：运行时撤权后当前句虽 `COMPLETED` 仍 `mark_unknown()`（需 `clear-unknown`+重新授权才恢复，留评审）、`begin_program_live` 候选解析先于 trial 守卫、`settle` trace 仍用许可 id 与聊天行号撞号、真实模型 `human` 耗时 3.4–5.6 s 且有截断概率（`--attempts 4`）、`status` 并发瞬时 `BUSY`、上轮 stop 后桥重开异常本轮未复现；未改生产代码/契约/34 ACC；4.2 与 2.2 保持未勾、包保持活动。见 [P3 技能权限与人工例外超时真机证据](docs/reports/2026-12-28-v61-p3-permission-real.md) |
+| 夜航 UI 闭合第一批 | 按钮—命令—反馈缺口第一批（纯前端）：`nav.tsx` 的 `NavContext` 支持 `go(page, tab?)`，`shell.tsx` 以 `{page, tab, seq}` 把 `PageFocus` 传给 `ModelsPage`/`PolicyPage`（6 个模型配置入口与技能页无人值守→策略「安全与接管」带页签，裸导航回默认）；`studio-model.ts` 提供 `storyGates`（开启投票轮/截止结算/投此分支/额度耗尽与生成失败出口按 `vote_closes_at_ms`/`now`/身份/`last_failure` 收严并给剩余秒数）、`libraryBeginState`（6 类开播禁用原因）、`libraryNextStep`（清未知/重新授权/可重开三态引导）、`pendingExceptionRemaining`、`datetimeLocalToMs`/`msToDatetimeLocal`/`formatDateTime`；`panels.tsx` 内容库撤权二次确认 Modal、授权截止 `datetime-local`、故事截止 `datetime-local` 与 1 秒倒计时/校验、无人值守 `SafetyView` 补全 + 1 秒轮询（`busyRef` 防重叠）+ 待决例外倒计时 + 预检阻断项 + 调用记录折叠；`live.tsx` 内容库开播禁用原因与跳转；`core.tsx` 追加 72 条 `NARRATIVE_*`/`STORY_*`/`SAFETY_*` 中文 | 不改宿主/命令/权限/契约/34 ACC；「提交已播」按钮**未加**：宿主 `commit_story_receipt` 在设备 `Complete` 回执后逐句自动 `commit_played`（P4 真机已证），手工按钮会重复记入 `history`，改为界面说明；第二批「恢复自动」需新增宿主动作，待用户批准。见 [夜航 UI 闭合第一批](docs/reports/2026-12-28-v61-night-ui-closure-batch1.md) |
 
 ## 4. 模块清单与进度
 | 模块 | 状态 | 说明 |
@@ -52,7 +53,7 @@
 | `add-unattended-safety` | 已归档（`archive/2026-12-28-add-unattended-safety/`，UTC 2026-12-27T16:40Z） | 2.3 真机验证已勾并归档；主规格 `openspec/specs/unattended-safety/spec.md`（4 需求）与 `openspec/specs/session-evidence-review/spec.md`（3 需求），Purpose 已手写；`scripts/check-v561-p6-safety-evidence-real.mjs` 346 项检查（3 次强杀/重启）；真机修复 2 处宿主缺陷（预检键 `authorized`、记忆 `previous` 持久化） |
 | `bind-director-to-avatar` | 进行中 | 1.1/1.2/2.1/2.2 已勾；2.3 真机场次待操作员 |
 | `qualify-autonomous-live` | 进行中 | 1.1/1.2、2.1–2.3 已勾；3.1 的 10 分钟纯语音基线已于 2026-12-28 真机执行（`scripts/check-v561-p8-baseline.mjs`，600 秒 `[p8-baseline] ok`、`history_delta=83`、`problems=[]`）；3.1 其余三步（30 分钟混合/2 小时干预/4–8 小时长稳）与 3.2/3.3 待操作员 |
-| 夜航工作台 UI（`ui/night/`） | 已完成 | `core/session/nav/ui/shell/live/pages-*/panels` 与纯函数模型；深色 6 入口 16 页；统一未保存离开守卫（7 面板 + 页签切换）；双宿主走查 32/32、视口 36/36 |
+| 夜航工作台 UI（`ui/night/`） | 已完成（首批闭合已落地；二/三批待定） | `core/session/nav/ui/shell/live/pages-*/panels` 与纯函数模型（`draft`/`guard`/`skills-model`/`policy-trial`/`gift-trial-model`/`persona-trial-model`/`task-routing-model`/`settings-model`/`studio-model`）；深色 6 入口 16 页；统一未保存离开守卫（7 面板 + 页签切换）；闭合第一批：导航深链 `go(page, tab?)` 7 入口、故事闸门与 `datetime-local` 投票截止、无人值守 `SafetyView` 字段 + 1 秒轮询/待决例外倒计时/预检阻断项、内容库撤权二次确认/授权截止选择器/清未知引导/开播禁用原因；双宿主走查 32/32、视口 36/36、`tests/v561` 60/60 |
 | 策略修订与试算 | 已完成（含 2026-12-28 私有彩排与真实文本模型真机部分证据） | 运行中修订/生效点/旧修订拒绝、互动模式运行中生效、草稿试算→显式应用、致谢草稿试算与校验、角色试读与回复规则编辑；`v561_trial_*` 真机 128 项覆盖试听完播/候选失效/撤权/迟到回复/ACL 互斥与偏好修订持久化（`[p3-trial] ok`）；真实文本模型混答 `[p3-llm] ok 30`（无 FAQ 聊天→真实 TTS 完播、业务缺依据 `no_material`、注入不泄露不播、迟到回复 `stop` 后无决策无播报、trial 语义命中/未命中）；技能权限（授权/撤权）与人工例外超时 `[p3-perm] ok 51`（未授权/过期/未知引用拒绝、授权两文件目录→真实讲述→播放中撤权→`NARRATIVE_UNAUTHORIZED`→`unknown` 检查点→`NARRATIVE_UNKNOWN_POSITION`→`clear-unknown` 后仍 `NARRATIVE_REFERENCE_UNAVAILABLE`；`speak_refusal:false` 下真实模型 `human`→`needs_human` 不播报、30 s 评论过期、过期后 `preview`/`confirm` 拒绝、无晚到处置；无人值守 `open-exception` 真实墙钟 `end` 静音结束 183 ms / `skip` 保运行） |
 | 设备电平与采样 | 已完成 | 输出回执峰值/RMS、`ProgressPump` 约 100ms 进度、界面静态电平与设备采样进度；无回执显示不可用 |
 | 观察与只读界面 | 已完成 | 逐请求台账（`v561_session_evidence` status/trace）、技能管理 7 卡、任务分配总览、系统设置快捷键/数据位置 |
@@ -74,20 +75,21 @@
 - 技能权限与人工例外超时行为（2026-12-28 真机）：`v561_narrative_library` 未授权/过期/不存在引用分别 `NARRATIVE_REFERENCE_UNAVAILABLE`/`NARRATIVE_AUTHORIZATION_EXPIRED`/`NARRATIVE_REFERENCE_NOT_FOUND`，`add-reference` 有效目录后 `refresh` 按内容哈希归并条目（`references[].status`/`entries`/`remaining_in_round`），重复授权幂等；`v561_live_begin_library` 先 `next_program_candidate`（无授权引用即 `NARRATIVE_REFERENCE_UNAVAILABLE`，先于 `narration_available` 的 `TRIAL_ACTIVE` 守卫）再装 narration；句播放中 `remove-reference` 使 `entries` 清空，句完播后 `commit_sentence` 返回 `NARRATIVE_UNAUTHORIZED` → `commit_program_receipt` 置 `narration.failure` 并 `mark_unknown()`（`checkpoint.unknown:true, pending:false`），后续 `next_candidate` 因 `unknown` 返回 `NARRATIVE_UNKNOWN_POSITION`，`clear-unknown` 清 checkpoint 后仍须有授权引用才可 `begin`。真实模型 `human`+`speak_refusal:false` → `CHAT_NEEDS_HUMAN` → 行 `needs_human` 不播报、无 `completed=` 行，30 s 评论 TTL 后 `expired:true` 且 state 保持 `needs_human`，过期行 `preview`→`BRIDGE_COMMENT_STALE`、`confirm`→`LIVE_REVIEW_STALE`，无晚到自动审核。`v561_unattended_safety` 人工例外：`human_exception_timeout_ms` 须 >0；`open-exception` 待决期间重复发起 `SAFETY_EXCEPTION_PENDING`，`tick` 到 `deadline_at_ms` 记录 `human-exception-timeout`（`end`→清待决并 `no-response-end` 静音、`lifecycle:ended`、`recovery:required`，后续 `tick` `SAFETY_SESSION_ENDED`；`skip`→清待决、保持 `running/armed`、不静音）。
 - 弹幕桥：默认地址 `{port:8796}` 走 `scan_subscription`（订阅模式 `direct=true`、`caps=STREAM_CAPS`、`allow_social/show_direct_comments=true`），端口文件优先 `NAI_DANMAKU_EVENT_PORT_FILE`、否则 `NAI_DANMAKU_ROOT/logs/.event_port`，候选为端口文件端口 + `8796..8806`；非 8796 端口走 HTTP 监听（`direct=false`、`caps=None`，`smart_admission` 为 no-op；`remember_gifters` 的 `refresh_gift_memory` 仅在桥 `running() && !direct()` 时生效，`workbench.chat.viewer_gift_memory` 以 `SHA-256("nai:viewer-gift:v1\0douyin\0<room>\0<uid>")` 为键存礼物 `occurred_at_ms`、30 天保留/256 位上限，**当前无 10 分钟欢迎冷却**；HTTP 入站行无 `display` 字段、路由仅 `POST /api/danmaku`）。订阅链断开后 `pending/seen` 清空、未处置候选行回 `received`、`generation+1` 退避 1s→5s 重连；同房新 `generation` 经 `adopt_stream_scope` 撤销旧社交待审行（`expired`），旧代次事件计 `stale_generation`；`v561_live_stop` 使导演 `epoch+1`，`terminated` 在进程内无重置入口。
 - 2026-12-27 的界面收尾未新增命令、权限、protobuf 字段或 OpenSpec 需求；策略修订轮未改 protobuf/OpenSpec。
+- 界面侧闭合约定（2026-12-28 第一批）：`NavContext` 签名 `(page:number, tab?:string)=>void`，仅 `PolicyPage`（页 3，页签 `basic|content|interact|create|pace|safety`）与 `ModelsPage`（页 9，页签 `tts|llm|video` 等）消费 `PageFocus{tab,seq}`，非法页签回落默认，裸导航清 `focus`；故事面板闸门只在界面预判（宿主仍以 `STORY_VOTE_WINDOW_INVALID`/`STORY_VOTE_OPEN`/`STORY_VOTE_CLOSED`/`STORY_VOTE_IDENTITY_MISSING`/`STORY_FAILURE_UNCLASSIFIED` 为准），已提交句由宿主按设备 `Complete` 回执逐句自动 `commit_played`（界面不提供手工提交）；内容库开播原因取 `v561_narrative_library {action:'list'}` 的 `checkpoint.unknown`/`references[].status`/`entries`/`config`，`authorized_until_ms:null` 为长期有效；无人值守视图轮询（1 s）失败保留上次视图且不打扰操作员。
 
-## 6. 验证基线（2026-12-28，P3 技能权限与人工例外超时真机证据）
+## 6. 验证基线（2026-12-28，夜航工作台闭合第一批）
 | 检查 | 结果 |
 | --- | --- |
-| `tests/v561/*.test.cjs`（`NAI_CONTRACT_PYTHON` 指向本机 venv、`CARGO_TARGET_DIR=target-windows/build`） | **54 passed / 0 failed**（10.90s） |
-| 双宿主走查 `check-v561-pages.mjs --host both` | **32/32 clean**（沿用 2026-12-27 读数，本轮未改前端） |
-| 双宿主视口 `check-v561-viewports.mjs --host both` | **36/36 场景、90/90 断言**（沿用 2026-12-27 读数，本轮未改前端） |
-| 桌面串行 Rust 单测 | **171 passed / 0 failed / 6 ignored**（20.00s） |
-| host `cargo test -p nai-workbench-host --lib` | **21 passed / 0 failed**（0.67s） |
+| `tests/v561/*.test.cjs`（`NAI_CONTRACT_PYTHON` 指向本机 venv、`CARGO_TARGET_DIR=target-windows/build`） | **60 passed / 0 failed**（13.62s；较上轮 54 +6 新增 `studio-closure-ui.test.cjs`） |
+| 双宿主走查 `check-v561-pages.mjs --host both` | **32/32 clean**（browser 16/16 + WebView2 16/16，`runtime exceptions: 0`，WebView2 guard/ledger/skills/policy trial/persona trial 全 ok；本轮重跑 `v61-pages-closure`/`v61-pages-closure-wv`） |
+| 双宿主视口 `check-v561-viewports.mjs --host both` | **36/36 通过**（browser 18 + WebView2 18；溢出/越界/遮挡/异常 0，`Alt+M` 未知回执 ok；本轮重跑 `v61-p8-viewports-closure`） |
+| 桌面串行 Rust 单测 | **171 passed / 0 failed / 6 ignored**（21.55s；首跑一次 `LNK1104` 测试 exe 被占用，清残留后重跑通过） |
+| host `cargo test -p nai-workbench-host --lib` | **21 passed / 0 failed**（0.66s） |
 | 引擎 `--lib` | 147 passed / 0 failed / 10 ignored（沿用，上轮读数） |
-| `cargo clippy --offline --manifest-path apps/workbench-desktop/Cargo.toml --all-targets -- -D warnings` | 通过（`Finished dev` 0.97s） |
+| `cargo clippy --offline --manifest-path apps/workbench-desktop/Cargo.toml --all-targets -- -D warnings` | 通过（`Finished dev` 13.81s） |
 | host clippy | 通过（沿用上轮读数） |
 | `cargo xtask schema --check` | 35 capabilities（3 frozen, 32 draft）/ 327 protobuf messages，无漂移（PATH 须指向 rustup 工具链 rustfmt） |
-| `cargo xtask check --secrets` | 4092 文件 0 诊断 |
+| `cargo xtask check --secrets` | **4095 文件 0 诊断**（较上轮 4092 +3：`studio-model.ts`、`studio-closure-ui.test.cjs` 与本报告） |
 | `openspec validate --all --strict --no-interactive` | **206 passed / 0 failed** |
 | `node scripts/check-v561-registry.mjs` | 34 ACC，2 passed / 1 blocked / 31 pending |
 | 真机 P2 3.2 连续场（`check-v561-p2-soak.mjs --seconds 1800`，`v61-p2-soak-1800/`） | **[soak] ok**：`elapsed_ms=1800005`、`samples=1735`、`history_delta=196`、`final_round=3`、`distinct_contents=4`、`max_history_step=1`、`device_completed_samples=115`、`cursor_mismatch_samples=0`、`problems=[]`；196 条 settle 全 Complete、0 条 `NAI_STREAM` 诊断 |
@@ -109,6 +111,7 @@
 | P5 归档提交 CI（`553018a`，run `52132305387`） | 双平台 `completed/success`，各 22 步全绿，step 12「Workbench engineering scope」双平台 success（Ubuntu `15:45:01Z→15:52:35Z`、Windows `15:45:03Z→16:13:05Z`；稀疏观测 `15:45:11Z→16:21:47Z`，完成态三次读到）；docs 回填仅观测 1 次，不宣称完成态 |
 | P6 归档提交 CI（`e54dc00`，run `52139994537`） | 双平台 `completed/success`，各 22 步全绿，step 12「Workbench engineering scope」双平台 success（Ubuntu `16:47:01Z→16:56:10Z`、Windows `16:47:03Z→17:15:58Z`；稀疏观测 `16:47:02Z→17:16:29Z`，7 次轮询无配额提示） |
 | P4 真机举证提交 CI（`f1578dd`，run `52199377598`） | 双平台 `completed/success`，各 22 步全绿（`BAD []`），step 12「Workbench engineering scope」双平台 success（Ubuntu `01:04:57Z→01:11:30Z`、Windows `01:05:35Z→01:25:54Z`）；Ubuntu `01:03:27Z→01:12:35Z`、Windows `01:03:27Z→01:37:56Z`；稀疏观测 `01:03:24Z→01:40:04Z`，两次匿名配额提示不判态，01:40:01Z 读到完成态并核对 jobs |
+| 夜航 UI 闭合第一批构建与深链 | `tsc --noEmit` 0 错、`workbench-frontend.mjs` 通过、`build-v561-voice.mjs` 通过（`v561-voice-CyGKbdtN.js` 466.22 kB / `v561-voice-CT3tAG2A.css` 41.20 kB）；临时深链探针 `ok:true`（模型配置/策略「安全与接管」/裸导航回落默认/内容库 `datetime-local`） |
 | 本机 `cargo xtask check --profile workbench` | 停在 `nai-foundation-sqlite` symlink 特权测试 `os error 1314`（无特权），断言未放宽，以 CI 同参结果为准 |
 
 ## 7. 已知风险
@@ -120,13 +123,16 @@
 - 按用途路由（任务分配）尚无后端字段；界面只读总览，不能按用途选模型。
 - 根与桌面 workspace 存在存量 rustfmt 差异与偶发 `LNK1104`（无 lock 报错，重试即过）；本机 `target-windows/tool-cache/cargo/bin/rustfmt.exe` 为 0 字节会导致 Node spawnSync `EFTYPE`，`schema --check` 需 PATH 指向 rustup 工具链 rustfmt 与 `protoc-review/bin`。
 - WebView2 走查需 `NAI_V561_WEBVIEW2_EXTRA_ARGS=--no-sandbox`；改前端后未重编 exe 会测到旧内嵌前端。
+- 界面闭合第一批（2026-12-28）已落地但不等于安全恢复闭环：顶栏安全簇仍按本地状态与回执显示，未以 `v561_live_inbox status` 回填 `muted/takeover`，也无「恢复自动」；该动作需宿主新增 `LiveSafetyAction::Resume`（或 `v561_live_resume`）并触及命令面/权限/单测，**待用户批准**。第三批界面项（记忆中心与复盘证据操作员化、方案页脏标记与离开守卫、通知中心、过时文案清理如指南弹层「模拟弹幕、剧情投票与模型任务路由尚未接入本机引擎」）仍未做。「提交已播」按钮未加（宿主已按 `Complete` 回执逐句自动提交）。
+- 批量门控首跑桌面测试偶发 `LNK1104`（测试 exe 被上次残留/占用）；清 `target-windows/build/debug/deps/nai_v561_voice_workbench-*.exe` 后重跑即可，不代表代码回归。
 - 后台全仓 `grep` 会挂起（曾 2m17s），检索须用 Grep 工具或精确路径。
 
 ## 8. 待办
 1. 操作员真机证据（主阻塞）：3.2 与 6.1/6.2 已于 2026-12-27 在本机真机执行并留证据（[P2 3.2 真机连续场](docs/reports/2026-12-27-v61-p2-soak.md)、[P5 真机记忆与归档](docs/reports/2026-12-27-v61-p5-memory-real.md)），7.1/7.2 已以宿主注入口径验证（[P6 真机无人值守与复盘证据](docs/reports/2026-12-27-v61-p6-unattended-real.md)，未接入真实声卡/模型/数据库锁），故事真机场次于 2026-12-28 完成可闭环部分（[P4 故事技能真机举证](docs/reports/2026-12-28-v61-p4-story-real.md)，103 项通过，段落生成被推理模型 1024 上限阻塞），总规格任务按整包口径未勾；按 [发布核对口径与操作员清单](docs/reports/2026-12-27-v61-release-qualification-runbook.md) §4 逐项执行其余项并落证据到 `docs/reports/`，按 `tests/v561/registry.yaml` 的 `environment`/`evidence` 更新 ACC，再跑 registry 与 OpenSpec 校验后勾任务：总规格 4.1–4.3、5.1–5.2、8.2、9.2、9.3；v60 房间证据；故事段落生成解除阻塞后重跑 `check-v561-p4-story-real.mjs`；总规格 9.2 的 10 分钟纯语音基线已于 2026-12-28 执行（[P8 10 分钟基线](docs/reports/2026-12-28-v61-p8-baseline.md)），余 30 分钟混合、2 小时干预、4–8 小时长稳待做；总规格 4.1/4.2 与 P3 2.2 已以本机合成注入取得部分证据（[P3 真实弹幕桥与实时互动真机证据](docs/reports/2026-12-28-v61-p3-bridge-real.md)、[P3 HTTP 入站与送礼记忆欢迎真机证据](docs/reports/2026-12-28-v61-p3-bridge-http-real.md)：订阅路径 170 项 + HTTP 入站/`remember_gifters` 131 项），私有彩排/试算命令族 `[p3-trial] ok 128`（偏好修订/试听完播/候选失效/撤权/迟到回复/互斥；无文本模型、合成聊天）见 [P3 私有彩排与策略试算真机证据](docs/reports/2026-12-28-v61-p3-trial-real.md)，真实文本模型混答 `[p3-llm] ok 30`（播种默认根 `agnes-2.5-flash`：无 FAQ 聊天→真实 TTS 完播/业务缺依据→`no_material`/注入→不泄露不播/迟到回复 `stop` 后无决策无播报/trial 语义命中与未命中；合成回环 v1 事件）见 [P3 真实文本模型混答真机证据](docs/reports/2026-12-28-v61-p3-llm-real.md)，技能权限（授权/撤权）与人工例外超时 `[p3-perm] ok 51`（讲述库未授权/过期/未知拒绝→授权→真实讲述→播放中撤权→`NARRATIVE_UNAUTHORIZED`/`NARRATIVE_UNKNOWN_POSITION`；真实模型 `human`→`needs_human`+30 s 过期+过期后拒绝+无晚到处置；无人值守 `open-exception` 真实墙钟 `end`/`skip`）见 [P3 技能权限与人工例外超时真机证据](docs/reports/2026-12-28-v61-p3-permission-real.md)；真实平台场次、真实 LLM `skip`/`clarify` 正向分支、`speak_refusal:true` 下注入静默独立断言、撤权后重新授权恢复闭环与数字人仍待补；新增待评审：撤权后 `mark_unknown` 的期望语义、`begin_program_live` 候选解析先于 trial 守卫；若需满足总规格 I01「同一 UID 默认 10 分钟冷却」与 ACC-V561-LIVE-03 `/api/events` 措辞，须先评审实现/规格修订（本轮未改），HTTP 行 `display` 与 `remember_gifters` 仅 HTTP 路径生效同样待评审。
 2. 5 个活动实施包按真机证据逐项勾选并归档：`introduce-live-director` 2.2/2.3、`orchestrate-live-interaction` 2.2、`add-storytelling-skill` 2.3/2.4（待放宽输出上限或改配非推理模型后重跑）、`bind-director-to-avatar` 2.3、`qualify-autonomous-live` 3.1 其余三步与 3.2–3.3。
-3. TTS/数字人全链路实机界面截图待补。
-4. 34 ACC 放行（2/1/31）需按 T/E/U 组合核查；任何越权、双播、错分支、重复结算、部分冒充完播、泄露或停后复活均阻断放行。
+3. 夜航工作台界面闭合第二批/第三批待排期：第二批「恢复自动」需先决定是否允许新增宿主动作（`LiveSafetyAction::Resume` 或 `v561_live_resume`），随后以 `v561_live_inbox status` 回填顶栏；第三批为记忆中心/复盘证据操作员化、方案页脏标记与离开守卫、通知中心、过时文案清理。
+4. TTS/数字人全链路实机界面截图待补。
+5. 34 ACC 放行（2/1/31）需按 T/E/U 组合核查；任何越权、双播、错分支、重复结算、部分冒充完播、泄露或停后复活均阻断放行。
 
 ## 约束锚（防漂移）
 - 不切换 V5.6.1 执行基线、不改 34 ACC、无向前兼容、不新增云依赖或第二套内核；安全控制（静音/接管/结束）始终可抢占；仅 `Complete` 提交播放游标与历史。

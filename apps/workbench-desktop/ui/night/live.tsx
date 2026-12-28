@@ -8,6 +8,7 @@ import { useGo } from './nav';
 import { Icon, Line, Modal, Tag } from './ui';
 import { DouyinReplay, FaqDrill, FaqPreview, LiveInbox } from './panels';
 import { deviceLevel, deviceSamples } from './level-model';
+import { libraryBeginState, type NarrativeCatalog } from './studio-model';
 
 function useBusySeconds(active: boolean) {
     const [started, setStarted] = useState<number | null>(null);
@@ -34,9 +35,19 @@ export function LiveDesk() {
     const s = useSession();
     const go = useGo();
     const [modal, setModal] = useState<'lineup' | 'insert' | 'decision' | null>(null);
+    const [library, setLibrary] = useState<NarrativeCatalog | null>(null);
     const screenRef = useRef<HTMLElement>(null);
     const {view} = s;
     const busy = view.busy;
+    useEffect(() => {
+        if (!native) return;
+        let active = true;
+        void native.core.invoke<NarrativeCatalog>('v561_narrative_library', {request: {action: 'list'}})
+            .then(value => { if (active) setLibrary(value); })
+            .catch(() => { if (active) setLibrary(null); });
+        return () => { active = false; };
+    }, [view.busy]);
+    const beginState = libraryBeginState(library, busy);
     const choosing = s.visualBusy;
     const audioOnly = view.code === 'VIDEO_CONFIG_REQUIRED';
     const seconds = useBusySeconds(busy);
@@ -74,7 +85,7 @@ export function LiveDesk() {
                                 <span>{clampClock(seconds)}</span>
                             </div>
                             <div className="row">
-                                <button className="glass" onClick={() => go(9)} title="肖像与视频模型设置">
+                                <button className="glass" onClick={() => go(9, 'video')} title="肖像与视频模型设置">
                                     <Icon name="user" />数字人
                                 </button>
                                 <button className="glass" onClick={() => go(10)} title="画面与输出设置">
@@ -145,12 +156,17 @@ export function LiveDesk() {
                     </div>
                     <p className="directorText">{dirText}</p>
                     <div className="row directorActions">
-                        <button disabled={!native || busy} onClick={() => void s.act('v561_live_begin_library')} title="从授权内容库取下一篇开播">
+                        <button disabled={!native || beginState.disabled}
+                            onClick={() => void s.act('v561_live_begin_library')}
+                            title={beginState.reason || '从授权内容库取下一篇开播'}>
                             <Icon name="shuffle" />内容库开播
                         </button>
                         <button onClick={() => go(7)} title="弹幕演练与复盘"><Icon name="chip" />演练</button>
                         <button onClick={() => go(3)} title="自主直播策略"><Icon name="tune" />策略</button>
                     </div>
+                    {!busy && beginState.reason && <p className="hint" role="status">{beginState.reason}
+                        {beginState.toLibrary && <> <button className="link" type="button" onClick={() => go(13)}>前往内容库 <Icon name="go" /></button></>}
+                    </p>}
                 </div>
             </div>
             <section className="rightpane">

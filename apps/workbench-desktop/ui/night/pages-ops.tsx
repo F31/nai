@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { native, message } from './core';
 import { useSession } from './session';
-import { useGo } from './nav';
+import { useGo, type PageFocus } from './nav';
 import { useLeave } from './guard';
 import { RequestLedger } from './ledger';
 import { buildTaskRouting, TASK_ROUTING_UNAVAILABLE } from './task-routing-model';
@@ -33,7 +33,7 @@ export function RehearsalPage() {
                     {preview
                         ? <img className="portrait" src={preview} alt="私有彩排肖像预览" />
                         : <Note>尚未选择肖像；可先进行纯语音问答彩排。</Note>}
-                    <Choice title="当前形象" detail="肖像、裁剪与视频模型在模型配置中管理" onClick={() => go(9)} />
+                    <Choice title="当前形象" detail="肖像、裁剪与视频模型在模型配置中管理" onClick={() => go(9, 'video')} />
                     <Note>彩排记录与直播列表隔离；不会连接直播间或调用直播输出。</Note>
                 </Card>
             </div>
@@ -206,9 +206,14 @@ function TaskRouting({ onOpenTab }: { onOpenTab: (tab: ModelTab) => void }) {
     </section>;
 }
 
-export function ModelsPage() {
+export function ModelsPage({focus}: {focus?: PageFocus | null}) {
     const leave = useLeave();
-    const [tab, setTab] = useState<ModelTab>('tts');
+    const [tab, setTab] = useState<ModelTab>(() =>
+        MODEL_TABS.some(([id]) => id === focus?.tab) ? focus!.tab as ModelTab : 'tts');
+    useEffect(() => {
+        if (focus && MODEL_TABS.some(([id]) => id === focus.tab)) setTab(focus.tab as ModelTab);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [focus?.seq]);
     const selectTab = (next: ModelTab) => {
         if (next !== tab) leave(() => setTab(next));
     };
@@ -312,7 +317,7 @@ export function SettingsPage() {
                             <p role="status" className="hint">{s.obsStatus}{OBS_HINT}</p>
                         </div>
                         : <Note>{OBS_MISSING}</Note>}
-                    <Choice title="视频模型与肖像" detail="FlashHead 目录、肖像导入与面部裁剪" onClick={() => go(9)} />
+                    <Choice title="视频模型与肖像" detail="FlashHead 目录、肖像导入与面部裁剪" onClick={() => go(9, 'video')} />
                 </Card>
                 <Card title="快捷键" ariaLabel="快捷键">
                     {SHORTCUT_ROWS.map(row => <div key={row.keys}>

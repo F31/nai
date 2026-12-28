@@ -1,15 +1,21 @@
 // V61 functional panels (model config, inbox/bridge, knowledge, media, memory, safety, evidence).
 // Relocated from the retired two-page voice workbench without changing their command contracts.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Event as AuditionEvent, Kind as AuditionKind } from '../../../../packages/contracts-ts/src/generated/v561/audition_control';
 import timedReplayExample from '../../../../tests/v561/fixtures/douyin-timed-replay.json';
 import { native, message, monotonicNow } from './core';
 import { useDraftGuard, useLeave } from './guard';
+import { useGo } from './nav';
+import { Modal } from './ui';
 import { diffGift, diffPrefs } from './policy-trial-model';
 import { GIFT_TRIAL_KINDS, trialGiftDraft, validateGiftPolicy } from './gift-trial-model';
 import type { GiftPolicyLike, GiftTrialKind } from './gift-trial-model';
 import { splitBlockedWords, trialPersonaDraft, validatePersonaDraft } from './persona-trial-model';
 import type { PersonaTrialResult } from './persona-trial-model';
+import {
+    datetimeLocalToMs, formatDateTime, libraryNextStep, msToDatetimeLocal, pendingExceptionRemaining,
+    storyGates, type NarrativeCatalog,
+} from './studio-model';
 
 type TrialResult = {answer: string; status: string; samples?: number; timing?: AuditionEvent['timing']};
 export function AuditionTiming({timing}: {timing: AuditionEvent['timing']}) {
@@ -2015,41 +2021,36 @@ export function VideoLibrary() {
 }
 
 
-type NarrativeCatalog = {
-    config: {selection: string; on_exhaustion: string; default_weight: number};
-    references: {path: string; authorized_until_ms: number | null; status: string | null; files: number}[];
-    entries: number;
-    round: number;
-    used_in_round: number;
-    remaining_in_round: number;
-    history: number;
-    checkpoint: {content_id: string; round: number; sentence_index: number; pending: boolean; unknown: boolean} | null;
-};
-
 const narrativeStatus: Record<string, string> = {
-    NARRATIVE_REFERENCE_UNAVAILABLE: '目录失效，请重定位',
-    NARRATIVE_UNAUTHORIZED: '授权已过期',
+    NARRATIVE_REFERENCE_UNAVAILABLE: '目录失效，请重定位或重新授权',
+    NARRATIVE_UNAUTHORIZED: '授权已撤权或过期',
     NARRATIVE_SCAN_LIMIT: '超出扫描上限',
     NARRATIVE_FILE_TOO_LARGE: '含超限文件',
 };
 
 export function NarrativeLibraryPanel() {
+    const go = useGo();
     const [catalog, setCatalog] = useState<NarrativeCatalog | null>(null);
     const [path, setPath] = useState('');
     const [until, setUntil] = useState('');
     const [relocateFrom, setRelocateFrom] = useState('');
     const [relocateTo, setRelocateTo] = useState('');
+    const [revoking, setRevoking] = useState<string | null>(null);
+    const [cleared, setCleared] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const pathInput = useRef<HTMLInputElement>(null);
 
-    async function apply(request: Record<string, unknown>) {
-        if (!native) return;
+    async function apply(request: Record<string, unknown>): Promise<boolean> {
+        if (!native) return false;
         setBusy(true);
         setError('');
         try {
             setCatalog(await native.core.invoke<NarrativeCatalog>('v561_narrative_library', {request}));
+            return true;
         } catch (reason) {
             setError(message(reason));
+            return false;
         } finally {
             setBusy(false);
         }
@@ -2057,16 +2058,32 @@ export function NarrativeLibraryPanel() {
 
     useEffect(() => { void apply({action: 'list'}); }, []);
 
+    function addReference(event: FormEvent) {
+        event.preventDefault();
+        const raw = until.trim();
+        const untilMs = raw ? datetimeLocalToMs(raw) : null;
+        if (raw && untilMs === null) {
+            setError('授权截止时间格式无效，请重新选择。');
+            return;
+        }
+        void apply({action: 'add-reference', path: path.trim(), authorized_until_ms: untilMs}).then(ok => {
+            if (!ok) return;
+            setPath('');
+            setUntil('');
+            setCleared(false);
+        });
+    }
+
     const config = catalog?.config ?? {selection: 'random_without_replacement', on_exhaustion: 'rotate', default_weight: 1};
+    const nextStep = libraryNextStep(catalog, cleared);
     return <div className="card">
         <h2>授权内容库</h2>
         <p className="hint">仅索引显式授权的 TXT/Markdown 目录，同文多路径按稳定内容身份去重；不复制目录，不影响手输讲稿的纯语音入口。</p>
-        <form onSubmit={event => { event.preventDefault(); void apply({action: 'add-reference', path: path.trim(),
-            authorized_until_ms: until.trim() ? Number(until.trim()) : null}).then(() => { setPath(''); setUntil(''); }); }}>
+        <form onSubmit={addReference}>
             <label htmlFor="narrative-path">授权目录绝对路径</label>
-            <input id="narrative-path" value={path} onChange={e => setPath(e.target.value)} placeholder="D:\\stories" disabled={busy}/>
-            <label htmlFor="narrative-until">授权截止毫秒时间戳（可选）</label>
-            <input id="narrative-until" value={until} onChange={e => setUntil(e.target.value)} placeholder="留空为长期有效" disabled={busy}/>
+            <input id="narrative-path" ref={pathInput} value={path} onChange={e => setPath(e.target.value)} placeholder="D://stories" disabled={busy}/>
+            <label htmlFor="narrative-until">授权截止时间（可选，留空为长期有效）</label>
+            <input id="narrative-until" type="datetime-local" value={until} onChange={e => setUntil(e.target.value)} disabled={busy}/>
             <div className="actions">
                 <button type="submit" disabled={!native || busy || !path.trim()}>添加授权目录</button>
                 <button type="button" disabled={!native || busy} onClick={() => void apply({action: 'refresh'})}>复检并重建索引</button>
@@ -2096,30 +2113,46 @@ export function NarrativeLibraryPanel() {
                 {catalog.checkpoint.pending ? ' · 待提交' : ''}{catalog.checkpoint.unknown ? ' · 位置未知，已禁止自动续播' : ''}</p>}
             <ul>
                 {catalog.references.map(reference => <li key={reference.path}>
-                    <span>{reference.path} · {reference.files} 个文件{reference.status ? ` · ${narrativeStatus[reference.status] ?? reference.status}` : ''}</span>
+                    <span>{reference.path} · {reference.files} 个文件 · {reference.authorized_until_ms === null ? '长期有效' : '授权至 ' + formatDateTime(reference.authorized_until_ms)}
+                        {reference.status ? ` · ${narrativeStatus[reference.status] ?? message(reference.status)}` : ''}</span>
                     <button type="button" disabled={!native || busy}
                         onClick={() => { setRelocateFrom(reference.path); setRelocateTo(reference.path); }}>重定位</button>
                     <button type="button" disabled={!native || busy}
-                        onClick={() => void apply({action: 'remove-reference', path: reference.path})}>撤权移除</button>
+                        onClick={() => setRevoking(reference.path)}>撤权移除</button>
                 </li>)}
             </ul>
+            {nextStep && <div className="note" role="status">
+                <p>{nextStep.text}</p>
+                {nextStep.kind === 'reauthorize' && <button type="button" className="link" disabled={busy}
+                    onClick={() => pathInput.current?.focus()}>填写授权目录</button>}
+                {nextStep.kind !== 'clear' && <button type="button" className="link" onClick={() => go(0)}>前往直播工作台</button>}
+            </div>}
             {relocateFrom && <div className="actions">
                 <label htmlFor="narrative-relocate">重定位到新目录</label>
                 <input id="narrative-relocate" value={relocateTo} onChange={e => setRelocateTo(e.target.value)} disabled={busy}/>
                 <button type="button" disabled={!native || busy || !relocateTo.trim()}
                     onClick={() => void apply({action: 'relocate-reference', from: relocateFrom, to: relocateTo.trim()})
-                        .then(() => { setRelocateFrom(''); setRelocateTo(''); })}>确认重定位</button>
+                        .then(ok => { if (ok) { setRelocateFrom(''); setRelocateTo(''); } })}>确认重定位</button>
                 <button type="button" disabled={busy} onClick={() => setRelocateFrom('')}>取消</button>
             </div>}
             <div className="actions">
                 <button type="button" disabled={!native || busy} onClick={() => void apply({action: 'rollback'})}>回滚上一份配置</button>
                 <button type="button" disabled={!native || busy || !catalog.checkpoint?.unknown}
-                    onClick={() => void apply({action: 'clear-unknown'})}>清除未知位置</button>
+                    onClick={() => void apply({action: 'clear-unknown'}).then(ok => { if (ok) setCleared(true); })}>清除未知位置</button>
                 <button type="button" className="primary" disabled={!native || busy || catalog.entries === 0}
                     onClick={() => void apply({action: 'list'})}>刷新状态</button>
             </div>
         </>}
         {error && <p role="alert">{error}</p>}
+        {revoking && <Modal title="确认撤权移除" onClose={() => { if (!busy) setRevoking(null); }}>
+            <p>将撤权并移除授权目录：<code>{revoking}</code></p>
+            <p className="hint">撤权后该目录立即退出选材索引，不会删除原文件。若当前正在讲述其中内容，当前句完播后会报「授权已撤权」（NARRATIVE_UNAUTHORIZED），播放位置被标为未知；后续需要重新授权并清除未知位置，才能继续从内容库开播。</p>
+            <div className="actions">
+                <button type="button" className="danger" disabled={!native || busy}
+                    onClick={() => { const target = revoking; void apply({action: 'remove-reference', path: target}).then(ok => { if (ok) setRevoking(null); }); }}>确认撤权</button>
+                <button type="button" disabled={busy} onClick={() => setRevoking(null)}>取消</button>
+            </div>
+        </Modal>}
     </div>;
 }
 
@@ -2149,6 +2182,14 @@ const storyStatus: Record<string, string> = {
     STORY_STALE_BRANCH: '分支版本已变更，旧预取与在途结果已作废',
     STORY_VOTE_IDENTITY_MISSING: '平台、房间与 UID 齐备才可计票',
     STORY_VOTE_CLOSED: '本轮投票已截止',
+    STORY_VOTE_OPEN: '投票尚未截止，暂不能结算',
+    STORY_VOTE_NOT_OPEN: '当前没有进行中的投票轮',
+    STORY_VOTE_WINDOW_INVALID: '投票截止时间必须晚于当前时间',
+    STORY_NOT_STARTED: '尚未建立主题与分支',
+    STORY_NOT_FOUND: '没有找到对应分支',
+    STORY_POSITION_INVALID: '播放位置无效',
+    STORY_NO_ROLLBACK: '没有可回滚的上一份状态',
+    STORY_PARAGRAPH_LIMIT: '已达到本分支的段落上限',
 };
 
 export function StorySkillPanel() {
@@ -2158,36 +2199,49 @@ export function StorySkillPanel() {
     const [platform, setPlatform] = useState('douyin');
     const [room, setRoom] = useState('');
     const [uid, setUid] = useState('');
-    const [closesAt, setClosesAt] = useState('');
+    const [closesAt, setClosesAt] = useState(() => msToDatetimeLocal(Date.now() + 60_000));
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [prefetchEpoch, setPrefetchEpoch] = useState<number | null>(null);
+    const [now, setNow] = useState(() => Date.now());
 
-    async function apply(request: Record<string, unknown>) {
-        if (!native) return;
+    async function apply(request: Record<string, unknown>): Promise<boolean> {
+        if (!native) return false;
         setBusy(true);
         setError('');
         try {
             setResponse(await native.core.invoke<StoryResponse>('v561_story_skill', {request}));
             const memory = await native.core.invoke<MemoryResponse>('v561_memory', {request: {action: 'status'}});
             setPrefetchEpoch(memory.view.prefetch_epoch);
+            return true;
         } catch (reason) {
-            setError(message(reason));
+            setError(String(reason));
+            return false;
         } finally {
             setBusy(false);
         }
     }
 
     useEffect(() => { void apply({action: 'status'}); }, []);
+    useEffect(() => {
+        const timer = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(timer);
+    }, []);
     const view = response?.view;
     const candidates = (view?.branches ?? []).filter(branch => !branch.revoked);
+    const gates = storyGates(view ?? null, now, datetimeLocalToMs(closesAt), {platform, room, uid});
+    const voteHint = !view ? '' : view.vote_closes_at_ms === null
+        ? '当前没有进行中的投票轮；选择截止时间后点击「开启投票轮」。'
+        : gates.voteEnded
+            ? '本轮投票已截止：先执行「截止结算」，结算前不能继续投票。'
+            : `本轮投票进行中，剩余 ${gates.voteRemainingSec} 秒；${gates.castVote.disabled ? '平台、房间与可靠 UID 尚未填齐。' : '可对候选分支投票。'}`;
 
     return <div className="card">
         <h2>AI 创作（点题与分支守门）</h2>
         <p className="hint">按主题、大纲、段落与语义句逐段守门（段 20-40 秒、句 3-8 秒）。点题投票按同一平台房间可靠 UID 计最后一票，不按金额加权；平票或超时沿原分支。旧分支预取与在途结果在版本递增后一律作废；故事文本不进入 FAQ 与记忆。</p>
         <p role="status">文本模型：{response?.generator_ready ? '已授权' : '未授权，生成动作禁用'} · 主线许可：{response?.permit_open ? '可申请' : '占用或静音'}</p>
         <form onSubmit={event => { event.preventDefault(); void apply({action: 'start-topic', topic: topic.trim()})
-            .then(() => { setTopic(''); }); }}>
+            .then(ok => { if (ok) setTopic(''); }); }}>
             <label htmlFor="story-topic">故事主题</label>
             <input id="story-topic" value={topic} onChange={e => setTopic(e.target.value)} placeholder="夜航电台主题" disabled={busy || !response?.generator_ready}/>
             <button type="submit" disabled={!native || busy || !response?.generator_ready || !topic.trim()}>建立大纲与首分支</button>
@@ -2195,13 +2249,15 @@ export function StorySkillPanel() {
         {view && <>
             <p role="status">版本 {view.version} · 活跃分支 {view.active_branch ?? '无'} · 已提交句 {view.history_len}
                 {view.in_flight_count ? ` · 在途 ${view.in_flight_count}` : ''}
-                {view.vote_closes_at_ms ? ` · 投票截止 ${view.vote_closes_at_ms}` : ''}</p>
-            {view.last_failure && <p role="status">{storyStatus[view.last_failure] ?? view.last_failure}</p>}
+                {view.vote_closes_at_ms ? ` · 投票截止 ${formatDateTime(view.vote_closes_at_ms)}` : ''}</p>
+            <p className="hint">已提交句由故事段设备完播回执逐句自动提交；被拒绝或未完整播出的句子不会计入，无需手工补记。</p>
+            {view.last_failure && <p role="status">{storyStatus[view.last_failure] ?? message(view.last_failure)}</p>}
             {response.outcome && <p role="status">处置：{response.outcome}</p>}
             <ul>
                 {candidates.map(branch => <li key={branch.id}>
                     <span>{branch.id} · {branch.origin} · 段 {branch.paragraphs.length} · 大纲 {branch.outline.length}{branch.id === view.active_branch ? ' · 活跃' : ''}</span>
-                    <button type="button" disabled={!native || busy}
+                    <button type="button" disabled={!native || busy || gates.castVote.disabled}
+                        title={gates.castVote.reason || '按同一平台房间可靠 UID 计票；同身份改票覆盖旧票'}
                         onClick={() => void apply({action: 'cast-vote', platform: platform.trim(), room: room.trim(),
                             uid: uid.trim(), branch_id: branch.id})}>投此分支</button>
                     <button type="button" disabled={!native || busy || branch.id === view.active_branch}
@@ -2217,7 +2273,7 @@ export function StorySkillPanel() {
                 <label htmlFor="story-prompt">点题候选</label>
                 <input id="story-prompt" value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="观众点题方向" disabled={busy || !response.generator_ready}/>
                 <button type="button" disabled={!native || busy || !response.generator_ready || !prompt.trim()}
-                    onClick={() => void apply({action: 'propose-prompt', prompt: prompt.trim()}).then(() => { setPrompt(''); })}>生成候选分支</button>
+                    onClick={() => void apply({action: 'propose-prompt', prompt: prompt.trim()}).then(ok => { if (ok) setPrompt(''); })}>生成候选分支</button>
             </div>
             <div className="actions">
                 <label htmlFor="story-platform">平台</label>
@@ -2226,12 +2282,18 @@ export function StorySkillPanel() {
                 <input id="story-room" value={room} onChange={e => setRoom(e.target.value)} disabled={busy}/>
                 <label htmlFor="story-uid">可靠 UID</label>
                 <input id="story-uid" value={uid} onChange={e => setUid(e.target.value)} disabled={busy}/>
-                <label htmlFor="story-closes">截止毫秒时间戳</label>
-                <input id="story-closes" value={closesAt} onChange={e => setClosesAt(e.target.value)} placeholder={String(Date.now() + 60000)} disabled={busy}/>
-                <button type="button" disabled={!native || busy || !closesAt.trim()}
-                    onClick={() => void apply({action: 'begin-vote-round', closes_at_ms: Number(closesAt.trim())})}>开启投票轮</button>
-                <button type="button" disabled={!native || busy} onClick={() => void apply({action: 'resolve-vote'})}>截止结算</button>
+                <label htmlFor="story-closes">投票截止时间</label>
+                <input id="story-closes" type="datetime-local" value={closesAt} disabled={busy}
+                    onChange={e => { setClosesAt(e.target.value); setNow(Date.now()); }}/>
+                <button type="button" disabled={busy} onClick={() => { setClosesAt(msToDatetimeLocal(Date.now() + 60_000)); setNow(Date.now()); }}>设为 60 秒后</button>
+                <button type="button" disabled={!native || busy || gates.beginVote.disabled}
+                    title={gates.beginVote.reason || '开启新一轮点题投票'}
+                    onClick={() => { const closes = datetimeLocalToMs(closesAt); if (closes !== null) void apply({action: 'begin-vote-round', closes_at_ms: closes}); }}>开启投票轮</button>
+                <button type="button" disabled={!native || busy || gates.resolveVote.disabled}
+                    title={gates.resolveVote.reason || '按票数采纳最高分支；平票或空票保留原分支'}
+                    onClick={() => void apply({action: 'resolve-vote'})}>截止结算</button>
             </div>
+            {voteHint && <p className="hint" role="status">{voteHint}</p>}
             <div className="actions">
                 <button type="button" disabled={!native || busy || !response.generator_ready || !view.active_branch}
                     onClick={() => void apply({action: 'generate-paragraph'})}>生成并审查下一段</button>
@@ -2243,7 +2305,7 @@ export function StorySkillPanel() {
                 <button type="button" disabled={!native || busy || !view.prefetch || !response.permit_open}
                     onClick={() => view.prefetch && void apply({action: 'play-paragraph', branch_id: view.prefetch.branch_id, version: view.prefetch.version})}>播报当前段（单一许可）</button>
                 <button type="button" disabled={!native || busy}
-                    onClick={() => void apply({action: 'status'})}>刷新创作状态</button>
+                    onClick={() => { setNow(Date.now()); void apply({action: 'status'}); }}>刷新创作状态</button>
                 <button type="button" disabled={!native || busy || !view.active_branch}
                     onClick={() => void apply({action: 'revoke-active'})}>撤销活跃分支</button>
                 <button type="button" disabled={!native || busy}
@@ -2253,13 +2315,16 @@ export function StorySkillPanel() {
                 {response.sentences.map((sentence, index) => <p key={index}>{sentence}</p>)}
             </details>}
             <div className="actions">
-                <button type="button" disabled={!native || busy}
+                <button type="button" disabled={!native || busy || gates.quotaFallback.disabled}
+                    title={gates.quotaFallback.reason || '额度耗尽时转入已授权备用内容'}
                     onClick={() => void apply({action: 'fallback', reason: 'STORY_QUOTA_EXHAUSTED', has_authorized_fallback: true})}>额度耗尽时转授权备用</button>
-                <button type="button" disabled={!native || busy}
+                <button type="button" disabled={!native || busy || gates.generationFallback.disabled}
+                    title={gates.generationFallback.reason || '生成失败时按有界收尾'}
                     onClick={() => void apply({action: 'fallback', reason: 'STORY_GENERATION_FAILED', has_authorized_fallback: false})}>生成失败时有界收尾</button>
             </div>
+            <p className="hint">上次失败：{view.last_failure ? (storyStatus[view.last_failure] ?? message(view.last_failure)) : '无'}；仅当上次生成为额度耗尽或生成失败时，对应出口才可用。</p>
         </>}
-        {error && <p role="alert">{storyStatus[error] ?? error}</p>}
+        {error && <p role="alert">{storyStatus[error] ?? message(error)}</p>}
     </div>;
 }
 
@@ -2500,10 +2565,16 @@ export function SevenDomainMemoryPanel() {
 }
 
 interface SafetyView {
+    schema_version?: number;
     lifecycle: string | null;
     session_id: string | null;
-    policy: { call_cap: number; media_lease_ms: number; fault_grace_ms: number; human_exception_timeout_ms: number } | null;
+    policy: {
+        call_cap: number; media_lease_ms: number; fault_grace_ms: number; human_exception_timeout_ms: number;
+        on_timeout?: string; on_budget_exhausted?: string; batch_authorized?: boolean;
+    } | null;
+    started_at_ms: number | null;
     hard_deadline_at_ms: number | null;
+    preflight: {checked_at_ms: number; passed: Record<string, boolean>; blocked: string[]} | null;
     output: string;
     lease_expires_at_ms: number | null;
     lease_epoch: number;
@@ -2511,10 +2582,16 @@ interface SafetyView {
     active_fault: string | null;
     silences: Array<{cause: string; due_at_ms: number; applied_at_ms: number; latency_ms: number}>;
     max_silence_latency_ms: number;
+    pending_exception: {opened_at_ms: number; deadline_at_ms: number} | null;
     outcomes: Array<{trigger: string; action: string; at_ms: number}>;
+    last_outcome: {trigger: string; action: string; at_ms: number} | null;
     calls_used: number;
     calls_failed: number;
     calls_unknown_cost: number;
+    calls: Array<{
+        call_id: number; purpose: string; kind: string; status: string;
+        known_cost_micros: number | null; opened_at_ms: number; finished_at_ms: number | null;
+    }>;
     batch_authorized: boolean;
 }
 
@@ -2522,6 +2599,10 @@ interface SafetyResponse {
     view: SafetyView;
     call_id?: number;
 }
+
+const SAFETY_PREFLIGHT_LABELS: Record<string, string> = {
+    clock: '时间有效', route: '路线就绪', authorized: '已授权', content: '内容可用', 'call-cap': '调用余量',
+};
 
 export function UnattendedSafetyPanel() {
     const [safety, setSafety] = useState<SafetyResponse | null>(null);
@@ -2549,22 +2630,46 @@ export function UnattendedSafetyPanel() {
     const [knownCost, setKnownCost] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const [now, setNow] = useState(() => Date.now());
+    const busyRef = useRef(false);
+    const aliveRef = useRef(true);
 
     async function applySafety(request: Record<string, unknown>) {
         if (!native) return;
+        busyRef.current = true;
         setBusy(true);
         setError('');
         try {
-            setSafety(await native.core.invoke<SafetyResponse>('v561_unattended_safety', {request}));
+            const result = await native.core.invoke<SafetyResponse>('v561_unattended_safety', {request});
+            if (aliveRef.current) {
+                setSafety(previous => ({view: result.view, call_id: result.call_id ?? previous?.call_id}));
+            }
         } catch (reason) {
-            setError(message(reason));
+            if (aliveRef.current) setError(message(reason));
         } finally {
-            setBusy(false);
+            busyRef.current = false;
+            if (aliveRef.current) setBusy(false);
         }
     }
 
     useEffect(() => { void applySafety({action: 'status'}); }, []);
+    useEffect(() => {
+        aliveRef.current = true;
+        const timer = setInterval(() => {
+            setNow(Date.now());
+            if (!native || busyRef.current) return;
+            void native.core.invoke<SafetyResponse>('v561_unattended_safety', {request: {action: 'status'}})
+                .then(result => {
+                    if (aliveRef.current) {
+                        setSafety(previous => ({view: result.view, call_id: result.call_id ?? previous?.call_id}));
+                    }
+                })
+                .catch(() => {});
+        }, 1000);
+        return () => { aliveRef.current = false; clearInterval(timer); };
+    }, []);
     const view = safety?.view;
+    const exceptionLeft = pendingExceptionRemaining(view?.pending_exception?.deadline_at_ms, now);
     const preflight = {clock_valid: clockValid, route_ready: routeReady, authorized,
         content_available: contentAvailable, call_cap_remaining: Number(capRemaining.trim() || 0)};
 
@@ -2619,7 +2724,8 @@ export function UnattendedSafetyPanel() {
                 onClick={() => void applySafety({action: 'heartbeat'})}>刷新租约心跳</button>
             <button type="button" disabled={!native || busy}
                 onClick={() => void applySafety({action: 'tick'})}>推进时钟</button>
-            <button type="button" disabled={!native || busy}
+            <button type="button" disabled={!native || busy || !!view?.pending_exception}
+                title={view?.pending_exception ? '已有待决人工例外；先等待超时由「推进时钟」结算出口' : '发起人工例外并开始超时计时'}
                 onClick={() => void applySafety({action: 'open-exception'})}>发起人工例外</button>
         </div>
         <h3>故障注入与恢复</h3>
@@ -2664,12 +2770,22 @@ export function UnattendedSafetyPanel() {
         </div>
         {view && <>
             <p role="status">生命周期 {view.lifecycle ?? '未开始'} · 输出 {view.output} · 恢复 {view.recovery} · epoch {view.lease_epoch}
-                {view.hard_deadline_at_ms ? ` · 硬截止 ${view.hard_deadline_at_ms}` : ''}
-                {view.lease_expires_at_ms ? ` · 租约到期 ${view.lease_expires_at_ms}` : ''}</p>
+                {view.hard_deadline_at_ms ? ` · 硬截止 ${formatDateTime(view.hard_deadline_at_ms)}` : ''}
+                {view.lease_expires_at_ms ? ` · 租约到期 ${formatDateTime(view.lease_expires_at_ms)}` : ''}</p>
+            <p role="status">场次 {view.session_id ?? '未开始'} · 开始 {formatDateTime(view.started_at_ms)} · 当前故障 {view.active_fault ?? '无'} · 最近出口 {view.last_outcome ? `${view.last_outcome.trigger} → ${view.last_outcome.action}（${formatDateTime(view.last_outcome.at_ms)}）` : '无'}</p>
+            {view.policy && <p role="status">策略：租约 {view.policy.media_lease_ms} ms · 故障宽限 {view.policy.fault_grace_ms} ms · 人工例外超时 {view.policy.human_exception_timeout_ms} ms · 超时出口 {view.policy.on_timeout ?? '—'} · 预算耗尽出口 {view.policy.on_budget_exhausted ?? '—'}</p>}
+            {view.pending_exception && <p role="alert">待决人工例外：发起 {formatDateTime(view.pending_exception.opened_at_ms)} · 截止 {formatDateTime(view.pending_exception.deadline_at_ms)} · {exceptionLeft !== null && exceptionLeft > 0 ? `剩余 ${exceptionLeft} 秒` : '已到期，点击「推进时钟」结算出口'}</p>}
+            {view.preflight && <div>
+                <p role="status">启动前校验（{formatDateTime(view.preflight.checked_at_ms)}）：{Object.entries(view.preflight.passed).map(([key, passed]) => `${SAFETY_PREFLIGHT_LABELS[key] ?? key} ${passed ? '通过' : '未通过'}`).join('、') || '无记录'}</p>
+                {view.preflight.blocked.length > 0 && <p role="alert">阻断项：{view.preflight.blocked.map(code => `${message(code)}（${code}）`).join('；')}</p>}
+            </div>}
             <p role="status">调用已用 {view.calls_used}{view.policy ? `/${view.policy.call_cap}` : ''} · 失败 {view.calls_failed} · 未知费用 {view.calls_unknown_cost} · 批量授权 {view.batch_authorized ? '是' : '否'}</p>
             <p role="status">最大静音延迟 {view.max_silence_latency_ms} 毫秒 · 静音记录 {view.silences.length} 条</p>
-            {view.silences.map((record, index) => <p key={index} role="status">{record.cause} · 到期 {record.due_at_ms} · 执行 {record.applied_at_ms} · 延迟 {record.latency_ms} 毫秒</p>)}
-            {view.outcomes.map((record, index) => <p key={index} role="status">出口 {record.trigger} → {record.action}</p>)}
+            {view.calls.length > 0 && <details><summary>调用记录（{view.calls.length}）</summary>
+                {view.calls.map(call => <p key={call.call_id} role="status">调用 {call.call_id} · {call.purpose} · {call.kind} · {call.status} · 费用 {call.known_cost_micros === null ? '未知' : `${call.known_cost_micros} 微元`} · 申请 {formatDateTime(call.opened_at_ms)}{call.finished_at_ms === null ? '' : ` · 归集 ${formatDateTime(call.finished_at_ms)}`}</p>)}
+            </details>}
+            {view.silences.map((record, index) => <p key={index} role="status">{record.cause} · 到期 {formatDateTime(record.due_at_ms)} · 执行 {formatDateTime(record.applied_at_ms)} · 延迟 {record.latency_ms} 毫秒</p>)}
+            {view.outcomes.map((record, index) => <p key={index} role="status">出口 {record.trigger} → {record.action}（{formatDateTime(record.at_ms)}）</p>)}
         </>}
         {error && <p role="alert">{error}</p>}
     </div>;
