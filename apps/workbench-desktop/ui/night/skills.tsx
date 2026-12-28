@@ -7,11 +7,12 @@ import { useGo } from './nav';
 import { SKILL_META, SKILL_ORDER, buildSkills, skillCounts } from './skills-model';
 import type { SkillKey, SkillRaw, SkillRow } from './skills-model';
 import { Card, Icon, Line, Note, PageTitle, Tag } from './ui';
+import { invoke, type CommandName } from './api';
 
 interface Source {
     key: SkillKey;
     field: 'qa' | 'inbox' | 'library' | 'story' | 'memory' | 'safety' | 'evidence';
-    command: string;
+    command: CommandName;
     payload: Record<string, unknown>;
     pick?: (value: unknown) => unknown;
 }
@@ -35,7 +36,7 @@ async function readSkills(): Promise<SkillRaw> {
     const target = raw as unknown as Record<string, unknown>;
     for (const source of SOURCES) {
         try {
-            const value = await host.core.invoke<unknown>(source.command, source.payload);
+            const value = await invoke<unknown>(source.command, source.payload);
             target[source.field] = source.pick ? source.pick(value) : value;
         } catch (reason) {
             errors[source.key] = message(reason);

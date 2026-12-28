@@ -54,7 +54,7 @@ test('ledger formats stages, terminal states, samples, calls and session from tr
 test('runs page embeds the request ledger and the ledger only reads the existing evidence contract', () => {
   const ops = fs.readFileSync(path.join(UI, 'night', 'pages-ops.tsx'), 'utf8');
   const ledger = fs.readFileSync(path.join(UI, 'night', 'ledger.tsx'), 'utf8');
-  const core = fs.readFileSync(path.join(UI, 'night', 'core.tsx'), 'utf8');
+  const api = fs.readFileSync(path.join(UI, 'night', 'api.ts'), 'utf8');
   const rust = fs.readFileSync(path.join(BIN, 'workbench.rs'), 'utf8');
 
   assert.match(ops, /import \{ RequestLedger \} from '\.\/ledger';/);
@@ -75,6 +75,6 @@ test('runs page embeds the request ledger and the ledger only reads the existing
   assert.match(rust, /EvidenceRequest::Trace \{ request_id \}/);
 
   for (const code of ['EVIDENCE_NO_SESSION', 'EVIDENCE_SESSION_ENDED', 'EVIDENCE_UNKNOWN_REQUEST', 'EVIDENCE_REQUEST_INVALID']) {
-    assert.match(core, new RegExp(`errors\\.${code} = '[^']+'`));
+    assert.match(api, new RegExp(`errors\\.${code} = '[^']+'`));
   }
 });

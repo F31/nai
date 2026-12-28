@@ -1,7 +1,7 @@
 // Page 0 — 直播工作台. Three-column night grid: stage + 导演 on the left,
 // realtime inbox on the right, following docs/nai-studio-night.html.
 import { useEffect, useRef, useState } from 'react';
-import { Kind } from '../../../../packages/contracts-ts/src/generated/studio/live_session';
+import { invoke, LiveKind as Kind } from './api';
 import { native, loopStatus, localGenerationActive, LocalElapsed, monotonicNow } from './core';
 import { useSession } from './session';
 import { useGo } from './nav';
@@ -42,7 +42,7 @@ export function LiveDesk() {
     useEffect(() => {
         if (!native) return;
         let active = true;
-        void native.core.invoke<NarrativeCatalog>('narrative_library', {request: {action: 'list'}})
+        void invoke<NarrativeCatalog>('narrative_library', {request: {action: 'list'}})
             .then(value => { if (active) setLibrary(value); })
             .catch(() => { if (active) setLibrary(null); });
         return () => { active = false; };

@@ -249,6 +249,21 @@ export function uiDeclarationErrors({ catalog, uiByCommand }) {
   return errors;
 }
 
+/** api.ts 的 COMMANDS 常量表必须与命令目录一一对应（UI 命令名单一真源）。 */
+export function apiCommandErrors(apiSource, catalog) {
+  const errors = [];
+  const match = apiSource.match(/export const COMMANDS\s*=\s*\{([\s\S]*?)\}\s*as const;/);
+  if (!match) return ['命令目录：api.ts 缺少 COMMANDS 命令常量表'];
+  const keys = [...match[1].matchAll(/^\s*([a-z][a-z0-9_]*)\s*:/gm)].map(m => m[1]);
+  const expected = catalogCommands(catalog).sort();
+  const actual = [...new Set(keys)].sort();
+  const missing = expected.filter(name => !actual.includes(name));
+  const extra = actual.filter(name => !expected.includes(name));
+  if (missing.length) errors.push(`命令目录：api.ts COMMANDS 缺少 ${missing.join(', ')}`);
+  if (extra.length) errors.push(`命令目录：api.ts COMMANDS 多出目录外命令 ${extra.join(', ')}`);
+  return errors;
+}
+
 /** 稳定命名：命令名不得带历史版本前缀（阶段 3 起为硬约束）。 */
 export function namingErrors(registered) {
   const errors = [];
@@ -371,6 +386,8 @@ export function checkRepository(root) {
     errors.push(...commandCatalogErrors({ catalog, registered, granted, ui }));
     errors.push(...uiDeclarationErrors({ catalog, uiByCommand }));
     errors.push(...permissionsDrift(root, catalog));
+    const apiSource = readIfExists(root, 'apps/workbench-desktop/ui/night/api.ts');
+    if (apiSource !== null) errors.push(...apiCommandErrors(apiSource, catalog));
   }
   errors.push(...buildManifestWiringErrors(build));
   errors.push(...namingErrors(registered));

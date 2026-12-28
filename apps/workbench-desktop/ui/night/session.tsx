@@ -2,12 +2,13 @@
 // Command contracts are unchanged from the V5.6.1 voice workbench: the UI
 // only reorganises how operators reach them.
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Event, Kind } from '../../../../packages/contracts-ts/src/generated/studio/live_session';
+import { AuditionEvent, invoke, LiveEvent as Event, LiveKind as Kind, type CommandName } from './api';
 import {
     AUDIO_LIVE_FALLBACK, idle, message, monotonicNow, native, prepared, repeatDecision,
     safetyInvoke,
 } from './core';
 import { elapsedSeconds } from './core';
+import { usePolling } from './usePolling';
 
 export type VisualView = {
     model_dir: string | null;
@@ -35,7 +36,7 @@ const visualErrors: Record<string, string> = {
     IMPORT_CONFIRM_REQUIRED: '请先确认拥有该肖像的使用权。',
 };
 
-export type TrialResult = { answer: string; status: string; samples?: number; timing?: import('../../../../packages/contracts-ts/src/generated/studio/audition_control').Event['timing'] };
+export type TrialResult = { answer: string; status: string; samples?: number; timing?: AuditionEvent['timing'] };
 export type LogEntry = { at: string; title: string; detail: string };
 export type SafetyState = { muted: boolean; takeover: boolean; notice: string; alert: boolean; busy: boolean };
 
@@ -90,7 +91,7 @@ export type NightSession = {
     obsAddress: string;
     obsStatus: string;
     canAsk: boolean;
-    act: (name: string, args?: Record<string, unknown>) => Promise<void>;
+    act: (name: CommandName, args?: Record<string, unknown>) => Promise<void>;
     oneClick: (playText: string) => void;
     playPrepared: (playText: string) => void;
     refresh: () => Promise<void>;
@@ -150,7 +151,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
     const [logs, setLogs] = useState<LogEntry[]>([]);
     const [toastText, setToastText] = useState('');
     const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const alive = useRef(true), polling = useRef(false), ticket = useRef(0);
+    const alive = useRef(true), ticket = useRef(0);
     const oneClickRef = useRef(false), oneClickText = useRef('');
     const loop = useRef<{ text: string; after: bigint } | null>(null);
     const safetyActionRef = useRef<(action: 'mute' | 'takeover') => Promise<void>>(async () => {});
@@ -182,7 +183,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         setCheckingSetup(true);
         setSetupIssues(null);
         try {
-            const issues = await native.core.invoke<string[]>('live_setup_checks');
+            const issues = await invoke<string[]>('live_setup_checks');
             if (alive.current) setSetupIssues(issues);
         } catch (code) {
             if (alive.current) setSetupIssues([String(code)]);
@@ -192,11 +193,10 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
     }
 
     async function refresh() {
-        if (!native || polling.current) return;
-        polling.current = true;
+        if (!native) return;
         const own = ticket.current;
         try {
-            const bytes = await native.core.invoke<number[]>('live_status');
+            const bytes = await invoke<number[]>('live_status');
             const next = Event.decode(Uint8Array.from(bytes));
             if (next.version !== 1 || next.kind < 1 || next.kind > 10 || next.code.length > 64) throw Error('PROTOCOL');
             if (alive.current && own === ticket.current) {
@@ -225,20 +225,16 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
                 endLoop();
                 setError(message(reason));
             }
-        } finally {
-            polling.current = false;
         }
     }
 
+    usePolling(refresh, { intervalMs: 200 });
     useEffect(() => {
         alive.current = true;
-        void refresh();
         void updateVisual({ action: 'read' });
         void checkSetup();
-        const timer = setInterval(() => void refresh(), 200);
         return () => {
             alive.current = false;
-            clearInterval(timer);
             void native?.core.invoke('live_stop').catch(() => {});
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -256,13 +252,13 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         return () => window.removeEventListener('keydown', onKeyDown, true);
     }, []);
 
-    async function act(name: string, args?: Record<string, unknown>) {
+    async function act(name: CommandName, args?: Record<string, unknown>) {
         if (!native) return;
         if (name !== 'live_play_prepared' && name !== 'live_ask') endLoop();
         const own = ++ticket.current;
         setError('');
         try {
-            await native.core.invoke(name, args);
+            await invoke(name, args);
             pushLog(name, typeof args?.text === 'string' ? String(args.text).slice(0, 48) : JSON.stringify(args ?? {}).slice(0, 64));
         } catch (reason) {
             pushLog(name + ' · 失败', message(reason));
@@ -278,7 +274,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
     async function enterTrial() {
         if (!native) { toast('网页预览不会调用模型，请使用原生工作台。'); return; }
         try {
-            const epoch = await native.core.invoke<number>('trial_enter');
+            const epoch = await invoke<number>('trial_enter');
             endLoop();
             setTrialResult(undefined);
             setTrial(epoch);
@@ -350,7 +346,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         setVisualNotice('');
         setVisualError(false);
         try {
-            const result = await native.core.invoke<VisualView>('live_default_config', { request });
+            const result = await invoke<VisualView>('live_default_config', { request });
             setVisual(result);
             setCrop(result.face_ratio);
             if (request.action === 'import_portrait') setAuthorizedPortrait(false);

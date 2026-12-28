@@ -198,3 +198,17 @@ test('build.rs manifest is wired to the command catalog instead of a hardcoded l
   assert.ok(g.buildManifestWiringErrors(hardcoded).some(e => e.includes('硬编码')), '硬编码清单必须被拒绝');
   assert.ok(g.buildManifestWiringErrors('AppManifest::new().commands(manifest_commands)').some(e => e.includes('未读取')), '缺少目录路径必须被拒绝');
 });
+
+test('api.ts COMMANDS constant mirrors the command catalog exactly', async () => {
+  const g = await guard();
+  const catalog = { commands: [
+    { name: 'live_status', domain: 'live', permission: 'allow-voice-control', ui: [] },
+    { name: 'memory', domain: 'memory', permission: 'allow-voice-control', ui: [] },
+  ] };
+  const source = 'export const COMMANDS = {\n  live_status: \'live_status\',\n  memory: \'memory\',\n} as const;';
+  assert.deepEqual(g.apiCommandErrors(source, catalog), []);
+  const missing = g.apiCommandErrors(source.replace("  memory: 'memory',\n", ''), catalog);
+  assert.ok(missing.some(e => e.includes('缺少 memory')), missing.join('\n'));
+  const extra = g.apiCommandErrors(source.replace("} as const;", "  ghost: 'ghost',\n} as const;"), catalog);
+  assert.ok(extra.some(e => e.includes('多出目录外命令 ghost')), extra.join('\n'));
+});

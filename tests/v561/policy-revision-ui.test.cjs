@@ -51,10 +51,10 @@ test('stale revision is reported and reloads the applied baseline without discar
   assert.match(panels, /if \(saveFlag && String\(error\) === 'POLICY_REVISION_STALE'\) \{[\s\S]{0,800}setBaseline\(\{policy: latest\.gift_policy/);
   assert.equal((panels.match(/setPrefs\(latest/g) || []).length, 0);
   assert.equal((panels.match(/setPolicy\(latest/g) || []).length, 0);
-  const core = fs.readFileSync(path.join(UI, 'night', 'core.tsx'), 'utf8');
-  assert.match(core, /errors\.POLICY_REVISION_STALE = '策略已被更新，本次保存基于旧修订，未覆盖新值；已载入最新已应用策略，请核对差异后重新保存。'/);
-  assert.match(core, /errors\.POLICY_REVISION_REQUIRED = /);
-  assert.match(core, /errors\.POLICY_REVISION_IO = /);
+  const api = fs.readFileSync(path.join(UI, 'night', 'api.ts'), 'utf8');
+  assert.match(api, /errors\.POLICY_REVISION_STALE = '策略已被更新，本次保存基于旧修订，未覆盖新值；已载入最新已应用策略，请核对差异后重新保存。'/);
+  assert.match(api, /errors\.POLICY_REVISION_REQUIRED = /);
+  assert.match(api, /errors\.POLICY_REVISION_IO = /);
 });
 
 test('policy forms show the applied revision and the effect point', () => {

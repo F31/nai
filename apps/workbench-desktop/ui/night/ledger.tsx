@@ -10,6 +10,7 @@ import {
 } from './ledger-model';
 import type { LedgerView, TraceReport } from './ledger-model';
 import { Card, Line, Note, Tag } from './ui';
+import { invoke } from './api';
 
 interface EvidenceResponse {
     view: LedgerView;
@@ -29,7 +30,7 @@ export function RequestLedger() {
         setLoading(true);
         setError('');
         try {
-            const response = await native.core.invoke<EvidenceResponse>('session_evidence', {request: {action: 'status'}});
+            const response = await invoke<EvidenceResponse>('session_evidence', {request: {action: 'status'}});
             setView(response.view);
         } catch (reason) {
             setError(message(reason));
@@ -48,7 +49,7 @@ export function RequestLedger() {
         setBusy(true);
         setError('');
         try {
-            const response = await native.core.invoke<EvidenceResponse>('session_evidence', {
+            const response = await invoke<EvidenceResponse>('session_evidence', {
                 request: {action: 'trace', request_id: requestId},
             });
             setView(response.view);

@@ -9,6 +9,7 @@ import { buildTaskRouting, TASK_ROUTING_UNAVAILABLE } from './task-routing-model
 import type { LlmCatalog, TaskRoutingRow, TtsCatalog } from './task-routing-model';
 import { DATA_ROOT_ARGUMENT, DATA_ROOT_ENTRIES, DATA_ROOT_NOTES, SHORTCUT_NOTE, SHORTCUT_ROWS } from './settings-model';
 import { Card, Choice, Icon, Line, Note, PageTitle, Tabs, Tag } from './ui';
+import { invoke, type CommandName } from './api';
 import {
     AuditionTiming, ChatConnections, DanmakuBridgeSettings, DouyinReplay, FaqDrill, FaqPreview,
     PrivateTrial, SemanticSettings, SessionEvidencePanel, TtsSettings,
@@ -150,12 +151,12 @@ function TaskRouting({ onOpenTab }: { onOpenTab: (tab: ModelTab) => void }) {
         setError('');
         // Both settings commands take the host import lock briefly; read them
         // one after another and retry once when the other side reports BUSY.
-        const read = async <T,>(name: string): Promise<T> => {
+        const read = async <T,>(name: CommandName): Promise<T> => {
             try {
-                return await native!.core.invoke<T>(name, {request: {action: 'read'}});
+                return await invoke<T>(name, {request: {action: 'read'}});
             } catch (reason) {
                 if (String(reason) !== 'BUSY') throw reason;
-                return await native!.core.invoke<T>(name, {request: {action: 'read'}});
+                return await invoke<T>(name, {request: {action: 'read'}});
             }
         };
         void (async () => {

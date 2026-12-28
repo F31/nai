@@ -9,6 +9,7 @@ import { message, native } from './core';
 import { MODE_LABELS, appliedRows, buildSnapshot, draftChanged, draftPrefs, draftSnapshot, normalizePrefs, trialVerdict } from './policy-trial-model';
 import type { ConversationMode, FaqPreview, TrialSnapshot } from './policy-trial-model';
 import { Card, Line, Note } from './ui';
+import { invoke, type CommandName } from './api';
 
 type InboxStatus = Record<string, unknown>;
 type ModelCatalog = {active?: string | null; models?: Record<string, unknown>};
@@ -32,23 +33,22 @@ function withTimeout<T>(promise: Promise<T>): Promise<T> {
 
 // Local state reads can be queued behind a slow startup write; retry once
 // instead of leaving the card on a spinner that never settles.
-async function readOne<T>(host: NonNullable<typeof native>, name: string, args: Record<string, unknown>): Promise<T> {
+async function readOne<T>(name: CommandName, args: Record<string, unknown>): Promise<T> {
     try {
-        return await withTimeout(host.core.invoke<T>(name, args));
+        return await withTimeout(invoke<T>(name, args));
     } catch (reason) {
         if (reason !== READ_TIMEOUT_ERROR && reason !== 'BUSY') throw reason;
         await new Promise(resolve => setTimeout(resolve, 400));
-        return await withTimeout(host.core.invoke<T>(name, args));
+        return await withTimeout(invoke<T>(name, args));
     }
 }
 
 async function readSnapshot(): Promise<TrialSnapshot> {
-    const host = native;
-    if (!host) throw 'NATIVE_REQUIRED';
+    if (!native) throw 'NATIVE_REQUIRED';
     const [status, model, catalog] = await Promise.all([
-        readOne<InboxStatus>(host, 'live_inbox', {action: 'status'}),
-        readOne<ModelCatalog>(host, 'semantic_settings', {request: {action: 'read'}}),
-        readOne<FaqCatalog>(host, 'confirmed_faq_catalog', {request: {action: 'read'}}),
+        readOne<InboxStatus>('live_inbox', {action: 'status'}),
+        readOne<ModelCatalog>('semantic_settings', {request: {action: 'read'}}),
+        readOne<FaqCatalog>('confirmed_faq_catalog', {request: {action: 'read'}}),
     ]);
     return buildSnapshot(status, model, catalog);
 }
@@ -95,7 +95,7 @@ export function PolicyTrial() {
         setVerdict(undefined);
         setVerdictError('');
         try {
-            const preview = await native.core.invoke<FaqPreview>('faq_preview', {question});
+            const preview = await invoke<FaqPreview>('faq_preview', {question});
             const result = trialVerdict(preview, snapshot);
             setVerdict({question, text: result.text, route: result.route, answer: result.answer});
         } catch (reason) {
@@ -114,7 +114,7 @@ export function PolicyTrial() {
         setApplyFeedback('');
         setApplyError('');
         try {
-            const preview = await native.core.invoke<FaqPreview>('faq_preview', {question});
+            const preview = await invoke<FaqPreview>('faq_preview', {question});
             const result = trialVerdict(preview, draftSnapshot(snapshot, mode));
             setDraftVerdict({question, mode, text: result.text, route: result.route, answer: result.answer});
         } catch (reason) {
@@ -131,7 +131,7 @@ export function PolicyTrial() {
         setApplyError('');
         setDraftVerdict(undefined);
         try {
-            const result = await native.core.invoke<ApplyResult>('live_inbox', {
+            const result = await invoke<ApplyResult>('live_inbox', {
                 action: 'configure_conversation',
                 conversationPreferences: draftPrefs(snapshot, mode),
                 expectedRevision: snapshot.revisions.conversation,
