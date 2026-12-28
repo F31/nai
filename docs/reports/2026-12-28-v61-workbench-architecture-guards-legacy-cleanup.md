@@ -22,7 +22,7 @@
 
 ## 2. 执行条件与命令
 
-- 仓库 `/e/projects/nai`，基线 `d0d33a3`（工作树仅新增规划文档，本轮 138 删除 + 14 修改 + 3 新增）；Node v22.23.4，Rust 1.96.0，WebView2 `Edg/159.0.4402.78`。
+- 仓库 `/e/projects/nai`，基线 `d0d33a3`（工作树仅新增规划文档；本轮提交共 138 删除 + 16 修改 + 4 新增：规划文档、守卫脚本、守卫单测、本报告）；Node v22.23.4，Rust 1.96.0，WebView2 `Edg/159.0.4402.78`。
 - 关键命令：
   - `node scripts/check-workbench-architecture.mjs`
   - `node --test tests/v561/*.test.cjs`（`NAI_CONTRACT_PYTHON` 指向本机 venv）
@@ -105,5 +105,5 @@
 
 ## 7. 提交与 CI
 
-- 功能提交：`（待提交）`
-- CI：`（待回填）`
+- 功能提交：`f00e569`（`refactor(workbench): add architecture guards and remove retired desktop shell`，158 文件 +874 −5764；40 位 `f00e5693d2ae3725e6e36515025bd8fdbf112a6b`）已推送 `d0d33a3..f00e569`。
+- CI：run `52287403837` 双平台 `completed/success`（created `2026-12-28T11:40:37Z`，updated `12:03:10Z`；Ubuntu `11:40:40Z→11:51:42Z`、Windows `11:40:40Z→12:03:09Z`），两个 job 各 22 步 `BAD []`，step 12「Workbench engineering scope」（含新接入的架构守卫）双平台 success（Ubuntu `11:42:05Z→11:50:14Z`、Windows `11:42:16Z→11:55:22Z`）；稀疏观测 `11:44:46/11:48:49/11:52:52/11:56:57/12:01:01Z` 均为 in_progress、`12:05:05Z` 读到 completed/success（轮询日志 `target-windows/tmp/s0s1-ci-poll.log`，jobs 明细 `target-windows/tmp/s0s1-jobs.json`）。
