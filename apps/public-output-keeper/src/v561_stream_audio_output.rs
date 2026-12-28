@@ -33,6 +33,7 @@ mod windows {
     use super::StreamAudioError;
     use nai_audio_cpal::stream_device::Device;
     use nai_contracts::{
+        identifiers::STREAM_PIPE_PREFIX,
         studio_media::{ClockState, PlaybackClockObservation},
         studio_stream_audio::{Command, Receipt, State, WireVersion, command::Action},
     };
@@ -59,7 +60,7 @@ mod windows {
             return Err(StreamAudioError);
         }
         let suffix = args[1]
-            .strip_prefix(r"\\.\pipe\nai-stream-")
+            .strip_prefix(STREAM_PIPE_PREFIX)
             .ok_or(())?;
         if suffix.len() != 64 || !suffix.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(StreamAudioError);

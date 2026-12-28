@@ -2,7 +2,7 @@
 use crate::{
     v561_external_pcm::Source, v561_stream_audio::Report, v561_stream_clock::ClockPublisher,
 };
-use nai_contracts::identifiers::{STREAM_AUDIO_OUTPUT_EXE, WORKBENCH_EXE};
+use nai_contracts::identifiers::{STREAM_AUDIO_OUTPUT_EXE, STREAM_PIPE_PREFIX, WORKBENCH_EXE};
 use nai_contracts::{
     studio_continuous_audio::{OpenScript, SegmentBegin, SegmentIdentity, SegmentSeal},
     studio_media::{ClockState, PlaybackClockObservation},
@@ -345,7 +345,7 @@ impl Link {
             .fill(&mut *secret)
             .map_err(|_| Error::IoFailed)?;
         let hex = |b: &[u8]| b.iter().map(|v| format!("{v:02x}")).collect::<String>();
-        let name = format!(r"\\.\pipe\nai-stream-{}", hex(&secret[..32]));
+        let name = format!("{STREAM_PIPE_PREFIX}{}", hex(&secret[..32]));
         let epoch = u64::from_le_bytes(secret[..8].try_into().map_err(|_| Error::IoFailed)?) | 1;
         let mut command = std::process::Command::new(binary);
         command.env_clear();
