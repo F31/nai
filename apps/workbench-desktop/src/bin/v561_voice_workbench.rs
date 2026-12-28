@@ -387,6 +387,24 @@ fn parse_story_items(raw: &str, key: &str) -> std::result::Result<Vec<String>, &
         .collect()
 }
 
+/// 故事模块的默认时长闸门（20–40 秒/段、3–8 秒/句、每秒 16 字）换算成提示词
+/// 可执行的硬范围：5 句 × 64–72 字 = 320–360 字 = 20–25 秒，逐字/整段都落在
+/// `validate_candidates` 之内，避免自由输出落空区间。
+const STORY_PARAGRAPH_SENTENCE_COUNT: usize = 5;
+const STORY_PARAGRAPH_SENTENCE_MIN_CHARS: usize = 64;
+const STORY_PARAGRAPH_SENTENCE_MAX_CHARS: usize = 72;
+
+fn story_paragraph_prompt() -> String {
+    format!(
+        "你是直播故事电台的撰稿人。只输出 JSON 对象 {{\"sentences\":[\"...\"]}}，按给定段落标题原创一段 20 到 40 秒中文口播：严格输出 {count} 句，每句 {min} 到 {max} 个汉字（不含标点），整段 {total_min} 到 {total_max} 个汉字；不得编造业务事实、价格或承诺；不要输出 JSON 以外的文字。",
+        count = STORY_PARAGRAPH_SENTENCE_COUNT,
+        min = STORY_PARAGRAPH_SENTENCE_MIN_CHARS,
+        max = STORY_PARAGRAPH_SENTENCE_MAX_CHARS,
+        total_min = STORY_PARAGRAPH_SENTENCE_COUNT * STORY_PARAGRAPH_SENTENCE_MIN_CHARS,
+        total_max = STORY_PARAGRAPH_SENTENCE_COUNT * STORY_PARAGRAPH_SENTENCE_MAX_CHARS,
+    )
+}
+
 impl StoryGenerator for ConfiguredStoryGenerator<'_> {
     fn outline(&mut self, topic: &str, version: u64) -> std::result::Result<Vec<String>, &'static str> {
         let config = story_model(self.data)?;
@@ -404,7 +422,7 @@ impl StoryGenerator for ConfiguredStoryGenerator<'_> {
         version: u64,
     ) -> std::result::Result<Vec<String>, &'static str> {
         let config = story_model(self.data)?;
-        let system = "你是直播故事电台的撰稿人。只输出 JSON 对象 {\"sentences\":[\"...\"]}，按给定段落标题原创 20 到 40 秒中文口播，拆为 3 到 8 秒的语义句（每句约 48 到 128 个汉字，不含标点）；不得编造业务事实、价格或承诺。".to_owned();
+        let system = story_paragraph_prompt();
         let input = serde_json::json!({
             "topic": topic, "outline_item": item, "paragraph_index": index,
             "branch_version": version,
@@ -7510,5 +7528,64 @@ mod story_playback_tests {
             begin_story_live(&live, empty),
             Err("STORY_POSITION_INVALID".into())
         );
+    }
+}
+
+#[cfg(test)]
+mod story_prompt_tests {
+    use super::*;
+    use crate::v561_storytelling_skill::{
+        Config as StoryConfig, MemoryStoryStore, StoryGenerator, StorySkill,
+    };
+
+    struct PromptFitGenerator {
+        chars: usize,
+    }
+
+    impl StoryGenerator for PromptFitGenerator {
+        fn outline(
+            &mut self,
+            _topic: &str,
+            _version: u64,
+        ) -> std::result::Result<Vec<String>, &'static str> {
+            Ok(vec!["第一段".to_owned()])
+        }
+
+        fn paragraph(
+            &mut self,
+            _topic: &str,
+            _item: &str,
+            _index: usize,
+            _version: u64,
+        ) -> std::result::Result<Vec<String>, &'static str> {
+            Ok((0..STORY_PARAGRAPH_SENTENCE_COUNT)
+                .map(|_| "字".repeat(self.chars))
+                .collect())
+        }
+    }
+
+    #[test]
+    fn story_paragraph_prompt_range_is_accepted_by_default_gate() {
+        let prompt = story_paragraph_prompt();
+        assert!(prompt.contains(&format!("{STORY_PARAGRAPH_SENTENCE_COUNT} 句")));
+        assert!(prompt.contains(&format!(
+            "{} 到 {} 个汉字",
+            STORY_PARAGRAPH_SENTENCE_MIN_CHARS, STORY_PARAGRAPH_SENTENCE_MAX_CHARS
+        )));
+        for (chars, expected_secs) in [
+            (STORY_PARAGRAPH_SENTENCE_MIN_CHARS, 20_u32),
+            (STORY_PARAGRAPH_SENTENCE_MAX_CHARS, 25_u32),
+        ] {
+            let mut skill = StorySkill::open(
+                StoryConfig::default(),
+                PromptFitGenerator { chars },
+                MemoryStoryStore::default(),
+            )
+            .unwrap();
+            skill.start_topic("夜航故事", 10).unwrap();
+            let paragraph = skill.generate_paragraph(20).unwrap();
+            assert_eq!(paragraph.sentences.len(), STORY_PARAGRAPH_SENTENCE_COUNT);
+            assert_eq!(paragraph.duration_secs, expected_secs);
+        }
     }
 }

@@ -44,3 +44,8 @@ WebView2 宿主视口测量仍受本会话非交互桌面限制（`CDP timeout: 
 
 - `add-storytelling-skill` 2.3（获准本机真实生成场次）与 2.4 的真实生成场次联动验证（大纲→逐段审查→生成→预取→播报→设备 `Complete` 自动提交）仍待操作员真机；2.4 代码接线与虚拟时钟单测已完成但任务保持未勾，实施包保持活动未归档。
 - P8 9.1 WebView2 宿主测量、9.2 长稳场次、9.3 发布组合 T/E/U 仍待操作员真机；P3 2.2、P4 2.3、P5 2.3、P6 2.3、P7 2.3 真机证据缺口不变；34 ACC 仍 2 passed / 1 blocked / 31 pending。
+
+## 6. 勘误 / 回填（2026-12-28 真机举证）
+
+- 2026-12-28 新增 `scripts/check-v561-p4-story-real.mjs` 在真实桌面宿主（隔离 `--data-root`、`NAI_V561_WEBVIEW2_EXTRA_ARGS=--no-sandbox`、3 次启动/3 次强杀（前两次后重启回读））跑故事技能全链可闭环部分，**`[p4] ok 103 checks`**（详见 [P4 故事技能真机举证](2026-12-28-v61-p4-story-real.md)）。真实大纲生成与投票/撤销/备用/回滚/持久化/知识隔离均已真机验证；`generate-paragraph` 被已激活推理模型 `agnes-2.5-flash` 的 1024 输出上限截断（`RESPONSE_TRUNCATED`→`STORY_QUOTA_EXHAUSTED`），因此 **2.4 的真实「预取→`play-paragraph`→单一许可→设备 `Complete` 自动提交历史」仍未在真实生成段落上观测**，本文档 §3 的 4 项虚拟时钟单测仍是实现检查；脚本已内置段落生成成功后的完整联动分支（`narration.story/total/position`、`v561_live_begin_audio` 互斥 `LIVE_VOICE_ACTIVE`、末句后 `narration=null` 与逐句历史），待放宽上限或改配非推理模型后重跑。
+- 同时修复段落提示词与既有闸门脱节（固定 5 句×64–72 字=320–360 字=20–25 秒，未放宽闸门）；2.4 任务保持未勾，`add-storytelling-skill` 实施包保持活动未归档。

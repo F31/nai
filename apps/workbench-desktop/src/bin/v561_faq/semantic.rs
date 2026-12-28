@@ -502,6 +502,17 @@ pub(in super::super) fn story_completion(
         true,
         deadline,
     );
+    #[cfg(debug_assertions)]
+    if std::env::var_os("NAI_TRACE_STORY").is_some() {
+        eprintln!(
+            "STORY_LLM max_tokens={max_output_tokens} error={} in_tokens={} out_tokens={} usage_known={} text_len={}",
+            result.error,
+            result.input_tokens,
+            result.output_tokens,
+            result.usage_known,
+            result.text.len()
+        );
+    }
     op.check().map_err(|_| "STORY_TIMEOUT")?;
     match result.error.as_str() {
         "" if !result.text.trim().is_empty() => Ok(result.text),

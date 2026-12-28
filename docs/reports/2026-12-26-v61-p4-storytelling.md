@@ -51,3 +51,8 @@
 - `add-storytelling-skill` 已勾 1.1/1.2/1.3/2.1/2.2；**2.3（获准本机真实生成场次）与 2.4（故事段出声复用导演许可并由设备 `Complete` 自动提交已播历史）未勾，实施包保持活动、未归档**。未配置授权文本模型时 UI 明确禁用生成动作，不编造故事内容，也不把虚拟时钟单测升级为真实生成验收。
 - `orchestrate-live-interaction` 2.2（30 分钟真实混合场）、`introduce-live-director` 2.2/2.3、`add-narrative-library` 3.1 仍待操作员同场证据，实施包保持活动。
 - 34 ACC 仍 2 passed / 1 blocked / 31 pending；真机 A–H 点验与资源前提未变。
+
+## 6. 勘误 / 回填（2026-12-28 真机举证）
+
+- 2026-12-28 新增 `scripts/check-v561-p4-story-real.mjs` 在真实桌面宿主（隔离 `--data-root`，`--smoke` 后仅播种默认根 `workbench.text_models` 453 B 激活 `agnes-2.5-flash`，3 次启动/3 次 `taskkill /T /F`（前两次后重启回读））执行，**`[p4] ok 103 checks; paragraph stage blocked: STORY_QUOTA_EXHAUSTED`**（详见 [P4 故事技能真机举证](2026-12-28-v61-p4-story-real.md)）。真实大纲三次成功（7/7/8 条）、投票改票/采纳/平票/活跃/无票/撤销/备用/回滚/重启逐字段保持/记忆与 FAQ 零写入均通过；`generate-paragraph` 真实调用 4974 ms 后被推理模型耗尽 1024 输出上限截断（`RESPONSE_TRUNCATED`→`STORY_QUOTA_EXHAUSTED`，同场三次大纲调用均成功）。**2.3 未勾、实施包保持活动未归档**；解除阻塞需授权放宽上限或改配非推理模型后重跑。
+- 同轮修复段落提示词与既有闸门脱节（原「3–8 句×48–128 字」=144–1024 字/9–64 秒与 20–40 秒/320–640 字闸门冲突 → `story_paragraph_prompt()` 固定 5 句×64–72 字=320–360 字=20–25 秒），新增 `story_prompt_tests::story_paragraph_prompt_range_is_accepted_by_default_gate`；未放宽闸门、未改契约/34 ACC。
