@@ -166,4 +166,4 @@
 - 未改任何 Rust 代码、命令名、权限、protobuf/OpenSpec、34 ACC 与 `tests/v561/registry.yaml`；§3/§4 的操作员清单、判定口径与 `node scripts/check-v561-viewports.mjs` 操作命令不变。`check-v561-pages.mjs` 页面/场景与断言未改，仍以双宿主 16 页、32/32 clean 为基线。
 - 门控读数：`tests/v561` **60/60**、桌面串行 **171/0/6**、桌面 clippy 通过、host `--lib` 21/0、schema **35/327 无漂移**、secrets **4095 文件 0 诊断**、OpenSpec **206/0**、registry 34 ACC 2/1/31 未改、`git diff --check` CLEAN；双宿主走查 **32/32 clean**（browser 16/16、WebView2 16/16 + guard/ledger/skills/policy trial/persona trial ok）、双宿主视口 **36/36**（溢出/越界/遮挡/异常 0）。
 - 第二批 5「恢复自动」需在宿主新增安全动作（`LiveSafetyAction::Resume` 或 `v561_live_resume`）并回填顶栏静音/接管状态，**待用户批准**；第三批 6/7（记忆中心与复盘证据操作员化、方案页脏标记与离开守卫、通知中心、过时文案清理）留待后续。
-- 功能提交与 CI 观测在提交后回填（见本文件后续或报告 §7）。
+- 提交 `ef83efe`（`feat(workbench-ui): close night studio navigation, story, safety and library buttons`，16 文件 +786 −90）已推送 `07171e6..ef83efe`；CI run `52264173701` 双平台 `completed/success`（Ubuntu `09:15:52Z→09:24:55Z`、Windows `09:15:52Z→09:51:08Z`，各 22 步 `BAD []`，step 12「Workbench engineering scope」双平台 success：Ubuntu `09:17:21Z→09:23:49Z` / Windows `09:17:56Z→09:38:51Z`；稀疏观测 `09:19:56Z→09:52:21Z`，`09:40:13/09:44:15Z` 两次匿名配额提示不判态）。

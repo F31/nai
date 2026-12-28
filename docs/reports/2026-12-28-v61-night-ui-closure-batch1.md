@@ -96,4 +96,6 @@
 
 ## 7. 提交与 CI
 
-- 功能提交与 CI 读数在提交后回填（本报告提交前工作树含 9 改 2 新；`target-windows/tmp/*` 为未跟踪临时证据，不入库）。
+- 功能/文档提交 `ef83efe`（`feat(workbench-ui): close night studio navigation, story, safety and library buttons`，16 文件 +786 −90）已推送 `07171e6..ef83efe`（40 位 `ef83efe5e3e473a252c8070e305c645ce487a505`）。
+- CI run `52264173701`（workflow `V4.3 foundation and preparation drafts`，attempt 1，`created_at=09:15:49Z`）**`completed/success`**（`updated_at=09:51:09Z`）；join 核对 jobs：Ubuntu `09:15:52Z→09:24:55Z`、Windows `09:15:52Z→09:51:08Z`，两个 job 各 **22 步、`BAD []`**，step 12「Workbench engineering scope」双平台 success（Ubuntu `09:17:21Z→09:23:49Z` / Windows `09:17:56Z→09:38:51Z`）。稀疏观测（`p3-closure-ci-poll.sh`）：`09:19:56Z` 首见 `in_progress`，`09:23:59/09:28:03/09:32:06/09:36:09/09:48:18Z` 为 `in_progress`，`09:40:13/09:44:15Z` 两次匿名配额提示不判态，`09:52:21Z` 读到 `completed/success`。
+- 本回填为 docs-only 提交，与功能提交分开陈述；回填提交的 CI 观测见回填后的记录（不宣称完成态）。

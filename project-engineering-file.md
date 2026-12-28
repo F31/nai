@@ -111,6 +111,7 @@
 | P5 归档提交 CI（`553018a`，run `52132305387`） | 双平台 `completed/success`，各 22 步全绿，step 12「Workbench engineering scope」双平台 success（Ubuntu `15:45:01Z→15:52:35Z`、Windows `15:45:03Z→16:13:05Z`；稀疏观测 `15:45:11Z→16:21:47Z`，完成态三次读到）；docs 回填仅观测 1 次，不宣称完成态 |
 | P6 归档提交 CI（`e54dc00`，run `52139994537`） | 双平台 `completed/success`，各 22 步全绿，step 12「Workbench engineering scope」双平台 success（Ubuntu `16:47:01Z→16:56:10Z`、Windows `16:47:03Z→17:15:58Z`；稀疏观测 `16:47:02Z→17:16:29Z`，7 次轮询无配额提示） |
 | P4 真机举证提交 CI（`f1578dd`，run `52199377598`） | 双平台 `completed/success`，各 22 步全绿（`BAD []`），step 12「Workbench engineering scope」双平台 success（Ubuntu `01:04:57Z→01:11:30Z`、Windows `01:05:35Z→01:25:54Z`）；Ubuntu `01:03:27Z→01:12:35Z`、Windows `01:03:27Z→01:37:56Z`；稀疏观测 `01:03:24Z→01:40:04Z`，两次匿名配额提示不判态，01:40:01Z 读到完成态并核对 jobs |
+| 夜航 UI 闭合第一批提交 CI（`ef83efe`，run `52264173701`） | 双平台 `completed/success`，两个 job 各 22 步 `BAD []`，step 12「Workbench engineering scope」双平台 success（Ubuntu `09:17:21Z→09:23:49Z`、Windows `09:17:56Z→09:38:51Z`；Ubuntu `09:15:52Z→09:24:55Z`、Windows `09:15:52Z→09:51:08Z`；稀疏观测 `09:19:56Z→09:52:21Z`，`09:40:13/09:44:15Z` 两次匿名配额提示不判态） |
 | 夜航 UI 闭合第一批构建与深链 | `tsc --noEmit` 0 错、`workbench-frontend.mjs` 通过、`build-v561-voice.mjs` 通过（`v561-voice-CyGKbdtN.js` 466.22 kB / `v561-voice-CT3tAG2A.css` 41.20 kB）；临时深链探针 `ok:true`（模型配置/策略「安全与接管」/裸导航回落默认/内容库 `datetime-local`） |
 | 本机 `cargo xtask check --profile workbench` | 停在 `nai-foundation-sqlite` symlink 特权测试 `os error 1314`（无特权），断言未放宽，以 CI 同参结果为准 |
 
