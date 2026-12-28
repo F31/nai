@@ -39,8 +39,8 @@ apps/workbench-desktop/src/bin/workbench.rs   // 1,224 行：composition root + 
 | `cargo xtask check-deps` / `deps::tests` | 19 包边界通过；11/0 |
 | `node scripts/check-workbench-architecture.mjs` | 命令目录 38 条（注册 38 / manifest 38 / 授权 38 / 前端字面量 37）；域 crate 边界与 29 条退役路径通过 |
 | `node scripts/workbench-commands.mjs --check` | 38 条命令、4 组权限无漂移 |
-| `cargo test -p nai-studio --locked -- --test-threads 1` | **105 passed / 0 failed / 0 ignored**（不链接 Tauri） |
-| 桌面串行 Rust 单测（`--bin nai-workbench`） | **67 passed / 0 failed / 6 ignored**（与 nai-studio 合计 **172/0/6**，与阶段 3 基线一致） |
+| `cargo test -p nai-studio --locked -- --test-threads 1` | **106 passed / 0 failed / 0 ignored**（不链接 Tauri；含 Windows 短名路径回归单测） |
+| 桌面串行 Rust 单测（`--bin nai-workbench`） | **67 passed / 0 failed / 6 ignored**（与 nai-studio 合计 **173/0/6**，较阶段 3 基线多 1 项回归单测） |
 | 桌面 clippy `--bins -- -D warnings` / 工作区子集 clippy | 通过，0 告警 |
 | `cargo test -p nai-workbench-engine --locked -- --test-threads 1` | 147/0/10（lib）+ 14/0 + 6/0 + 25/0/10 等（需 `NAI_AVATAR_PYTHON`） |
 | `node --test tests/contracts/*.test.mjs` / `node --test tests/v561/*.test.cjs` | **21/0** / **70/0**（`NAI_CONTRACT_PYTHON` / `NAI_AVATAR_PYTHON` 指向 `target-windows/flashhead-venv`） |
@@ -56,13 +56,25 @@ apps/workbench-desktop/src/bin/workbench.rs   // 1,224 行：composition root + 
 
 - 仍留在桌面适配层的模块有明确耦合理由：`faq/semantic.rs` 与 `tts_settings` 直接调用 `nai-llm-openai` 的凭据库与 TTS provider 探测；`visual_settings`/`voice_library` 访问 `Live` 与具体运行时配置路径；`chat`/`faq_catalog`/`video_library` 仍以 `V561DataRoot`/`V561WorkbenchSetting` 为参（若继续下沉需再引入设置端口 trait，留作独立迭代，避免把存储格式耦合带进域库）。
 - `V561*` 持久化类型（`V561DataRoot`、`V561WorkbenchSetting` 等）与 `adapters/storage-sqlite::v561` 模块名未改：涉及 SQLite 枚举与跨 9 个 crate 接口，保持格式不变是本阶段约束；后续若改名须附格式兼容核对。
-- 本机 `cargo xtask check --profile workbench` 整跑因 symlink 特权测试受限（`Os error 1314`），已按该 profile 的同等分项逐一执行（同上表），并以 CI 双平台 step 12 为准。
+- 本机 `cargo xtask check --profile workbench` 整跑因 symlink 特权测试受限（`Os error 1314`），且 Windows 上偶发 `LNK1104` 链接瞬时文件锁；已按该 profile 的同等分项逐一执行（同上表），并以 CI 双平台 step 12 为准（最终 run `52339785657` 双平台通过）。
 - 批量门控须把 `/c/Users/32791/.rustup/toolchains/1.96.0-x86_64-pc-windows-msvc/bin` 放在 `PATH` 首位（Git Bash 下 `C:/...` 形式不会被 PATH 解析），否则 `scripts/contracts/generate.mjs` 的 `rustfmt` 代理报错。
 
 ## 5. 提交与 CI
 
-- 功能提交：`f65dd22`（域库抽取）、`b5bf29f`（SQLite 端口下沉）、`431dbb0`（桌面壳拆分）已推送 `7f2d7a5..431dbb0`。
-- CI：待回填。
+- 功能提交：`f65dd22`（域库抽取）、`b5bf29f`（SQLite 端口下沉）、`431dbb0`（桌面壳拆分），推送 `7f2d7a5..431dbb0`。
+- CI 诊断与修复提交：`e52c5f9`（失败时上传 `.nai-diagnostics/nai-gate.log`）、`63e5ce5`（失败日志尾部以 `::error::` 输出）、`e1e1e20`（合成单条注解避免页面仅显示前 10 条）、`286a73f`（修复 Windows 8.3 短名路径比对并新增回归单测）。诊断步骤不改变任何门控语义，CI 契约测试 `workbench-ci.test.mjs` 2/0 通过。
+
+### 5.1 Windows CI 失败根因与修复
+
+- 首次阶段 4 CI run `52328855041`（head `6d3331a`）Windows step 12「Workbench engineering scope」失败，Ubuntu 成功；因匿名下载 job logs / artifacts 需仓库管理员权限，通过工作流失败注解把 `.nai-diagnostics/nai-gate.log` 尾部暴露到 run 页面后，在 run `52337543083`（head `e1e1e20`）取得具体失败：
+  ```text
+  narrative_library::tests::rejects_missing_reference_and_relocates_without_copying panicked at
+  crates\nai-studio\src\narrative_library.rs:980:14:
+  called `Result::unwrap()` on an `Err` value: "NARRATIVE_REFERENCE_NOT_FOUND"
+  ```
+- 根因：Windows CI 上 `tempfile` 返回的临时根为 8.3 短名祖先（如 `RUNNER~1`），而 `add_reference` 内 `fs::canonicalize` 存的是长名（`runneradmin`）。测试删除源目录后，`relocate_reference` 无法对已删除的 `from` 做 canonicalize，原 `same_path` 仅剥除 `\\?\` 并转小写，短名与长名比对不等，误判为找不到引用。该风险由阶段 4 首次把域库单测纳入 CI step 12 而暴露（Ubuntu 无 8.3 短名，桌面 `--bin` 单测此前未在 step 12 运行）。
+- 修复 `crates/nai-studio/src/narrative_library.rs`：新增 `comparable_path`，对已删除路径先向上找到最深仍存在的祖先做 `fs::canonicalize`，再补回缺失的尾部组件，统一剥 `\\?\` / `\`→`/` / 小写后比对；`relocate_reference` 直接用 `same_path(&r.path, from)`；新增回归单测 `same_path_compares_deleted_paths_via_existing_ancestor`。路径语义与 `NARRATIVE_REFERENCE_NOT_FOUND` 拒绝行为不变。
+- 最终 CI run `52339785657`（head `286a73f`）：`foundation (windows-latest)` 与 `foundation (ubuntu-24.04)` 均 `completed / success`，各 24 步 `BAD []`（Windows 34m09s、Ubuntu 9m12s），step 12「Workbench engineering scope」双平台 success。
 
 ## 6. 后续
 
