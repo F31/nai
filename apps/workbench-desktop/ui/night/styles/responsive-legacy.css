@@ -1,76 +1,29 @@
-/* Legacy breakpoints and overrides (order-sensitive; kept contiguous). */
-@media(max-width:1320px){aside{width:164px;padding-inline:10px}main{margin-left:164px}.body{padding-inline:16px}.grid{gap:12px}.brand small{display:none}.transport button{padding-inline:8px}.head{padding:14px}.feed .tabs{gap:13px}.status{gap:12px}}
-@media(max-width:1180px){aside{width:68px}.brand{padding-left:6px}.brand span,.nav span,.group,.device{display:none}.nav{justify-content:center;padding:14px 0}main{margin-left:68px}.grid{grid-template-columns:212px 1fr 302px}.transport button{font-size:13px}}
-@media(max-width:1040px){.grid{height:auto;grid-template-columns:220px 1fr}.feed{grid-column:1/-1;height:530px}.stage,.playlist{height:670px}.status{flex-wrap:wrap}.title{gap:8px}.title h1{font-size:20px}}
-@media(max-width:760px){.mobile{display:inline-flex}aside{display:none}aside.open{display:flex;width:200px;box-shadow:0 0 0 100vw #1115}aside.open .nav{justify-content:flex-start;padding-left:14px}aside.open span,aside.open .group{display:block}main{margin:0}header{padding:0 12px}.body{padding:0 12px}.grid,.cols{grid-template-columns:minmax(0,1fr)}.stage{grid-row:1;height:auto}.screen{flex:none;aspect-ratio:1.19}.playlist{height:auto}.feed{grid-row:2;height:560px}.title>.row{flex-wrap:wrap}.hide{display:none}.status{gap:10px}.transport{gap:6px}.transport button{padding:8px 5px}.panel .card{padding:15px}.brand{justify-content:space-between}.row{min-width:0}.caption{font-size:14px}.line{flex-wrap:wrap}.ev .between{flex-wrap:wrap}.head{min-height:48px}.title h1{font-size:19px}.tag{font-size:11px}button{font-size:13px}.overlay{left:10px;right:10px}}
+/* Breakpoint overrides for live shell/panel selectors (order-sensitive; cascade order preserved). */
+@media(max-width:1320px){aside{width:164px;padding-inline:10px}main{margin-left:164px}.body{padding-inline:16px}.transport button{padding-inline:8px}}
+@media(max-width:1180px){aside{width:68px}main{margin-left:68px}.transport button{font-size:13px}}
+@media(max-width:1040px){.title{gap:8px}.title h1{font-size:20px}}
+@media(max-width:760px){aside{display:none}main{margin:0}header{padding:0 12px}.body{padding:0 12px}.cols{grid-template-columns:minmax(0,1fr)}.screen{flex:none;aspect-ratio:1.19}.title>.row{flex-wrap:wrap}.transport{gap:6px}.transport button{padding:8px 5px}.panel .card{padding:15px}.row{min-width:0}.caption{font-size:14px}.line{flex-wrap:wrap}.title h1{font-size:19px}.tag{font-size:11px}button{font-size:13px}.overlay{left:10px;right:10px}}
 html,aside{scrollbar-width:thin;scrollbar-color:#dfe1eb transparent}
 aside{scrollbar-width:none}
 .body{padding-bottom:0}
-.group{padding-top:16px}
 .item{padding-block:12px}
 .screen>img{object-position:center 22%}
 .transport button:last-child{flex:0 0 46px}
-.feed .tabs button{white-space:nowrap}
-.ev .avatar{font-weight:600}
-.scroll{scrollbar-color:transparent transparent}
-.scroll:hover{scrollbar-color:#e1e3ef transparent}
-.brain .meter{color:var(--v)}
 .card .line>.grow{overflow-wrap:anywhere}
 .panel .card{overflow-wrap:anywhere}
-.nav{padding-block:11px}
-.brand{height:68px}
 .panel .line .tag{white-space:normal}
 .card .line .grow{min-width:90px}
-.status{padding-block:10px}
 .screen:fullscreen img{object-fit:contain}
 .screen:fullscreen{background:black}
-.item,.ev{text-align:left}
+.item{text-align:left}
 .title h1{max-width:50vw}
-.playlist .split{padding-top:9px}
-.card .head .link{font-size:12px}
-.playlist .head{padding:12px 17px}
-.panel .tile{text-align:left;white-space:normal;justify-content:flex-start}
-@media(min-width:1041px) and (max-height:850px){.body .title{min-height:73px}header{height:54px}.grid{height:max(575px,calc(100dvh - 173px))}.head{min-height:48px}.group{padding-top:10px;padding-bottom:4px}.brand{height:62px}.nav{padding-block:9px}.item{padding-block:9px}.playlist .kv{margin-top:9px}.brain{padding:12px 15px}.device{margin-top:12px}.screen>img{object-position:center 10%}.status{padding-block:8px}}
-@media(max-width:760px){.title h1{max-width:48vw}.transport button:last-child{flex-basis:36px}.panel .line{gap:8px}.row.wrap button{white-space:normal}.tabs{gap:15px}.brand span{display:inline}.panel .card{overflow:auto}}
+@media(min-width:1041px) and (max-height:850px){.body .title{min-height:73px}header{height:54px}.item{padding-block:9px}.screen>img{object-position:center 10%}}
+@media(max-width:760px){.title h1{max-width:48vw}.transport button:last-child{flex-basis:36px}.panel .line{gap:8px}.row.wrap button{white-space:normal}.tabs{gap:15px}.panel .card{overflow:auto}}
 aside{width:196px;padding-inline:12px}
 main{margin-left:196px}
-.brand small{display:block}
-.navscroll{flex:1;overflow-y:auto;scrollbar-width:thin}
-.group{font-size:12px;width:100%;background:transparent;border:0;padding:11px 11px 6px;color:#868ba1;justify-content:space-between}
-.group svg{width:14px;height:14px}
-.closed .nav{display:none}
-.nav{margin:1px 0;padding:9px 13px}
-.device{margin:10px 0 0;padding:10px}
 .body .title{min-height:80px}
-.title .lite{font-size:13px;padding:7px 10px}
-.grid{height:max(594px,calc(100dvh - 197px))}
 .screen>img{filter:brightness(.93) saturate(.85)}
 .screen:after{background:linear-gradient(#1a16254f,transparent 28%,transparent 57%,#151129cc)}
-.timeline{padding:0 14px}
-.flow{position:relative;width:100%;border:none;display:flex;text-align:left;justify-content:flex-start;gap:12px;padding:15px 11px;background:none}
-.flow b,.flow small{display:block}
-.flow small{margin-top:4px}
-.flowico{border-radius:50%;background:#f1f3f9;display:grid;place-items:center;flex:none;width:30px;height:30px;color:#828ba4}
-.flowico svg{width:16px}
-.flow:first-child .flowico{color:#159971;background:#e7faf4}
-.flow.now{color:var(--v);background:linear-gradient(115deg,#ede9ff,#f6f5ff);border:1px solid #e3dcff}
-.flow.now .flowico{background:var(--v);color:white}
-.flow .bar{margin-top:10px;height:4px;background:#ded8fa}
-.flow:not(:last-child):after{content:'';position:absolute;width:1px;height:19px;left:26px;background:#dfe3ef;top:calc(50% + 18px)}
-.flow.now:after{display:none}
-.auto61,.voting{margin:1px 15px 7px;padding:10px 12px;border-radius:10px;background:#f5f3ff;color:#5c43bd;font-size:13px}
-.voting{background:#fff5e4;color:#a36418}
-.voting .row{margin-top:6px}
-.voting .row button{flex:1;font-size:12px;padding:6px}
-.directorTools{padding-top:9px;border-top:1px solid #ece8fc}
-.directorTools button{font-size:12px}
-.brain .answer{min-height:45px;margin:8px 0;font-size:14px}
-.brain{padding:14px 16px}
-.brain h2{font-size:16px}
-.status .link{font-size:12px}
-.status{gap:14px}
-.status .grow{justify-content:flex-end}
-.card .flow b{line-height:1.5}
 .card+.card{margin-top:0}
 dialog{overflow-wrap:anywhere}
 summary{cursor:pointer;color:#6855c4}
@@ -78,7 +31,6 @@ summary{cursor:pointer;color:#6855c4}
 .panel .line p{font-size:13px}
 .panel .line>.grow b{white-space:normal}
 .panel .tabs{scrollbar-width:thin}
-.timeline .flow .grow{overflow:hidden}
 .panel .tabs button{white-space:nowrap}
 .overlay .caption{max-height:75px;overflow:auto;overflow-wrap:anywhere}
 .panel .col{min-width:0}
@@ -86,19 +38,11 @@ summary{cursor:pointer;color:#6855c4}
 .panel .card>.row{flex-wrap:wrap}
 .card .line{flex-wrap:wrap}
 .panel .card .line .row{flex-wrap:wrap}
-.groupbox .nav span{font-size:14px}
-@media(max-height:885px){.nav{padding-block:7px}.group{padding-block:6px 4px}.brand{height:57px}.device{margin-top:5px;padding:6px 10px}.flow{padding-block:12px}.body .title{min-height:72px}.grid{height:max(567px,calc(100dvh - 179px))}.status{padding-block:6px}}
-@media(max-width:1320px){aside{width:163px}main{margin-left:163px}.brand small{display:none}.timeline{padding-inline:9px}.flow{gap:9px}.directorTools{gap:4px}.grid{grid-template-columns:minmax(205px,21fr) minmax(380px,48fr) minmax(300px,31fr)}}
-@media(max-width:1180px) and (min-width:761px){aside{width:66px;padding-inline:6px}main{margin-left:66px}.nav{padding-inline:0}.closed .nav{display:flex}.group,.brand small{display:none}.navscroll{scrollbar-width:none}}
-@media(max-width:1040px){.grid{height:auto;grid-template-columns:215px minmax(0,1fr)}.stage,.playlist{height:660px}.status{gap:9px}}
-@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}.stage,.playlist{height:auto}main{margin:0}.title .row{flex-wrap:wrap}.title h1{white-space:normal;overflow-wrap:anywhere}.body .title{padding-block:11px}.directorTools .link{gap:4px;padding:3px}.status .grow{flex-basis:100%;justify-content:start}.stage{gap:10px}.panel .card input,.panel .card select{max-width:100%}.panel .item b{overflow-wrap:anywhere}.app{overflow:hidden}.timeline{max-height:350px}.group{display:flex}.navscroll .groupbox.closed .nav{display:none}.device{display:none}.navscroll .nav{padding-block:8px}.screen{min-height:230px}.feed{height:590px}.control{max-width:100%}.brain{padding:12px}.status{padding-bottom:20px}}
-@media(min-width:1181px) and (max-height:980px){.nav{padding-block:8px}.group{padding-block:8px 5px}.device{margin:5px 0 0}.brand{height:62px}}
-@media(min-width:1181px) and (max-height:850px){.nav{padding-block:6px}.group{padding-block:5px 3px}.brand{height:53px}aside{padding-bottom:6px}.device{padding-block:5px}}
-@media(max-width:760px){.title>.row:first-child{width:100%;justify-content:flex-start}.title h1{font-size:18px}.title .lite{padding:6px}.title>.row{gap:6px}.title>.row:last-child{margin-left:auto}.title .tag{font-size:10px}.body>.title>.row:first-child{justify-content:space-between}.title .tag{padding-inline:4px}.status .grow{justify-content:start}}
-.device{gap:5px;white-space:nowrap}
-.device .tag{padding-inline:4px}
-.device span{white-space:nowrap}
-.device{padding-inline:7px}
+@media(max-height:885px){.body .title{min-height:72px}}
+@media(max-width:1320px){aside{width:163px}main{margin-left:163px}}
+@media(max-width:1180px) and (min-width:761px){aside{width:66px;padding-inline:6px}main{margin-left:66px}}
+@media(max-width:760px){main{margin:0}.title .row{flex-wrap:wrap}.title h1{white-space:normal;overflow-wrap:anywhere}.body .title{padding-block:11px}.panel .card input,.panel .card select{max-width:100%}.panel .item b{overflow-wrap:anywhere}.screen{min-height:230px}}
+@media(min-width:1181px) and (max-height:850px){aside{padding-bottom:6px}}
+@media(max-width:760px){.title>.row:first-child{width:100%;justify-content:flex-start}.title h1{font-size:18px}.title>.row{gap:6px}.title>.row:last-child{margin-left:auto}.title .tag{font-size:10px}.body>.title>.row:first-child{justify-content:space-between}.title .tag{padding-inline:4px}}
 .caption{line-height:1.55}
 .panel .note{overflow-wrap:anywhere}
-@media(max-width:760px){.card .flow{padding-block:9px}.feed .tabs{gap:12px}}
