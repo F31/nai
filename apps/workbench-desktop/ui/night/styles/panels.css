@@ -1,0 +1,133 @@
+/* V6.1 operator panels: forms, drawers, safety cluster and modal layer. */
+/* ------------------------------------------------------------------
+   V6.1 夜航工作台 · 桌面壳适配层
+   Relocated functional panels (model / inbox / knowledge / media /
+   memory / safety / evidence) keep their command contracts and are
+   restyled onto the dark night theme above.
+------------------------------------------------------------------ */
+html, body, #root { min-height: 100%; }
+[hidden] { display: none !important; }
+button.primary { background: var(--v); border-color: var(--v); color: #15190f; font-weight: 650; }
+button.primary:hover { background: #ddff9f; border-color: #ddff9f; color: #15190f; }
+button.large { padding: 11px 16px; font-size: 15px; }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.actions button { min-width: 0; }
+.error { color: #ff909a; }
+.hint { font-size: 12px; line-height: 1.6; color: var(--m); }
+label { display: block; font-size: 13px; font-weight: 550; margin-bottom: 9px; }
+label input:not([type=checkbox]):not([type=radio]), label select, label textarea { margin-top: 6px; }
+label:has(> input[type=checkbox]), label:has(> input[type=radio]) { display: flex; align-items: flex-start; gap: 8px; font-weight: 450; }
+label:has(> input[type=checkbox]) > input, label:has(> input[type=radio]) > input { width: auto; margin-top: 3px; }
+fieldset { min-width: 0; margin: 0; border: 1px solid var(--l); border-radius: 14px; padding: 14px; }
+legend { padding: 0 6px; font-weight: 600; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 8px 10px; border-bottom: 1px solid #2a2b31; text-align: left; vertical-align: top; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; background: #121317; border: 1px solid var(--l); border-radius: 10px; padding: 10px; overflow: auto; }
+.card > h2 { margin-bottom: 10px; }
+.card > p { margin: 8px 0; color: #a9acb7; font-size: 13px; }
+.card .cardhead { margin-bottom: 12px; }
+.card .cardhead h2 { margin: 0; }
+.panel .card + .card { margin-top: 0; }
+.col > .card { margin: 0; }
+.video-table-wrap { overflow: auto; margin: 10px 0; }
+.video-table th, .video-table td { overflow-wrap: anywhere; }
+.video-library-actions { flex-wrap: wrap; }
+.video-library-list { padding-left: 18px; overflow-wrap: anywhere; }
+.voice-table th, .voice-table td { overflow-wrap: anywhere; vertical-align: middle; }
+.voice-table td:last-child button { margin: 2px 4px 2px 0; }
+.drawer-backdrop { position: fixed; inset: 0; z-index: 30; background: rgba(5, 6, 7, .62); }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 31; width: min(32rem, 94vw); overflow-y: auto; padding: 16px 18px 24px; background: var(--card); border-left: 1px solid var(--l); }
+.drawer-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.drawer-head h2 { margin: 0; }
+.drawer .voice-library-card { border: none; box-shadow: none; padding: 0; margin: 0; }
+.compliance-baseline { white-space: pre-wrap; background: #24262b; border: 1px solid var(--l); border-radius: 8px; padding: 10px 12px; font-size: 12px; line-height: 1.6; }
+.trial-timeline { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; }
+.trial-timeline dd { margin: 0; }
+.trial-controls { position: sticky; top: 0; z-index: 2; padding: 8px 0; background: var(--card); flex-wrap: wrap; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { padding: 5px 10px; border-radius: 999px; background: #24262b; color: #c9ccd0; font-size: 12px; font-weight: 600; }
+.chip.ok { background: #303825; color: var(--v); }
+.chip.bad { background: #392327; color: #ff9698; }
+details summary { color: var(--v); }
+.panel details { margin: 8px 0; }
+/* right pane embeds the real LiveInbox component as a feed panel */
+.rightpane-inbox { overflow: auto; min-height: 0; }
+.rightpane .inbox-card { background: transparent; border: 0; border-radius: 0; box-shadow: none; display: flex; flex-direction: column; min-height: 0; padding: 0; }
+.rightpane .inbox-fill { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 14px; }
+.rightpane .inbox-head { display: none; }
+.rightpane .inbox-fill > p { margin: 0; font-size: 12px; line-height: 1.55; color: var(--m); }
+.rightpane .inbox-fill .actions { margin-top: 2px; }
+.rightpane .live-event-list { margin-top: 4px; overflow-x: auto; border: 1px solid var(--l); border-radius: 12px; }
+.rightpane .live-event-list table { min-width: 560px; }
+.rightpane .live-event-list th { position: sticky; top: 0; background: #202125; z-index: 1; }
+/* live screen overlays and controls */
+.liveStageCaption { max-height: 92px; overflow: auto; }
+.soundline .waves { opacity: .8; }
+.soundline .waves.played { opacity: 1; }
+.wave-legend { font-size: 11px; color: var(--m); white-space: nowrap; }
+.audioStage small { color: #c4c4c4; }
+/* Device aggregate readouts: level is unavailable (no backend level contract),
+   the sample track only reflects device-confirmed played_samples / samples. */
+.levelTag { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border: 1px solid #3a3d45; border-radius: 999px; font-size: 11px; line-height: 1.5; color: #b3b5bd; background: #1f2127; white-space: nowrap; }
+.levelTag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #6b6e78; }
+.deviceLine { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 0; font-size: 12px; line-height: 1.4; color: #a7a8af; }
+.deviceLine .device-samples { font-variant-numeric: tabular-nums; }
+.levelMeter { display: inline-block; width: 64px; height: 6px; border-radius: 6px; background: #2c2e35; overflow: hidden; }
+.levelMeter i { display: block; height: 100%; border-radius: 6px; background: var(--v); }
+.sampleTrack { position: absolute; inset: 0; display: flex; align-items: center; }
+.sampleTrack::before { content: ""; position: absolute; left: 0; right: 0; height: 6px; border-radius: 6px; background: #2c2e35; }
+.sampleTrack i { position: relative; display: block; height: 6px; max-height: 6px; border-radius: 6px; background: var(--v); transition: width .2s linear; }
+@media (max-width: 660px) {
+  .deviceLine { gap: 6px; margin-top: 6px; font-size: 11px; }
+}
+/* header safety cluster + preview banner */
+.headtools .safety { gap: 8px; }
+.headtools .safety button { white-space: nowrap; }
+.headtools .safety .mutedNow { background: #392327; border-color: transparent; color: #ff9698; }
+.preview-note { margin: 10px 0 0; font-size: 12px; }
+.safety-alert { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 50; max-width: 92vw; padding: 10px 16px; border-radius: 10px; background: #392327; border: 1px solid #5b2c31; color: #ffd5d7; font-size: 13px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+/* modal / dialog layer */
+.modal-layer { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 16px; background: #050607ac; }
+.modal-layer dialog { position: relative; width: min(560px, 94vw); max-height: 88dvh; overflow: auto; padding: 22px; }
+.modal-layer dialog h2 { margin-right: 36px; }
+.modal-close { position: absolute; top: 12px; right: 12px; padding: 5px; }
+.modal-foot { margin-top: 18px; display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+/* compact responsive fixes for safety cluster on narrow viewports */
+@media (max-width: 660px) {
+  .headtools { gap: 6px; flex-wrap: wrap; }
+  .headtools .safety { gap: 5px; }
+  .headtools .safety button { padding: 7px 8px; font-size: 12px; }
+  .rightpane-inbox { max-height: 520px; }
+  .rail button { min-width: 0; }
+}
+@media (max-width: 390px) {
+  .headtools .safety button { padding: 6px 7px; font-size: 11px; }
+}
+/* banner rows: keep alert text compact so narrow viewports keep the inbox
+   controls above the fixed bottom navigation */
+.banner { font-size: 12px; line-height: 1.5; }
+.banner.alert { color: #ffb3b8; }
+/* compact live desk spacing on small screens */
+@media (max-width: 660px) {
+  main header#top { min-height: 0; padding-block: 9px; gap: 7px; }
+  .mainstage { gap: 8px; }
+  .director { padding: 9px 12px 10px; }
+  .directorText { margin: 4px 0 6px; }
+  .rightpane .chattitle { padding: 10px 14px 8px; }
+  .rightpane .inbox-fill { padding: 0 12px 10px; gap: 5px; }
+  .rightpane .inbox-fill > label { margin-bottom: 4px; }
+}
+/* narrow viewports dock the rail as a flex sibling under a scrolling main,
+   so no control can sit underneath the bottom navigation */
+@media (max-width: 850px) {
+  #root { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+  main { order: 1; flex: 1; min-height: 0; margin-left: 0; overflow-y: auto; overflow-x: hidden; }
+  aside#side { order: 2; position: sticky; inset: auto; bottom: 0; flex: none; width: 100%; height: 68px; z-index: 10; }
+  .body { padding-bottom: 16px; }
+}
+/* policy trial bench and pre-save diff preview */
+.policy-diff { padding: 11px 14px; background: #24262b; border: 1px solid #31343b; border-radius: 10px; font-size: 13px; margin: 12px 0; }
+.policy-diff p { margin: 0 0 6px; color: #e8e9ee; }
+.policy-diff ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: #c0c3cb; }
+.policy-diff li b { color: #f4f4f4; }
+.policy-draft { margin-top: 12px; padding-top: 12px; border-top: 1px solid #31343b; }

@@ -1,0 +1,3 @@
+/* Design tokens: box sizing and CSS custom properties. */
+*{box-sizing:border-box}
+:root{--v:#6746ed;--t:#1e2232;--m:#747b90;--l:#e7e9f0;--p:#f0edff;--g:#159971;--red:#dc414e}

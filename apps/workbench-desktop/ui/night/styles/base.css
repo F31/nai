@@ -1,0 +1,31 @@
+/* Base primitives: typography, buttons, svg and form controls. */
+body{margin:0;color:var(--t);background:#f6f7fb;font:14px/1.55 "Inter","Microsoft Yahei UI","PingFang SC",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid #dfe2ec;border-radius:9px;padding:9px 14px;background:white;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;line-height:1.35;font-weight:500;transition:.15s}
+button:hover{background:var(--p);color:var(--v);border-color:#c9bdfa}
+button:active{transform:translateY(1px)}
+button:disabled{opacity:.45;cursor:default}
+svg{width:18px;height:18px;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}
+.solid{background:var(--v);border-color:var(--v);color:white}
+.solid:hover{background:#5535d4;color:white}
+.lite{background:var(--p);border-color:transparent;color:var(--v)}
+.plain,.link,.nav,.item,.ev{background:none;border:0}
+.plain{padding:7px;color:#606780}
+.link{color:var(--v);padding:4px;font-size:13px}
+.stop{color:var(--red);border-color:#f7cdd2;background:#fff7f7}
+.danger{color:white;background:#e34252;border-color:transparent}
+.danger:hover,.stop:hover{color:white;background:#cb3544}
+.row,.between,.center{display:flex;align-items:center;gap:10px}
+.between{justify-content:space-between}
+.center{justify-content:center}
+.col{display:flex;flex-direction:column;gap:14px}
+.grow{flex:1;min-width:0}
+.wrap{flex-wrap:wrap}
+.muted,small{color:var(--m)}
+small{font-size:12px}
+h1,h2,h3,p{margin:0}
+h1{font-size:24px;letter-spacing:-.6px}
+h2{font-size:16px}
+h3{font-size:14px}
+p{line-height:1.75}
+b,strong{font-weight:600}
