@@ -59,13 +59,13 @@ mod windows {
             return Err(StreamAudioError);
         }
         let suffix = args[1]
-            .strip_prefix(r"\\.\pipe\nai-v561-stream-")
+            .strip_prefix(r"\\.\pipe\nai-stream-")
             .ok_or(())?;
         if suffix.len() != 64 || !suffix.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(StreamAudioError);
         }
         let secret =
-            zeroize::Zeroizing::new(std::env::var("NAI_V561_AUDIO_TOKEN").map_err(|_| ())?);
+            zeroize::Zeroizing::new(std::env::var("NAI_AUDIO_TOKEN").map_err(|_| ())?);
         if secret.len() != 64 || !secret.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(StreamAudioError);
         }

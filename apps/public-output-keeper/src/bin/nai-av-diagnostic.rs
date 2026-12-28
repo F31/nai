@@ -1,7 +1,7 @@
 //! Explicit local AV diagnostic. This is not an authenticated live-output path.
 // 实现整段是 Windows 专有的（minifb 窗口 + WASAPI 探测）。旧的 `#![cfg(windows)]`
 // 会让非 Windows 的 bin crate 变成空 crate（E0601: `main` not found），所以入口按同目录
-// `nai-v561-audio-output.rs` 的既有形状拆成「Windows 调 windows::run / 其它平台非零退出」。
+// `nai-audio-output.rs` 的既有形状拆成「Windows 调 windows::run / 其它平台非零退出」。
 #[cfg(windows)]
 fn main() {
     if let Err(error) = windows::run() {
@@ -11,7 +11,7 @@ fn main() {
 }
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("AV_DIAGNOSTIC_ERROR: nai-v561-av-diagnostic is Windows-only");
+    eprintln!("AV_DIAGNOSTIC_ERROR: nai-av-diagnostic is Windows-only");
     std::process::exit(1);
 }
 #[cfg(windows)]

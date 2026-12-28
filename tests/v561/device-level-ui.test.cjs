@@ -94,7 +94,7 @@ test('live stage renders no synthetic level meter or waveform and binds device s
   assert.doesNotMatch(model, /from 'react'|__TAURI__|invoke\(/);
   const session = fs.readFileSync(path.join(UI, 'night', 'session.tsx'), 'utf8');
   assert.match(session, /'live_status'/);
-  const css = fs.readFileSync(path.join(UI, 'v561-voice.css'), 'utf8');
+  const css = fs.readFileSync(path.join(UI, 'workbench.css'), 'utf8');
   for (const selector of ['.levelTag', '.deviceLine', '.sampleTrack', '.levelMeter']) assert.ok(css.includes(selector), selector);
   assert.doesNotMatch(css, /\.levelTag[^}]*animation/);
   assert.doesNotMatch(css, /\.sampleTrack[^}]*animation/);
@@ -124,7 +124,7 @@ test('device level contract flows from output device receipt to live event', () 
   const control = read('apps', 'workbench-engine', 'src', 'v561_live_control.rs');
   assert.match(control, /r\["output_peak_q16"\]/);
   assert.match(control, /r\["output_rms_q16"\]/);
-  const backend = read('apps', 'workbench-desktop', 'src', 'bin', 'v561_voice_workbench.rs');
+  const backend = read('apps', 'workbench-desktop', 'src', 'bin', 'workbench.rs');
   assert.doesNotMatch(backend, /fn v561_[a-z_]*level/);
 });
 
@@ -165,12 +165,12 @@ test('mid-play progress snapshots drive the live level meter and partial sample 
 });
 
 test('walkthrough asserts the unavailable level state and keeps a closed command surface', () => {
-  const pages = fs.readFileSync(path.join('scripts', 'check-v561-pages.mjs'), 'utf8');
+  const pages = fs.readFileSync(path.join('scripts', 'check-workbench-pages.mjs'), 'utf8');
   assert.match(pages, /document\.querySelectorAll\('\.meter, \.waves'\)\.length/);
   assert.match(pages, /fake level elements/);
   assert.match(pages, /device level unavailable note missing/);
   assert.match(pages, /device sample track/);
   assert.match(pages, /device sample readout/);
-  const backend = fs.readFileSync(path.join('apps', 'workbench-desktop', 'src', 'bin', 'v561_voice_workbench.rs'), 'utf8');
+  const backend = fs.readFileSync(path.join('apps', 'workbench-desktop', 'src', 'bin', 'workbench.rs'), 'utf8');
   assert.doesNotMatch(backend, /fn v561_[a-z_]*level/);
 });

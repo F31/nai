@@ -32,7 +32,7 @@ def main():
     if args.config.stat().st_size>65536:raise ValueError('CONFIG_SIZE')
     config=json.loads(args.config.read_text(encoding='utf-8'))
     validate_budgets(config)
-    token=bytes.fromhex(os.environ.pop('NAI_V561_AVATAR_TOKEN'))
+    token=bytes.fromhex(os.environ.pop('NAI_AVATAR_TOKEN'))
     if len(token)!=32:raise ValueError('TOKEN_SIZE')
     from avatar_control_output import private_control_output
     output=private_control_output()

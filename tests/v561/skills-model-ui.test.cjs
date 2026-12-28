@@ -140,7 +140,7 @@ test('skills page only reads existing status commands and exposes no fake toggle
   const model = fs.readFileSync(path.join(UI, 'night', 'skills-model.ts'), 'utf8');
   const shell = fs.readFileSync(path.join(UI, 'night', 'shell.tsx'), 'utf8');
   const plan = fs.readFileSync(path.join(UI, 'night', 'pages-plan.tsx'), 'utf8');
-  const rust = fs.readFileSync(path.join(BIN, 'v561_voice_workbench.rs'), 'utf8');
+  const rust = fs.readFileSync(path.join(BIN, 'workbench.rs'), 'utf8');
   const handler = rust.slice(rust.indexOf('.invoke_handler(tauri::generate_handler!['), rust.indexOf('.invoke_handler(tauri::generate_handler![') + 4000);
 
   assert.match(shell, /import \{ SkillsPage \} from '\.\/skills';/);

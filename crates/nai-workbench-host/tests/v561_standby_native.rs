@@ -74,7 +74,7 @@ fn actual_standby_natural_stop_restore_and_worker_loss() {
         .as_millis();
     let c = Controller::new(
         runtime.join("v561_live_control.exe"),
-        runtime.join("nai-v561-stream-audio-output.exe"),
+        runtime.join("nai-stream-audio-output.exe"),
         profile,
         dir.clone(),
     )

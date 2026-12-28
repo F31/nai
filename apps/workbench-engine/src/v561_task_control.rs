@@ -98,7 +98,7 @@ fn run_inner(args: impl Iterator<Item = String>) -> Result<(), ()> {
     if let Some(path) = &audio_output
         && (!path.is_absolute()
             || !path.is_file()
-            || path.file_name().and_then(|n| n.to_str()) != Some("nai-v561-audio-output.exe"))
+            || path.file_name().and_then(|n| n.to_str()) != Some("nai-audio-output.exe"))
     {
         return Err(());
     }

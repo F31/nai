@@ -1352,8 +1352,8 @@ fn voice_output(
     if let Some(programs) = std::env::var_os("NAI_SAME_ROOM_PROGRAMS").map(PathBuf::from) {
         let suffix = std::env::consts::EXE_SUFFIX;
         return nai_workbench_host::v561_audition::Controller::new_private_trial(
-            programs.join(format!("nai-v561-audition-control{suffix}")),
-            programs.join(format!("nai-v561-stream-audio-output{suffix}")),
+            programs.join(format!("nai-audition-control{suffix}")),
+            programs.join(format!("nai-stream-audio-output{suffix}")),
             config,
         )
         .map_err(|code| {
@@ -2783,7 +2783,7 @@ fn run_inbox_clock(app: tauri::AppHandle) {
             i.bridge.is_some() || i.narration.is_some() || i.voice_busy()
         });
         if active {
-            clock.notify(|| app.emit_to("v561-voice", "nai-inbox-dirty", ()).is_ok());
+            clock.notify(|| app.emit_to("main", "nai-inbox-dirty", ()).is_ok());
             // One review cycle at a time. Never hold the inbox lock while waiting.
             let worker = app.clone();
             let (done, completion) = std::sync::mpsc::sync_channel(1);
@@ -6295,7 +6295,7 @@ fn python_imports(python: &Path, code: &str) -> bool {
 }
 fn python_executable(root: &Path) -> Result<PathBuf, String> {
     let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Some(value) = std::env::var_os("NAI_V561_PYTHON") {
+    if let Some(value) = std::env::var_os("NAI_AVATAR_PYTHON") {
         candidates.push(PathBuf::from(value));
     }
     for relative in [
@@ -6909,10 +6909,10 @@ fn main() {
         return;
     }
     use tauri::Manager;
-    let mut context = tauri::generate_context!("v561-voice/tauri.conf.json");
+    let mut context = tauri::generate_context!("workbench/tauri.conf.json");
     let live = setup();
     if let Ok(data) = &live.data
-        && let Ok(profile) = data.resolve("cache/v561-voice-webview")
+        && let Ok(profile) = data.resolve("cache/workbench-webview")
     {
         for window in &mut context.config_mut().app.windows {
             window.data_directory = Some(profile.clone());

@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --strictPort --config vite.v561-voice.config.mjs",
+    "dev": "vite --host 127.0.0.1 --strictPort --config vite.workbench.config.mjs",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build --config vite.v561-voice.config.mjs"
+    "build": "tsc --noEmit && vite build --config vite.workbench.config.mjs"
   },
   "dependencies": {
     "@nai/contracts": "workspace:*",

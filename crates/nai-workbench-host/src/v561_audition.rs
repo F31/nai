@@ -56,8 +56,8 @@ impl Controller {
         embedded: bool,
     ) -> Result<Self, String> {
         for (path, name) in [
-            (&engine, "nai-v561-audition-control"),
-            (&audio, "nai-v561-stream-audio-output"),
+            (&engine, "nai-audition-control"),
+            (&audio, "nai-stream-audio-output"),
         ] {
             if !path.is_absolute()
                 || !path.is_file()
@@ -537,11 +537,11 @@ mod status_tests {
     fn idle_controller() -> (tempfile::TempDir, Controller) {
         let dir = tempfile::tempdir().unwrap();
         let engine = dir.path().join(format!(
-            "nai-v561-audition-control{}",
+            "nai-audition-control{}",
             std::env::consts::EXE_SUFFIX
         ));
         let audio = dir.path().join(format!(
-            "nai-v561-stream-audio-output{}",
+            "nai-stream-audio-output{}",
             std::env::consts::EXE_SUFFIX
         ));
         std::fs::write(&engine, b"").unwrap();

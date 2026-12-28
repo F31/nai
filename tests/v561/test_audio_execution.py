@@ -19,12 +19,12 @@ from studio import media_pb2 as media
 class AudioExecutionTests(unittest.TestCase):
     def setUp(self):
         self.token = secrets.token_bytes(32)
-        self.name = r'\\.\pipe\nai-v561-audio-' + secrets.token_hex(32)
+        self.name = r'\\.\pipe\nai-audio-' + secrets.token_hex(32)
         self.epoch = 19
         self.pipe = None
         self.pcm = b'\0\0' * 48000
         self.hash = hashlib.sha256(self.pcm).digest()
-        env = dict(os.environ, NAI_V561_AUDIO_TOKEN=self.token.hex())
+        env = dict(os.environ, NAI_AUDIO_TOKEN=self.token.hex())
         self.child = subprocess.Popen([os.environ['NAI_AUDIO_OUTPUT'], '--pipe', self.name],
             env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.watchdog = threading.Timer(5, self.child.kill)

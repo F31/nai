@@ -129,7 +129,7 @@ impl Controller {
         let embedded = engine == audio && std::env::current_exe().is_ok_and(|path| path == engine);
         for (p, name) in [
             (&engine, "v561_live_control.exe"),
-            (&audio, "nai-v561-stream-audio-output.exe"),
+            (&audio, "nai-stream-audio-output.exe"),
         ] {
             if !p.is_absolute()
                 || !p.is_file()
@@ -139,8 +139,8 @@ impl Controller {
                         .and_then(|n| n.to_str())
                         .is_some_and(|actual| {
                             actual == name
-                                || (actual == "nai-v561-voice-workbench.exe"
-                                    && name == "nai-v561-stream-audio-output.exe")
+                                || (actual == "nai-workbench.exe"
+                                    && name == "nai-stream-audio-output.exe")
                         })
             {
                 return Err("PROGRAMS_MISSING".into());

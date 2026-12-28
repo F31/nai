@@ -35,7 +35,7 @@ fn actual_private_host_one_sentence_diagnostic() {
     let artifacts = PathBuf::from(std::env::var_os("NAI_LIVE_ARTIFACTS").expect("artifacts"));
     let c = Controller::new(
         runtime.join("v561_live_control.exe"),
-        runtime.join("nai-v561-stream-audio-output.exe"),
+        runtime.join("nai-stream-audio-output.exe"),
         profile,
         artifacts.clone(),
     )
@@ -85,7 +85,7 @@ fn actual_private_host_classified_prepare_failure() {
     std::fs::write(&injected, serde_json::to_vec(&value).unwrap()).unwrap();
     let c = Controller::new(
         runtime.join("v561_live_control.exe"),
-        runtime.join("nai-v561-stream-audio-output.exe"),
+        runtime.join("nai-stream-audio-output.exe"),
         injected,
         artifacts.join("session"),
     )
@@ -114,7 +114,7 @@ fn actual_private_host_prepare_only_shutdown() {
     let artifacts = PathBuf::from(std::env::var_os("NAI_LIVE_ARTIFACTS").expect("artifacts"));
     let c = Controller::new(
         runtime.join("v561_live_control.exe"),
-        runtime.join("nai-v561-stream-audio-output.exe"),
+        runtime.join("nai-stream-audio-output.exe"),
         profile,
         artifacts.clone(),
     )
@@ -150,7 +150,7 @@ fn verify_local_stop(delay_ms: u64, require_progress: bool) {
     let artifacts = PathBuf::from(std::env::var_os("NAI_LIVE_ARTIFACTS").expect("artifacts"));
     let c = Controller::new(
         runtime.join("v561_live_control.exe"),
-        runtime.join("nai-v561-stream-audio-output.exe"),
+        runtime.join("nai-stream-audio-output.exe"),
         profile,
         artifacts.clone(),
     )

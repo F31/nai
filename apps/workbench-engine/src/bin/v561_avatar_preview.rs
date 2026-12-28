@@ -23,7 +23,7 @@ fn run(args: &[String], tts: bool) -> Result<(), String> {
         Ok(bytes)
     }
     if !(6..=7).contains(&args.len()) {
-        return Err("usage: nai-v561-avatar-preview <config.json> <worker.py> <pcm-one|tts-config-with---tts> <pcm-two|text-with---tts> <stream-audio-output.exe> <report-directory> [stop_at_device_ms]".into());
+        return Err("usage: nai-avatar-preview <config.json> <worker.py> <pcm-one|tts-config-with---tts> <pcm-two|text-with---tts> <stream-audio-output.exe> <report-directory> [stop_at_device_ms]".into());
     }
     let config: Config =
         serde_json::from_slice(&read(&args[0], 65536)?).map_err(|_| "CONFIG_INVALID")?;

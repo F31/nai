@@ -3,7 +3,7 @@
 // peaks, memory, VRAM, A/V drift (not measured without avatar), cost and
 // failures.
 //
-// Starts the real `nai-v561-voice-workbench.exe` against an isolated data root
+// Starts the real `nai-workbench.exe` against an isolated data root
 // (so the host creates its default pure-voice audiocpp session profile), writes
 // a fixed authorized text library, authorizes it via the host command, starts
 // `live_begin_library`, then samples `live_inbox status` and
@@ -20,7 +20,7 @@
 //   --sample-ms <n>   inbox/catalog poll interval in ms (default 1000)
 //   --sys-ms <n>      memory/GPU sampling interval in ms (default 5000)
 //   --out <dir>       evidence dir (default target-windows/tmp/v61-p8-baseline)
-//   --exe <path>      desktop exe (default target-windows/build/debug/nai-v561-voice-workbench.exe)
+//   --exe <path>      desktop exe (default target-windows/build/debug/nai-workbench.exe)
 //   --library <dir>   reuse an existing authorized directory instead of writing fixed texts
 //   --data-root <dir> reuse an existing data root (default <out>/data)
 //   --keep-going      do not exit early on a hard failure
@@ -28,7 +28,7 @@
 //                     sys.jsonl, exe.stderr.log and baseline.json without
 //                     starting the workbench
 //
-// WebView2 extra args come from NAI_V561_WEBVIEW2_EXTRA_ARGS (e.g. --no-sandbox).
+// WebView2 extra args come from NAI_WEBVIEW2_EXTRA_ARGS (e.g. --no-sandbox).
 import {spawn, execFile, execFileSync} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -48,7 +48,7 @@ const seconds = Number(option('--seconds', '600'));
 const sampleMs = Number(option('--sample-ms', '1000'));
 const sysMs = Number(option('--sys-ms', '5000'));
 const out = path.resolve(option('--out', 'target-windows/tmp/v61-p8-baseline'));
-const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-v561-voice-workbench.exe'));
+const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-workbench.exe'));
 const libraryArg = option('--library', null);
 const dataRootArg = option('--data-root', null);
 const keepGoing = args.includes('--keep-going');
@@ -802,7 +802,7 @@ if (!fs.existsSync(exe)) {
 const port = await freePort();
 const profileDir = path.join(out, 'webview2-profile');
 fs.mkdirSync(profileDir, {recursive: true});
-const extraArgs = (process.env.NAI_V561_WEBVIEW2_EXTRA_ARGS || '').trim();
+const extraArgs = (process.env.NAI_WEBVIEW2_EXTRA_ARGS || '').trim();
 const startedAt = now();
 const stderrPath = path.join(out, 'exe.stderr.log');
 fs.writeFileSync(stderrPath, '', 'utf8');
@@ -837,7 +837,7 @@ let meta = {
 let stopReason = 'requested';
 
 try {
-  const target = await waitForTarget(port, t => (t.url || '').includes('v561-voice'), 30000);
+  const target = await waitForTarget(port, t => (t.url || '').includes('workbench'), 30000);
   try {
     const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
     meta.webview2 = {browser: version.Browser ?? null, userAgent: version['User-Agent'] ?? null};

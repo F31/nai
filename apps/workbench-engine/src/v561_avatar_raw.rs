@@ -199,7 +199,7 @@ mod tests {
     fn spawn(sender: &Sender) -> Probe {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let python =
-            std::env::var_os("NAI_V561_PYTHON").expect("set Python for native transport test");
+            std::env::var_os("NAI_AVATAR_PYTHON").expect("set Python for native transport test");
         let mut child = Command::new(python)
             .arg("-B")
             .arg(root.join("tests/v561/avatar_stream_pipe_child.py"))

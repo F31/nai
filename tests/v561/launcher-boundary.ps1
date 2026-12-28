@@ -6,9 +6,9 @@ $case = Join-Path $project "target-windows/v561-launcher-tests/$([guid]::NewGuid
 $runtime = Join-Path $case 'runtime'
 $root = Join-Path $case 'new-data'
 New-Item -ItemType Directory -Path $runtime -Force | Out-Null
-foreach ($missing in @('nai-v561-voice-workbench.exe', 'v561_live_control.exe', 'nai-v561-stream-audio-output.exe')) {
+foreach ($missing in @('nai-workbench.exe', 'v561_live_control.exe', 'nai-stream-audio-output.exe')) {
   $output = & pwsh -NoProfile -File $launcher -DataRoot $root -RuntimeDir $runtime 2>&1 | Out-String
-  if ($LASTEXITCODE -eq 0 -or $output -notmatch 'NAI_V561_PROGRAM_MISSING' -or $output -notmatch [regex]::Escape($missing)) {
+  if ($LASTEXITCODE -eq 0 -or $output -notmatch 'NAI_PROGRAM_MISSING' -or $output -notmatch [regex]::Escape($missing)) {
     throw "Unexpected launcher result for $missing. $output"
   }
   if (Test-Path -LiteralPath $root) { throw 'Launcher initialized data without a complete runtime.' }

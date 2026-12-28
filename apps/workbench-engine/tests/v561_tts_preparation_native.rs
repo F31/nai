@@ -60,7 +60,7 @@ fn native_tts_failure_and_busy_stop_do_not_prepare_visual() {
         std::fs::write(&fixture, serde_json::to_vec(&p).unwrap()).unwrap();
         let c = Controller::new(
             runtime.join("v561_live_control.exe"),
-            runtime.join("nai-v561-stream-audio-output.exe"),
+            runtime.join("nai-stream-audio-output.exe"),
             fixture,
             dir.join("session"),
         )

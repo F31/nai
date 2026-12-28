@@ -98,7 +98,7 @@ fn check_data_root(root: &Path, _config: &Value) -> ProbeCheck {
             "数据根",
             true,
             format!("缺少目录: {}", missing.join(", ")),
-            "运行 nai-v561-probe 的 open 流程创建目录，或手动创建 assets/logs/recordings",
+            "运行 nai-probe 的 open 流程创建目录，或手动创建 assets/logs/recordings",
         )
     }
 }

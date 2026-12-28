@@ -2,7 +2,7 @@
 // outline/paragraph attempts, vote/revoke/fallback/rollback state machine,
 // crash-restart persistence and knowledge isolation.
 //
-// Launches the real `nai-v561-voice-workbench.exe` against an isolated data
+// Launches the real `nai-workbench.exe` against an isolated data
 // root seeded (only) with the default root's `workbench.text_models` setting,
 // drives `story_skill` and companion commands through CDP, and records
 // whether the paragraph stage is closed or blocked by the configured model.
@@ -16,11 +16,11 @@
 //   node scripts/check-v561-p4-story-real.mjs --out target-windows/tmp/v61-p4-story-real
 // Options:
 //   --out <dir>         evidence dir (default target-windows/tmp/v61-p4-story-real)
-//   --exe <path>        desktop exe (default target-windows/build/debug/nai-v561-voice-workbench.exe)
+//   --exe <path>        desktop exe (default target-windows/build/debug/nai-workbench.exe)
 //   --model-db <path>   sqlite holding `workbench.text_models`
 //                       (default %LOCALAPPDATA%/nai-v561/nai.db)
 //
-// WebView2 extra args come from NAI_V561_WEBVIEW2_EXTRA_ARGS (e.g. --no-sandbox).
+// WebView2 extra args come from NAI_WEBVIEW2_EXTRA_ARGS (e.g. --no-sandbox).
 import {spawn, execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -33,10 +33,10 @@ const option = (name, fallback) => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
 const out = path.resolve(option('--out', 'target-windows/tmp/v61-p4-story-real'));
-const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-v561-voice-workbench.exe'));
+const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-workbench.exe'));
 const dataRoot = path.join(out, 'data');
 const modelDb = path.resolve(option('--model-db', path.join(process.env.LOCALAPPDATA || '', 'nai-v561', 'nai.db')));
-const extraArgs = (process.env.NAI_V561_WEBVIEW2_EXTRA_ARGS || '').trim();
+const extraArgs = (process.env.NAI_WEBVIEW2_EXTRA_ARGS || '').trim();
 
 const TOPIC = '夜航电台：灯塔守夜人与三封旧信';
 const PROMPT_A = '点题：守夜人决定在台风夜拆开第二封旧信';
@@ -262,7 +262,7 @@ async function launch(tag) {
     },
   });
   if (child.stderr) child.stderr.on('data', chunk => fs.appendFileSync(stderrPath, chunk));
-  const target = await waitForTarget(port, t => (t.url || '').includes('v561-voice'), 30000);
+  const target = await waitForTarget(port, t => (t.url || '').includes('workbench'), 30000);
   const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
   await waitForShell(cdp, 30000);
   return {tag, child, cdp, port, stderrPath};

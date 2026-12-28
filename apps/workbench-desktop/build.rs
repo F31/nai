@@ -1,7 +1,7 @@
 use std::{env, fs, path::PathBuf};
 fn main() {
-    println!("cargo:rerun-if-changed=v561-voice/tauri.conf.json");
-    println!("cargo:rerun-if-changed=../../target-windows/v561-voice-ui");
+    println!("cargo:rerun-if-changed=workbench/tauri.conf.json");
+    println!("cargo:rerun-if-changed=../../target-windows/workbench-ui");
     println!("cargo:rerun-if-changed=../../schemas/workbench/commands.json");
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest directory"));
     // Original source-generated icon, not a downloaded or unlicensed asset.
@@ -65,7 +65,7 @@ fn main() {
     let manifest_commands: &'static [&'static str] = Box::leak(commands.into_boxed_slice());
     tauri_build::try_build(
         tauri_build::Attributes::new()
-            .config_path("v561-voice/tauri.conf.json")
+            .config_path("workbench/tauri.conf.json")
             .app_manifest(tauri_build::AppManifest::new().commands(manifest_commands)),
     )
     .expect("build bootstrap ACL and assets");

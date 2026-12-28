@@ -156,12 +156,12 @@ mod child {
             let mut random = [0; 32];
             SystemRandom::new().fill(&mut random).unwrap();
             let hex = |data: &[u8]| data.iter().map(|b| format!("{b:02x}")).collect::<String>();
-            let name = format!(r"\\.\pipe\nai-v561-stream-{}", hex(&random));
+            let name = format!(r"\\.\pipe\nai-stream-{}", hex(&random));
             let token = [42; 32];
             let child = Reap(
                 Command::new(binary())
                     .args(["--pipe", &name])
-                    .env("NAI_V561_AUDIO_TOKEN", hex(&token))
+                    .env("NAI_AUDIO_TOKEN", hex(&token))
                     .stdin(Stdio::piped())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())

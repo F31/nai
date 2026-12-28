@@ -11,10 +11,10 @@ if (!$RuntimeDir) {
   $RuntimeDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'target-windows/build/debug'
 }
 $runtime = [IO.Path]::GetFullPath($RuntimeDir)
-$programs = @('nai-v561-voice-workbench.exe')
+$programs = @('nai-workbench.exe')
 foreach ($program in $programs) {
   if (!(Test-Path -LiteralPath (Join-Path $runtime $program) -PathType Leaf)) {
-    throw "NAI_V561_PROGRAM_MISSING: $program。请将完整音画程序放入同一运行目录。"
+    throw "NAI_PROGRAM_MISSING: $program。请将完整音画程序放入同一运行目录。"
   }
 }
 

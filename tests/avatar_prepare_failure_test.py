@@ -54,7 +54,7 @@ class PreparationFailureTest(unittest.TestCase):
                     'portrait_sha256':'ab'*32}), encoding='utf-8')
                 with patch.dict(sys.modules, {'flashhead_resident_backend':backend,
                         'avatar_compiled_warmup':warmup, 'avatar_control_output':control}), \
-                     patch.dict(os.environ, {'NAI_V561_AVATAR_TOKEN':key.hex()}), \
+                     patch.dict(os.environ, {'NAI_AVATAR_TOKEN':key.hex()}), \
                      patch.object(sys, 'argv', ['worker', '--config', str(config), '--raw-port', '1']), \
                      patch.object(sys, 'stderr', io.StringIO()):
                     self.assertEqual(worker.main(), 1)

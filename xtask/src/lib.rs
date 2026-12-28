@@ -117,7 +117,7 @@ fn workbench_checks(root: &Path) -> Result<(), String> {
     schema::node(root, &["scripts/workbench-commands.mjs", "--check"])?;
     schema::node(root, &["scripts/check-workbench-architecture.mjs"])?;
     println!(
-        "V5.6.1 engineering scope passed; acceptance remains tests/v561/registry.yaml (no complete product certification)"
+        "Workbench engineering scope passed; acceptance remains tests/v561/registry.yaml (no complete product certification)"
     );
     Ok(())
 }

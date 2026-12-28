@@ -8,8 +8,8 @@ test('AV workbench renders explicit actions and browser preview never invokes mo
  Module._resolveFilename=function(request,parent,isMain,options){if(request==='react')return reactPath;if(request==='react-dom/server')return serverPath;return oldResolve.call(this,request,parent,isMain,options);};
  for(const key of Object.keys(require.cache))if(key.startsWith(path.resolve('apps/workbench-desktop/ui')+path.sep))delete require.cache[key];
  try{
-  const file=path.resolve('apps/workbench-desktop/ui/v561-voice.tsx');
-  const source=fs.readFileSync(file,'utf8').replace("import './v561-voice.css';",'').replace(/^createRoot\(.*$/m,'');
+  const file=path.resolve('apps/workbench-desktop/ui/workbench.tsx');
+  const source=fs.readFileSync(file,'utf8').replace("import './workbench.css';",'').replace(/^createRoot\(.*$/m,'');
   const compiled=new Module(file);compiled.filename=file;compiled.paths=Module._nodeModulePaths(path.dirname(file));
   const React=require('react');
   const ownRequire=Module.prototype.require.bind(compiled);

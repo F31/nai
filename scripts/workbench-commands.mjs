@@ -2,7 +2,7 @@
 // 工作台命令目录（`schemas/workbench/commands.json`）的加载、校验与派生。
 //
 // 单一真源：命令名、所属域、所需权限、Cargo 目标与 UI 入口只写在目录里；
-// `apps/workbench-desktop/build.rs` 从目录派生 manifest，`permissions/v561-voice.toml`
+// `apps/workbench-desktop/build.rs` 从目录派生 manifest，`permissions/workbench.toml`
 // 的手工权限块由本脚本 `--write` 生成（`--check` 只校验漂移），架构守卫在校验时对照目录。
 //
 // 用法：
@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const CATALOG_PATH = 'schemas/workbench/commands.json';
-export const PERMISSIONS_PATH = 'apps/workbench-desktop/permissions/v561-voice.toml';
+export const PERMISSIONS_PATH = 'apps/workbench-desktop/permissions/workbench.toml';
 
 function isNonEmptyString(value) {
   return typeof value === 'string' && value.trim().length > 0;
@@ -104,7 +104,7 @@ function tomlString(value) {
   return JSON.stringify(value);
 }
 
-/** 由目录渲染 `permissions/v561-voice.toml` 的手工权限内容。 */
+/** 由目录渲染 `permissions/workbench.toml` 的手工权限内容。 */
 export function renderPermissionsToml(catalog) {
   return manualPermissionBlocks(catalog)
     .map(block => [

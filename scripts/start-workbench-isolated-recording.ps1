@@ -68,7 +68,7 @@ if ($LocalMediaFixture -or $LoopbackMediaPort) {
 } else {
 $allowedSources = @('window_capture', 'wasapi_process_output_capture', 'scene')
 $diagnosticTitle = 'nai V5.6.1 - local AV diagnostic'
-$diagnosticExe = 'nai-v561-av-diagnostic.exe'
+$diagnosticExe = 'nai-av-diagnostic.exe'
 foreach ($source in $scene.sources) {
     if ($source.id -notin $allowedSources) { throw 'Only the public window and its process audio are permitted.' }
     if ($source.id -eq 'scene') { continue }

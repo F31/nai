@@ -27,8 +27,8 @@ test('native shell keeps safety controls enabled while browser previews disable 
     for (const native of [true, false]) {
       global.window = native ? { __TAURI__: { core: { invoke() { throw Error('render must not call models'); } } } } : {};
       for (const key of Object.keys(require.cache)) if (key.startsWith(UI + path.sep)) delete require.cache[key];
-      const file = path.join(UI, 'v561-voice.tsx');
-      const source = fs.readFileSync(file, 'utf8').replace("import './v561-voice.css';", '').replace(/^createRoot\(.*$/m, '');
+      const file = path.join(UI, 'workbench.tsx');
+      const source = fs.readFileSync(file, 'utf8').replace("import './workbench.css';", '').replace(/^createRoot\(.*$/m, '');
       const m = new Module(file);
       m.filename = file;
       m.paths = Module._nodeModulePaths(path.dirname(file));

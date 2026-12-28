@@ -168,7 +168,7 @@ fn play_scoped(
     }
     operation.check()?;
     if !binary.is_absolute()
-        || binary.file_name().and_then(|n| n.to_str()) != Some("nai-v561-audio-output.exe")
+        || binary.file_name().and_then(|n| n.to_str()) != Some("nai-audio-output.exe")
         || !binary.is_file()
         || samples.is_empty()
         || samples.len() > 480000
@@ -188,7 +188,7 @@ fn play_scoped(
         .fill(&mut *random)
         .map_err(|_| Error::IoFailed)?;
     let hex = |data: &[u8]| data.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    let name = format!(r"\\.\pipe\nai-v561-audio-{}", hex(&random[..32]));
+    let name = format!(r"\\.\pipe\nai-audio-{}", hex(&random[..32]));
     let epoch = bound_epoch
         .unwrap_or(u64::from_le_bytes(random[..8].try_into().map_err(|_| Error::IoFailed)?) | 1);
     let token = Zeroizing::new(random[32..].to_vec());
@@ -203,7 +203,7 @@ fn play_scoped(
     command
         .arg("--pipe")
         .arg(&name)
-        .env("NAI_V561_AUDIO_TOKEN", hex(&token))
+        .env("NAI_AUDIO_TOKEN", hex(&token))
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

@@ -17,7 +17,7 @@ $RuntimeDir = [IO.Path]::GetFullPath($RuntimeDir)
 foreach ($path in @($DataRoot, $RuntimeDir)) {
   if ($path -eq [IO.Path]::GetPathRoot($path)) { throw "拒绝删除根目录: $path" }
 }
-$names = @('nai-workbench-desktop', 'nai-foundation-engine', 'nai-workbench-engine', 'nai-public-output-keeper', 'nai-v561-probe')
+$names = @('nai-workbench-desktop', 'nai-foundation-engine', 'nai-workbench-engine', 'nai-public-output-keeper', 'nai-probe')
 foreach ($name in $names) {
   $processes = Get-Process -Name $name -ErrorAction SilentlyContinue
   if ($processes) {

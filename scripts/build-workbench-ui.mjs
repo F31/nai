@@ -6,7 +6,7 @@ import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const args=process.argv.slice(2);
-if(args.length&&!(args.length===2&&args[0]==='--deps-root'))throw Error('usage: build-v561-voice.mjs [--deps-root existing-workspace]');
+if(args.length&&!(args.length===2&&args[0]==='--deps-root'))throw Error('usage: build-workbench-ui.mjs [--deps-root existing-workspace]');
 const deps=path.resolve(args[1]??root),app=createRequire(path.join(deps,'apps/workbench-desktop/package.json'));
 const contracts=createRequire(path.join(deps,'packages/contracts-ts/package.json'));
 const renderer=createRequire(app.resolve('react-dom/client'));
@@ -22,12 +22,12 @@ const tsconfig={...source,compilerOptions:{...source.compilerOptions,types:[],ba
  'react':[path.join(typesReact,'index.d.ts')],'react/*':[path.join(typesReact,'*')],
  'react-dom/*':[path.join(typesDom,'*')],
  '@bufbuild/protobuf/wire':[wireTypes]
-}},include:[path.join(root,'apps/workbench-desktop/ui/v561-voice.tsx')]};
+}},include:[path.join(root,'apps/workbench-desktop/ui/workbench.tsx')]};
 const configFile=path.join(stage,'tsconfig.json');await writeFile(configFile,JSON.stringify(tsconfig));
 const checked=spawnSync(process.execPath,[app.resolve('typescript/bin/tsc'),'--noEmit','-p',configFile],{stdio:'inherit'});
 if(checked.error)throw checked.error;if(checked.status!==0)process.exit(checked.status??1);
 const {build}=await import(pathToFileURL(app.resolve('vite')).href);
-const config=(await import(pathToFileURL(path.join(root,'apps/workbench-desktop/vite.v561-voice.config.mjs')).href)).default;
+const config=(await import(pathToFileURL(path.join(root,'apps/workbench-desktop/vite.workbench.config.mjs')).href)).default;
 const output=path.resolve(config.root,config.build.outDir),target=path.join(root,'target-windows');
 if(!output.startsWith(target+path.sep))throw Error('build output must stay under project target-windows');
 await build({...config,configFile:false,plugins:[{name:'one-runtime-and-wire',enforce:'pre',resolveId(id){

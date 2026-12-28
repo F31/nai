@@ -33,7 +33,7 @@ fn actual_four_sentence_experience() {
     let artifacts = PathBuf::from(std::env::var_os("NAI_LIVE_ARTIFACTS").expect("artifacts"));
     let controller = Controller::new(
         runtime.join("v561_live_control.exe"),
-        runtime.join("nai-v561-stream-audio-output.exe"),
+        runtime.join("nai-stream-audio-output.exe"),
         profile,
         artifacts.clone(),
     )

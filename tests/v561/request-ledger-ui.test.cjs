@@ -55,7 +55,7 @@ test('runs page embeds the request ledger and the ledger only reads the existing
   const ops = fs.readFileSync(path.join(UI, 'night', 'pages-ops.tsx'), 'utf8');
   const ledger = fs.readFileSync(path.join(UI, 'night', 'ledger.tsx'), 'utf8');
   const core = fs.readFileSync(path.join(UI, 'night', 'core.tsx'), 'utf8');
-  const rust = fs.readFileSync(path.join(BIN, 'v561_voice_workbench.rs'), 'utf8');
+  const rust = fs.readFileSync(path.join(BIN, 'workbench.rs'), 'utf8');
 
   assert.match(ops, /import \{ RequestLedger \} from '\.\/ledger';/);
   const runs = ops.slice(ops.indexOf('export function RunsPage'), ops.indexOf("const PLATFORM_NOTE"));

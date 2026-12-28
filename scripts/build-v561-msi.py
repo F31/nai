@@ -12,7 +12,7 @@ import uuid
 
 
 PROGRAMS = (
-    "nai-v561-voice-workbench.exe",
+    "nai-workbench.exe",
 )
 PRODUCT = uuid.UUID("60695bba-9018-49dc-8ab4-c72511679e69")
 
@@ -90,7 +90,7 @@ def build(runtime, output, compression="lzx"):
     cab = cabinet_type("nai.cab")
     root = msilib.Directory(db, cab, None, str(runtime), "TARGETDIR", "SourceDir")
     local = msilib.Directory(db, cab, root, ".", "LocalAppDataFolder", ".")
-    destination = msilib.Directory(db, cab, local, ".", "INSTALLDIR", "NAIVOICE|nai-v561-voice-programs")
+    destination = msilib.Directory(db, cab, local, ".", "INSTALLDIR", "NAIVOICE|nai-voice-programs")
     msilib.Directory(db, cab, root, ".", "ProgramMenuFolder", ".")
     feature = msilib.Feature(db, "Workbench", product, None, 1)
     feature.set_current()

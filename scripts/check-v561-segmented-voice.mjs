@@ -8,7 +8,7 @@ import {Command, Request, Event, Kind} from '../packages/contracts-ts/src/genera
 // Explicit local playback only. Run from repo root with Node 22 --experimental-transform-types.
 const mode = process.argv[2];
 assert.ok(process.platform === 'win32' && ['complete', 'stop', 'cancel'].includes(mode));
-const bin = resolve('target-windows/build/debug/nai-v561-voice-workbench.exe');
+const bin = resolve('target-windows/build/debug/nai-workbench.exe');
 const dir = await mkdtemp(resolve('target-windows/tmp/voice-segments-'));
 const config = join(dir, 'tts.json');
 await writeFile(config, JSON.stringify({

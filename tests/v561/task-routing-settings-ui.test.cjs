@@ -140,7 +140,7 @@ test('models task tab and system settings render the read-only blocks without ne
 });
 
 test('walkthrough asserts the new settings blocks and no longer treats task routing as a placeholder', () => {
-  const pages = fs.readFileSync(path.join('scripts', 'check-v561-pages.mjs'), 'utf8');
+  const pages = fs.readFileSync(path.join('scripts', 'check-workbench-pages.mjs'), 'utf8');
   assert.doesNotMatch(pages, /\{label: '任务分配', off:/);
   assert.match(pages, /settings block missing/);
   for (const needle of ['快捷键', 'Alt+M', '仅此一项键盘快捷键', '数据位置', '--data-root']) {

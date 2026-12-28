@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // V6.1 P3 private-trial (语音彩排 / 策略试算) evidence on the real host.
 //
-// Drives the real `nai-v561-voice-workbench.exe` against an isolated data root
+// Drives the real `nai-workbench.exe` against an isolated data root
 // through the private-trial command family that no earlier real-host script
 // covered: `trial_enter` / `trial_status` / `trial_control`
 // (`ask`, `displayed`, `preview_faq`, `confirm_faq`, `speak`, `speak_faq`,
@@ -27,10 +27,10 @@
 //   node scripts/check-v561-p3-trial-real.mjs --out target-windows/tmp/v61-p3-trial-real
 // Options:
 //   --out <dir>       evidence dir (recreated fresh; default target-windows/tmp/v61-p3-trial-real)
-//   --exe <path>      desktop exe (default target-windows/build/debug/nai-v561-voice-workbench.exe)
+//   --exe <path>      desktop exe (default target-windows/build/debug/nai-workbench.exe)
 //   --data-root <dir> isolated data root (default <out>/data)
 //
-// Requires the local TTS service and NAI_V561_WEBVIEW2_EXTRA_ARGS=--no-sandbox
+// Requires the local TTS service and NAI_WEBVIEW2_EXTRA_ARGS=--no-sandbox
 // in environments that need it.
 import {spawn, execFileSync} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -44,7 +44,7 @@ const option = (name, fallback) => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
 const out = path.resolve(option('--out', 'target-windows/tmp/v61-p3-trial-real'));
-const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-v561-voice-workbench.exe'));
+const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-workbench.exe'));
 const dataRoot = path.resolve(option('--data-root', path.join(out, 'data')));
 const activityPath = path.join(out, 'activity.ndjson');
 
@@ -431,7 +431,7 @@ async function launchHost() {
   fs.mkdirSync(profileDir, {recursive: true});
   const stderrPath = path.join(out, 'exe.stderr.log');
   fs.writeFileSync(stderrPath, '', 'utf8');
-  const extraArgs = (process.env.NAI_V561_WEBVIEW2_EXTRA_ARGS || '').trim();
+  const extraArgs = (process.env.NAI_WEBVIEW2_EXTRA_ARGS || '').trim();
   const child = spawn(exe, ['--data-root', dataRoot], {
     stdio: ['ignore', 'ignore', 'pipe'],
     env: {
@@ -444,7 +444,7 @@ async function launchHost() {
   if (child.stderr) child.stderr.on('data', chunk => fs.appendFileSync(stderrPath, chunk));
   const info = {child, debugPort, stderrPath, exitInfo: null, spawnedAt: now()};
   child.on('exit', (code, signal) => { info.exitInfo = {code, signal, at: now()}; });
-  const target = await waitForTarget(debugPort, t => (t.url || '').includes('v561-voice'), 40000);
+  const target = await waitForTarget(debugPort, t => (t.url || '').includes('workbench'), 40000);
   cdp = await Cdp.connect(target.webSocketDebuggerUrl);
   await waitForShell(cdp, 30000);
   await sleep(500);

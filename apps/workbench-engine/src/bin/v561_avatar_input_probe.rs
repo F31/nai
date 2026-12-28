@@ -20,7 +20,7 @@ fn read(path: &str, limit: u64) -> Result<Vec<u8>, String> {
 fn run() -> Result<(), String> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     if !(4..=5).contains(&args.len()) {
-        return Err("usage: nai-v561-avatar-input-probe <tts-config> <text> <block-frames-from-ready> <report.json> [verified-output.pcm]".into());
+        return Err("usage: nai-avatar-input-probe <tts-config> <text> <block-frames-from-ready> <report.json> [verified-output.pcm]".into());
     }
     let config = serde_json::from_slice(&read(&args[0], 32768)?).map_err(|_| "CONFIG_INVALID")?;
     let text = String::from_utf8(read(&args[1], 8192)?).map_err(|_| "TEXT_INVALID")?;

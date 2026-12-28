@@ -1,0 +1,1 @@
+{"identifier": "workbench", "windows": ["main"], "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "allow-voice-control", "allow-knowledge-import", "allow-video-catalog", "allow-private-trial"]}

@@ -87,12 +87,12 @@ mod windows {
             return Err(());
         }
         let suffix = args[1]
-            .strip_prefix(r"\\.\pipe\nai-v561-audio-")
+            .strip_prefix(r"\\.\pipe\nai-audio-")
             .ok_or(())?;
         if suffix.len() != 64 || !suffix.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(());
         }
-        let secret = Zeroizing::new(std::env::var("NAI_V561_AUDIO_TOKEN").map_err(|_| ())?);
+        let secret = Zeroizing::new(std::env::var("NAI_AUDIO_TOKEN").map_err(|_| ())?);
         if secret.len() != 64 || !secret.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(());
         }

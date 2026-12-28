@@ -11,7 +11,7 @@ fn main() {
             "--data-root" => data_root = args.next(),
             "--strict" => strict = true,
             "--help" | "-h" => {
-                println!("usage: nai-v561-probe --data-root <path> [--strict]");
+                println!("usage: nai-probe --data-root <path> [--strict]");
                 return;
             }
             other => {
@@ -21,7 +21,7 @@ fn main() {
         }
     }
     let Some(data_root) = data_root else {
-        eprintln!("usage: nai-v561-probe --data-root <path> [--strict]");
+        eprintln!("usage: nai-probe --data-root <path> [--strict]");
         std::process::exit(2);
     };
     let root = match V561DataRoot::open(&data_root) {

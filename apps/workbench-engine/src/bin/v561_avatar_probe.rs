@@ -7,7 +7,7 @@ use std::{io::Read, path::Path};
 
 fn run(args: &[String]) -> Result<(), String> {
     if args.len() != 4 {
-        return Err("usage: nai-v561-avatar-probe <config.json> <worker.py> <pcm-s16le-24khz> <report-directory>".into());
+        return Err("usage: nai-avatar-probe <config.json> <worker.py> <pcm-s16le-24khz> <report-directory>".into());
     }
     let mut raw = Vec::new();
     std::fs::File::open(&args[0])

@@ -36,7 +36,7 @@ class ClockWindowTests(unittest.TestCase):
         finally: transport.abort()
 
     def test_missing_audio_executor_is_not_success(self):
-        transport=self.open(audio=str(Path(os.environ['NAI_AUDIO_OUTPUT']).parent/'missing'/'nai-v561-audio-output.exe'))
+        transport=self.open(audio=str(Path(os.environ['NAI_AUDIO_OUTPUT']).parent/'missing'/'nai-audio-output.exe'))
         try:
             with self.assertRaises((OSError,RuntimeError,TimeoutError)):
                 self.frames(transport)

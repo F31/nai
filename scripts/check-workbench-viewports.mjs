@@ -4,11 +4,11 @@
 // safety-control reachability at the viewport set required by P8 task 9.1.
 //
 // Usage:
-//   node scripts/check-v561-viewports.mjs --host browser
-//   node scripts/check-v561-viewports.mjs --host webview2
-//   node scripts/check-v561-viewports.mjs --host both
+//   node scripts/check-workbench-viewports.mjs --host browser
+//   node scripts/check-workbench-viewports.mjs --host webview2
+//   node scripts/check-workbench-viewports.mjs --host both
 // Options: --dist <dir> --out <dir> --exe <path> --json <path>
-// WebView2 extra browser args: set NAI_V561_WEBVIEW2_EXTRA_ARGS (e.g. --no-sandbox
+// WebView2 extra browser args: set NAI_WEBVIEW2_EXTRA_ARGS (e.g. --no-sandbox
 // in non-interactive sessions where the WebView2 sandbox stalls before navigation).
 import {spawn, execFileSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -23,9 +23,9 @@ const option = (name, fallback) => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
 const host = option('--host', 'browser');
-const dist = path.resolve(option('--dist', 'target-windows/v561-voice-ui'));
+const dist = path.resolve(option('--dist', 'target-windows/workbench-ui'));
 const out = path.resolve(option('--out', 'target-windows/tmp/v561-p8-viewports'));
-const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-v561-voice-workbench.exe'));
+const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-workbench.exe'));
 const jsonOut = option('--json', path.join(out, 'results.json'));
 
 const scenarios = [
@@ -149,7 +149,7 @@ function serveDist(root) {
       try {
         const url = new URL(req.url, 'http://127.0.0.1');
         let rel = decodeURIComponent(url.pathname);
-        if (rel === '/') rel = '/v561-voice.html';
+        if (rel === '/') rel = '/workbench.html';
         const file = path.resolve(root, '.' + rel);
         if (!file.startsWith(root + path.sep) && file !== root) {
           res.writeHead(403);
@@ -344,7 +344,7 @@ async function runOnCdp(cdp, url, hostLabel, results) {
 async function runBrowser(results) {
   const {server, port: httpPort} = await serveDist(dist);
   const port = await freePort();
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nai-v561-viewport-'));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nai-viewport-'));
   const child = spawn(chromeExecutable(), [
     '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     '--disable-extensions', '--hide-scrollbars', `--user-data-dir=${profile}`,
@@ -355,7 +355,7 @@ async function runBrowser(results) {
     const version = await browserVersion(port);
     const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
     try {
-      const exceptions = await runOnCdp(cdp, `http://127.0.0.1:${httpPort}/v561-voice.html`, 'browser', results);
+      const exceptions = await runOnCdp(cdp, `http://127.0.0.1:${httpPort}/workbench.html`, 'browser', results);
       await cdp.evaluate(`(() => {
         window.dispatchEvent(new KeyboardEvent('keydown', {key: 'm', code: 'KeyM', altKey: true, bubbles: true, cancelable: true}));
         return true;
@@ -397,8 +397,8 @@ async function runWebView2(results) {
   fs.mkdirSync(root, {recursive: true});
   // Headless/non-interactive sessions can stall the WebView2 sandbox before
   // the page navigates; callers may pass extra browser args (e.g. --no-sandbox)
-  // via NAI_V561_WEBVIEW2_EXTRA_ARGS without changing the measured app.
-  const extraArgs = (process.env.NAI_V561_WEBVIEW2_EXTRA_ARGS || '').trim();
+  // via NAI_WEBVIEW2_EXTRA_ARGS without changing the measured app.
+  const extraArgs = (process.env.NAI_WEBVIEW2_EXTRA_ARGS || '').trim();
   const child = spawn(exe, [], {
     stdio: 'ignore',
     env: {
@@ -412,11 +412,11 @@ async function runWebView2(results) {
     exit = {code, signal};
   });
   try {
-    const target = await waitForTarget(port, t => t.type === 'page' && (t.url || '').includes('v561-voice'), 30000);
+    const target = await waitForTarget(port, t => t.type === 'page' && (t.url || '').includes('workbench'), 30000);
     const version = await browserVersion(port);
     const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
     try {
-      const url = (target.url || '').includes('v561-voice') ? target.url : null;
+      const url = (target.url || '').includes('workbench') ? target.url : null;
       const exceptions = await runOnCdp(cdp, url, 'webview2', results);
       return {host: 'webview2', status: exit ? 'failed' : 'completed', browserVersion: version, exceptions, targetUrl: target.url};
     } finally {

@@ -63,7 +63,7 @@ pub(crate) fn command(
         .env("TORCHINDUCTOR_CACHE_DIR", config.temp_dir.join("inductor"))
         .env("TORCH_EXTENSIONS_DIR", config.temp_dir.join("extensions"))
         .env(
-            "NAI_V561_AVATAR_TOKEN",
+            "NAI_AVATAR_TOKEN",
             token.iter().map(|b| format!("{b:02x}")).collect::<String>(),
         )
         .arg(script)

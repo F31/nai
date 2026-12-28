@@ -25,12 +25,12 @@
 //   node scripts/check-v561-p3-llm-real.mjs --out target-windows/tmp/v61-p3-llm-real
 // Options:
 //   --out <dir>        evidence dir (recreated fresh; default target-windows/tmp/v61-p3-llm-real)
-//   --exe <path>       desktop exe (default target-windows/build/debug/nai-v561-voice-workbench.exe)
+//   --exe <path>       desktop exe (default target-windows/build/debug/nai-workbench.exe)
 //   --model-db <path>  sqlite holding `workbench.text_models` (default %LOCALAPPDATA%/nai-v561/nai.db)
 //   --attempts <n>     max attempts per model scenario (default 3)
 //
 // Requires the local TTS service (http://127.0.0.1:8080/health) and
-// NAI_V561_WEBVIEW2_EXTRA_ARGS=--no-sandbox in environments that need it.
+// NAI_WEBVIEW2_EXTRA_ARGS=--no-sandbox in environments that need it.
 import {spawn, execFileSync} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -44,13 +44,13 @@ const option = (name, fallback) => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
 const out = path.resolve(option('--out', 'target-windows/tmp/v61-p3-llm-real'));
-const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-v561-voice-workbench.exe'));
+const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-workbench.exe'));
 const dataRoot = path.join(out, 'data');
 const modelDb = path.resolve(option('--model-db', path.join(process.env.LOCALAPPDATA || '', 'nai-v561', 'nai.db')));
 const MAX_ATTEMPTS = Math.max(1, Math.min(4, Number(option('--attempts', '3')) || 3));
 const portFile = path.join(out, 'event_port.txt');
 const stderrPath = path.join(out, 'exe.stderr.log');
-const extraArgs = (process.env.NAI_V561_WEBVIEW2_EXTRA_ARGS || '').trim();
+const extraArgs = (process.env.NAI_WEBVIEW2_EXTRA_ARGS || '').trim();
 
 const FREE_CHAT_LINES = ['晚上好呀', '今天过得怎么样呀', '晚上好，你来啦', '今晚开心吗'];
 const BUSINESS_LINES = ['这个套餐多少钱呀', '你们家的会员卡怎么收费', '店里的优惠活动怎么参加', '你们有会员折扣吗'];
@@ -273,7 +273,7 @@ async function waitForTarget(port, timeoutMs) {
   while (now() < deadline) {
     try {
       const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-      const target = targets.find(t => t.type === 'page' && (t.url || '').includes('v561-voice'));
+      const target = targets.find(t => t.type === 'page' && (t.url || '').includes('workbench'));
       if (target && target.webSocketDebuggerUrl) return target;
     } catch (error) {
       lastError = String(error?.message || error);

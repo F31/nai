@@ -49,7 +49,7 @@ fn cached_stop_fresh_reply_resume_lower_bound() {
     }));
     let c = Controller::new(
         runtime.join("v561_live_control.exe"),
-        runtime.join("nai-v561-stream-audio-output.exe"),
+        runtime.join("nai-stream-audio-output.exe"),
         profile,
         dir.clone(),
     )

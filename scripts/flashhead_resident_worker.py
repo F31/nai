@@ -24,7 +24,7 @@ def main():
     if args.config.stat().st_size > 65536:
         return 1
     config = json.loads(args.config.read_text(encoding='utf-8'))
-    token = bytes.fromhex(os.environ.pop('NAI_V561_AVATAR_TOKEN'))
+    token = bytes.fromhex(os.environ.pop('NAI_AVATAR_TOKEN'))
     if len(token) != 32:
         return 1
     owner = Owner(config['timeout_ms'] / 1000)

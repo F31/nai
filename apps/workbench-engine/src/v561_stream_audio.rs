@@ -469,7 +469,7 @@ fn run_source(
         || !std::env::current_exe().is_ok_and(|path| path == binary)
             && !matches!(
                 binary.file_name().and_then(|s| s.to_str()),
-                Some("nai-v561-stream-audio-output.exe" | "nai-v561-voice-workbench.exe")
+                Some("nai-stream-audio-output.exe" | "nai-workbench.exe")
             )
         || !binary.is_file()
         || options.capacity_samples < 4800
@@ -508,7 +508,7 @@ fn run_source(
         .fill(&mut *secret)
         .map_err(|_| Error::IoFailed)?;
     let hex = |data: &[u8]| data.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    let pipe_name = format!(r"\\.\pipe\nai-v561-stream-{}", hex(&secret[..32]));
+    let pipe_name = format!(r"\\.\pipe\nai-stream-{}", hex(&secret[..32]));
     let epoch = bound_epoch
         .unwrap_or(u64::from_le_bytes(secret[..8].try_into().map_err(|_| Error::IoFailed)?) | 1);
     let key = hmac::Key::new(hmac::HMAC_SHA256, &secret[32..]);
@@ -522,7 +522,7 @@ fn run_source(
     let child = command
         .arg("--pipe")
         .arg(&pipe_name)
-        .env("NAI_V561_AUDIO_TOKEN", hex(&secret[32..]))
+        .env("NAI_AUDIO_TOKEN", hex(&secret[32..]))
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::inherit())

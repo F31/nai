@@ -182,7 +182,7 @@ impl Session {
             || !std::env::current_exe().is_ok_and(|path| path == binary)
                 && !matches!(
                     binary.file_name().and_then(|n| n.to_str()),
-                    Some("nai-v561-stream-audio-output.exe" | "nai-v561-voice-workbench.exe")
+                    Some("nai-stream-audio-output.exe" | "nai-workbench.exe")
                 )
             || !binary.is_file()
             || !(1..=nai_media_core::continuous_audio::MAX_SCRIPT_SEGMENTS).contains(&sentences)
@@ -344,7 +344,7 @@ impl Link {
             .fill(&mut *secret)
             .map_err(|_| Error::IoFailed)?;
         let hex = |b: &[u8]| b.iter().map(|v| format!("{v:02x}")).collect::<String>();
-        let name = format!(r"\\.\pipe\nai-v561-stream-{}", hex(&secret[..32]));
+        let name = format!(r"\\.\pipe\nai-stream-{}", hex(&secret[..32]));
         let epoch = u64::from_le_bytes(secret[..8].try_into().map_err(|_| Error::IoFailed)?) | 1;
         let mut command = std::process::Command::new(binary);
         command.env_clear();
@@ -356,7 +356,7 @@ impl Link {
         let spawn_began = Instant::now();
         let mut child = command
             .args(["--pipe", &name])
-            .env("NAI_V561_AUDIO_TOKEN", hex(&secret[32..]))
+            .env("NAI_AUDIO_TOKEN", hex(&secret[32..]))
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // V6.1 live-director / live-interaction evidence on the real desktop host.
 //
-// Starts the real `nai-v561-voice-workbench.exe` against an isolated data root
+// Starts the real `nai-workbench.exe` against an isolated data root
 // and, because no external danmaku collector is running on this machine, hosts
 // a local TCP v1 event source on loopback and points the host's subscription
 // bridge at it through `NAI_DANMAKU_EVENT_PORT_FILE` (the same port-file
@@ -20,11 +20,11 @@
 //   node scripts/check-v561-p3-bridge-real.mjs --out target-windows/tmp/v61-p3-bridge-real
 // Options:
 //   --out <dir>       evidence dir (recreated fresh; default target-windows/tmp/v61-p3-bridge-real)
-//   --exe <path>      desktop exe (default target-windows/build/debug/nai-v561-voice-workbench.exe)
+//   --exe <path>      desktop exe (default target-windows/build/debug/nai-workbench.exe)
 //   --data-root <dir> isolated data root (default <out>/data)
 //
 // Requires the local TTS service (http://127.0.0.1:8080/health) and
-// NAI_V561_WEBVIEW2_EXTRA_ARGS=--no-sandbox in environments that need it.
+// NAI_WEBVIEW2_EXTRA_ARGS=--no-sandbox in environments that need it.
 import {spawn, execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -36,7 +36,7 @@ const option = (name, fallback) => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
 const out = path.resolve(option('--out', 'target-windows/tmp/v61-p3-bridge-real'));
-const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-v561-voice-workbench.exe'));
+const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-workbench.exe'));
 const dataRoot = path.resolve(option('--data-root', path.join(out, 'data')));
 const portFile = path.join(out, 'event_port.txt');
 const stderrPath = path.join(out, 'exe.stderr.log');
@@ -417,7 +417,7 @@ async function main() {
   const debugPort = await freePort();
   const profileDir = path.join(out, 'webview2-profile');
   fs.mkdirSync(profileDir, {recursive: true});
-  const extraArgs = (process.env.NAI_V561_WEBVIEW2_EXTRA_ARGS || '').trim();
+  const extraArgs = (process.env.NAI_WEBVIEW2_EXTRA_ARGS || '').trim();
   const child = spawn(exe, ['--data-root', dataRoot], {
     stdio: ['ignore', 'ignore', 'pipe'],
     env: {
@@ -434,7 +434,7 @@ async function main() {
   family.childPid = child.pid;
 
   try {
-    const target = await waitForTarget(debugPort, t => (t.url || '').includes('v561-voice'), 40000);
+    const target = await waitForTarget(debugPort, t => (t.url || '').includes('workbench'), 40000);
     cdp = await Cdp.connect(target.webSocketDebuggerUrl);
     await waitForShell(cdp, 30000);
     await sleep(600);

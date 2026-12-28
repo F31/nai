@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "cargo_target": "nai-v561-voice-workbench",
-  "source": "apps/workbench-desktop/src/bin/v561_voice_workbench.rs",
+  "cargo_target": "nai-workbench",
+  "source": "apps/workbench-desktop/src/bin/workbench.rs",
   "permissions": [
     {
       "identifier": "allow-voice-control",

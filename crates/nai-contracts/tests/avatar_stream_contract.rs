@@ -59,8 +59,8 @@ fn rust_signed_inputs_python_consumption_rust_eos() {
     let source = dir.join("rust-requests.pb");
     let response = dir.join("python-eos.pb");
     std::fs::write(&source, bytes).unwrap();
-    let python = std::env::var_os("NAI_V561_PYTHON")
-        .expect("set NAI_V561_PYTHON for actual cross-language test");
+    let python = std::env::var_os("NAI_AVATAR_PYTHON")
+        .expect("set NAI_AVATAR_PYTHON for actual cross-language test");
     assert!(
         std::process::Command::new(python)
             .arg("-B")

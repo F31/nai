@@ -35,7 +35,7 @@ def main():
         ('TRITON_CACHE_DIR','triton'),('MPLCONFIGDIR','matplotlib'),('TORCHINDUCTOR_CACHE_DIR','inductor'),('TORCH_EXTENSIONS_DIR','extensions')]:env[name]=str(temp/folder)
     env.update(HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1',USE_TF='0',MPLBACKEND='Agg',PYTHONDONTWRITEBYTECODE='1',
         PYTHONPATH=os.pathsep.join(config['dependency_dirs']+[config['upstream_dir']]))
-    key=secrets.token_bytes(32);env['NAI_V561_AVATAR_TOKEN']=key.hex()
+    key=secrets.token_bytes(32);env['NAI_AVATAR_TOKEN']=key.hex()
     listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen(1);listener.settimeout(4)
     log=args.report.with_suffix('.worker.log').open('xb')
     child=subprocess.Popen([config['python'],'-B',str(ROOT/'scripts/flashhead_stream_worker.py'),'--config',str(args.config),

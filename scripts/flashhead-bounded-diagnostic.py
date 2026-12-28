@@ -182,7 +182,7 @@ def main():
                 raise RuntimeError('requested compilation is disabled or component is not wrapped')
             if args.face_crop:
                 import tempfile
-                with tempfile.TemporaryDirectory(prefix='nai-v561-face-', dir=args.output.parent) as temp:
+                with tempfile.TemporaryDirectory(prefix='nai-face-', dir=args.output.parent) as temp:
                     portrait_path = Path(temp) / 'portrait.png'
                     portrait.save(portrait_path, format='PNG')
                     get_base_data(pipeline, cond_image_path_or_dir=str(portrait_path), base_seed=42, use_face_crop=False)

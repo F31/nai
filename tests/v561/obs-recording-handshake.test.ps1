@@ -31,7 +31,7 @@ Remove-Item -LiteralPath "$dir/native/obs.ready"
 $arguments.CaptureAvDiagnostic=$true
 Reject 'workbench sources in diagnostic mode'
 foreach ($source in $scene.sources) {
-    $source.settings.window='nai V5.6.1 - local AV diagnostic:minifb_window:nai-v561-av-diagnostic.exe'
+    $source.settings.window='nai V5.6.1 - local AV diagnostic:minifb_window:nai-av-diagnostic.exe'
     $source.settings.priority=1
 }
 Save-Scene
@@ -39,7 +39,7 @@ Save-Scene
 $scene.sources[0].settings.priority=0;Save-Scene;Reject 'window class fallback'
 $scene.sources[0].settings.priority=1
 $audioTarget=$scene.sources[1].settings.window
-$scene.sources[1].settings.window='different:minifb_window:nai-v561-av-diagnostic.exe';Save-Scene;Reject 'different audio target'
+$scene.sources[1].settings.window='different:minifb_window:nai-av-diagnostic.exe';Save-Scene;Reject 'different audio target'
 $scene.sources[1].settings.window=$audioTarget
 $scene.sources[0].settings.capture_audio=$true;Save-Scene;Reject 'duplicate window audio'
 $scene.sources[0].settings.capture_audio=$false;Save-Scene

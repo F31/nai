@@ -1,7 +1,7 @@
 // V6.1 P6 7.1/7.2 evidence: unattended-safety faults and evidence ledger on
 // the real desktop host with an isolated data root.
 //
-// Launches the real `nai-v561-voice-workbench.exe` (WebView2 + Tauri invoke),
+// Launches the real `nai-workbench.exe` (WebView2 + Tauri invoke),
 // drives `unattended_safety`, `session_evidence` and the memory
 // `rollback` drill through CDP with the host wall clock, and physically
 // kills/restarts the host between stages to verify persisted state.
@@ -14,9 +14,9 @@
 //   node scripts/check-v561-p6-safety-evidence-real.mjs --out target-windows/tmp/v61-p6-safety-real
 // Options:
 //   --out <dir>    evidence dir (default target-windows/tmp/v61-p6-safety-real)
-//   --exe <path>   desktop exe (default target-windows/build/debug/nai-v561-voice-workbench.exe)
+//   --exe <path>   desktop exe (default target-windows/build/debug/nai-workbench.exe)
 //
-// WebView2 extra args come from NAI_V561_WEBVIEW2_EXTRA_ARGS (e.g. --no-sandbox).
+// WebView2 extra args come from NAI_WEBVIEW2_EXTRA_ARGS (e.g. --no-sandbox).
 import {spawn, execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -28,9 +28,9 @@ const option = (name, fallback) => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
 const out = path.resolve(option('--out', 'target-windows/tmp/v61-p6-safety-real'));
-const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-v561-voice-workbench.exe'));
+const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-workbench.exe'));
 const dataRoot = path.join(out, 'data');
-const extraArgs = (process.env.NAI_V561_WEBVIEW2_EXTRA_ARGS || '').trim();
+const extraArgs = (process.env.NAI_WEBVIEW2_EXTRA_ARGS || '').trim();
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -160,7 +160,7 @@ async function launch(tag) {
     },
   });
   if (child.stderr) child.stderr.on('data', chunk => fs.appendFileSync(stderrPath, chunk));
-  const target = await waitForTarget(port, t => (t.url || '').includes('v561-voice'), 30000);
+  const target = await waitForTarget(port, t => (t.url || '').includes('workbench'), 30000);
   const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
   await waitForShell(cdp, 30000);
   return {tag, child, cdp, port};

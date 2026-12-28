@@ -22,7 +22,7 @@ fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if !(4..=5).contains(&args.len()) {
         eprintln!(
-            "usage: nai-v561-cosyvoice-stream <config.json> <text.txt> <audio-output.exe> <report.json> [prefill_samples]"
+            "usage: nai-cosyvoice-stream <config.json> <text.txt> <audio-output.exe> <report.json> [prefill_samples]"
         );
         std::process::exit(2);
     }

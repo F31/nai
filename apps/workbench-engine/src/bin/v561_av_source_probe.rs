@@ -21,7 +21,7 @@ fn run(args: &[String]) -> Result<(), String> {
         Ok(v)
     }
     if args.len() != 6 {
-        return Err("usage: nai-v561-av-source-probe <tts-config> <avatar-config> <worker.py> <audio-output.exe> <text.txt> <report-directory>".into());
+        return Err("usage: nai-av-source-probe <tts-config> <avatar-config> <worker.py> <audio-output.exe> <text.txt> <report-directory>".into());
     }
     let config: nai_llm_openai::cosyvoice::Config =
         serde_json::from_slice(&read(&args[0], 32768)?).map_err(|_| "TTS_CONFIG_INVALID")?;

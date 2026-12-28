@@ -58,10 +58,10 @@ test('domain crates cannot depend on Tauri or SQLite and comments do not hide or
 
 test('retired legacy shell, UI and permission files cannot come back', async () => {
   const g = await guard();
-  assert.deepEqual(g.retiredSurfaceErrors({ exists: () => false, uiRootEntries: ['night', 'v561-voice.tsx', 'v561-voice.css'] }), []);
+  assert.deepEqual(g.retiredSurfaceErrors({ exists: () => false, uiRootEntries: ['night', 'workbench.tsx', 'workbench.css'] }), []);
   const returned = g.retiredSurfaceErrors({
     exists: rel => rel === 'apps/workbench-desktop/src/main.rs',
-    uiRootEntries: ['night', 'v561-voice.tsx', 'v561-voice.css', 'pages.tsx'],
+    uiRootEntries: ['night', 'workbench.tsx', 'workbench.css', 'pages.tsx'],
   });
   assert.ok(returned.some(e => e.includes('src/main.rs')), returned.join('\n'));
   assert.ok(returned.some(e => e.includes('pages.tsx')), returned.join('\n'));

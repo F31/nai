@@ -7,8 +7,8 @@ license="MIT"
 autobins=false
 [workspace]
 [[bin]]
-name="nai-v561-voice-workbench"
-path="src/bin/v561_voice_workbench.rs"
+name="nai-workbench"
+path="src/bin/workbench.rs"
 [dependencies]
 nai-contracts={path="../../crates/nai-contracts"}
 prost="=0.14.4"

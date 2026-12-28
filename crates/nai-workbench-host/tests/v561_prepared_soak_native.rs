@@ -36,7 +36,7 @@ fn actual_prepared_plan_thirty_minute_soak() {
     let text = std::env::var("NAI_LIVE_TEST_TEXT").expect("explicit four-sentence text");
     let c = Controller::new(
         runtime.join("v561_live_control.exe"),
-        runtime.join("nai-v561-stream-audio-output.exe"),
+        runtime.join("nai-stream-audio-output.exe"),
         profile,
         dir.clone(),
     )

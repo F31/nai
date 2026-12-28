@@ -22,7 +22,7 @@ fn main() {
             }
             "--help" | "-h" => {
                 println!(
-                    "usage: nai-v561-tts-probe [--endpoint URL] [--model ID] [--voice NAME] [--language LANG] [--text TEXT] [--repeat N]"
+                    "usage: nai-tts-probe [--endpoint URL] [--model ID] [--voice NAME] [--language LANG] [--text TEXT] [--repeat N]"
                 );
                 return;
             }
