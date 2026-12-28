@@ -12,25 +12,29 @@ pub(super) fn seven_domain_memory(
     SevenDomainMemory::open(SqliteSevenDomainMemoryStore::new(data)).map_err(|code| code.to_owned())
 }
 
-pub(super) fn playback_checkpoint(data: &V561DataRoot) -> std::result::Result<PlaybackCheckpoint, String> {
+pub(super) fn playback_checkpoint(
+    data: &V561DataRoot,
+) -> std::result::Result<(PlaybackCheckpoint, Option<serde_json::Value>), String> {
     let stored = data
         .workbench_setting(V561WorkbenchSetting::PlaybackCheckpoint)
         .map_err(|_| "CHECKPOINT_IO".to_owned())?;
-    PlaybackCheckpoint::open(stored).map_err(|code| code.to_owned())
+    let expected = stored.clone();
+    Ok((
+        PlaybackCheckpoint::open(stored).map_err(|code| code.to_owned())?,
+        expected,
+    ))
 }
 
 pub(super) fn save_playback_checkpoint(
     data: &V561DataRoot,
+    expected: Option<&serde_json::Value>,
     checkpoint: &PlaybackCheckpoint,
 ) -> std::result::Result<(), String> {
-    let expected = data
-        .workbench_setting(V561WorkbenchSetting::PlaybackCheckpoint)
-        .map_err(|_| "CHECKPOINT_IO".to_owned())?;
     let value = checkpoint.persist().map_err(|code| code.to_owned())?;
     if !data
         .compare_workbench_setting(
             V561WorkbenchSetting::PlaybackCheckpoint,
-            expected.as_ref(),
+            expected,
             &value,
         )
         .map_err(|_| "CHECKPOINT_IO".to_owned())?
@@ -40,25 +44,29 @@ pub(super) fn save_playback_checkpoint(
     Ok(())
 }
 
-pub(super) fn open_unattended_safety(data: &V561DataRoot) -> std::result::Result<UnattendedSafety, String> {
+pub(super) fn open_unattended_safety(
+    data: &V561DataRoot,
+) -> std::result::Result<(UnattendedSafety, Option<serde_json::Value>), String> {
     let stored = data
         .workbench_setting(V561WorkbenchSetting::UnattendedSafety)
         .map_err(|_| "SAFETY_IO".to_owned())?;
-    UnattendedSafety::open(stored).map_err(|code| code.to_owned())
+    let expected = stored.clone();
+    Ok((
+        UnattendedSafety::open(stored).map_err(|code| code.to_owned())?,
+        expected,
+    ))
 }
 
 pub(super) fn save_unattended_safety(
     data: &V561DataRoot,
+    expected: Option<&serde_json::Value>,
     safety: &UnattendedSafety,
 ) -> std::result::Result<(), String> {
-    let expected = data
-        .workbench_setting(V561WorkbenchSetting::UnattendedSafety)
-        .map_err(|_| "SAFETY_IO".to_owned())?;
     let value = safety.persist().map_err(|code| code.to_owned())?;
     if !data
         .compare_workbench_setting(
             V561WorkbenchSetting::UnattendedSafety,
-            expected.as_ref(),
+            expected,
             &value,
         )
         .map_err(|_| "SAFETY_IO".to_owned())?

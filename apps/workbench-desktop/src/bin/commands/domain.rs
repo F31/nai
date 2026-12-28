@@ -477,7 +477,8 @@ pub(super) fn playback_checkpoint_command(
 ) -> Result<CheckpointResponse, String> {
     let data = live.data.as_ref().map_err(|error| error.clone())?;
     let now = wall_clock_ms();
-    let mut checkpoint = playback_checkpoint(data)?;
+    let (mut checkpoint, expected) = playback_checkpoint(data)?;
+    let status = matches!(request, CheckpointRequest::Status);
     let state = match request {
         CheckpointRequest::Status => None,
         CheckpointRequest::Prepare {
@@ -549,7 +550,9 @@ pub(super) fn playback_checkpoint_command(
                 .map(|record| record.state.as_str())
         }
     };
-    save_playback_checkpoint(data, &checkpoint)?;
+    if !status {
+        save_playback_checkpoint(data, expected.as_ref(), &checkpoint)?;
+    }
     Ok(CheckpointResponse {
         view: serde_json::to_value(checkpoint.view()).map_err(|_| "CHECKPOINT_IO")?,
         state,
@@ -622,7 +625,8 @@ pub(super) fn unattended_safety(
 ) -> Result<SafetyResponse, String> {
     let data = live.data.as_ref().map_err(|error| error.clone())?;
     let now = wall_clock_ms();
-    let mut safety = open_unattended_safety(data)?;
+    let (mut safety, expected) = open_unattended_safety(data)?;
+    let status = matches!(request, SafetyRequest::Status);
     let result = (|| -> std::result::Result<Option<u64>, String> {
         Ok(match request {
             SafetyRequest::Status => None,
@@ -750,9 +754,14 @@ pub(super) fn unattended_safety(
             }
         })
     })();
-    let save = save_unattended_safety(data, &safety);
-    let call_id = result?;
-    save?;
+    let call_id = if status {
+        result?
+    } else {
+        let save = save_unattended_safety(data, expected.as_ref(), &safety);
+        let call_id = result?;
+        save?;
+        call_id
+    };
     Ok(SafetyResponse {
         view: serde_json::to_value(safety.view()).map_err(|_| "SAFETY_IO")?,
         call_id,
