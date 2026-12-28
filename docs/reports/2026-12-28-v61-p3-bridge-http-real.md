@@ -125,4 +125,6 @@
 
 ## 7. 提交与 CI
 
-- 功能+证据提交待记录；CI 观测待回填（本回填若为 docs-only 提交，将与功能/证据提交分开陈述，不宣称未观测到的完成态）。
+- 功能+证据提交 `ed08c91`（`test(v61): add P3 HTTP-ingress and gift-memory real-host evidence`，6 文件 +1023 −13，含新增 `scripts/check-v561-p3-bridge-http-real.mjs`、本报告及开发计划/runbook/工程档案/订阅报告勘误）已推送 `d8b5027..ed08c91`（40 位 `ed08c912cc0749f535aa0e72d30aa85e302f004f`）。
+- CI run `52226093712`（workflow `V4.3 foundation and preparation drafts`，attempt 1）**`completed/success`**：Ubuntu `04:42:20Z→04:51:32Z`、Windows `04:42:21Z→05:06:08Z`（run `created_at=04:42:17Z`、`updated_at=05:06:09Z`），两个 job 各 22 步且 `BAD []`；step 12「Workbench engineering scope」双平台 success（Ubuntu `04:43:50Z→04:50:21Z` / Windows `04:43:49Z→04:58:29Z`）。稀疏观测：`04:42:34Z` 查询遇匿名 API 配额提示（不判态），`04:46:48Z` 首见 run `52226093712` 为 `in_progress`，`04:50:51/04:58:58/05:03:02` 均 `in_progress`，`04:54:55Z` 一次配额提示不判态，`05:07:06Z` 读到 `completed/success`（`updated_at=05:06:09Z`），`05:07:18Z` 核对 jobs 与步骤。
+- 本回填为 docs-only 提交，与功能/证据提交分开陈述；回填提交的 CI 观测见提交后的单次查询记录（不宣称完成态）。
