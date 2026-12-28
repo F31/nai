@@ -78,5 +78,5 @@
 
 ## 7. 提交与 CI
 
-- 功能提交：`（待提交）`
-- CI：`（待回填）`
+- 功能提交：`497179b`（`refactor(workbench): make command catalog the single source`，15 文件 +894 −79；40 位 `497179b7c1f24b2e1d979d75170aaa945e8c08e3`）已推送 `e402694..497179b`。
+- CI：run `52295511125` 双平台 `completed/success`（created `2026-12-28T12:31:25Z`，updated `13:05:55Z`；Ubuntu `12:31:29Z→12:40:38Z`、Windows `12:31:29Z→13:05:54Z`），两个 job 各 22 步 `BAD []`，step 12「Workbench engineering scope」（含 `workbench-commands.mjs --check` 与架构守卫）双平台 success（Ubuntu `12:32:41Z→12:39:26Z`、Windows `12:33:28Z→12:53:50Z`）；稀疏观测 `12:35:24/12:39:30/12:43:33/12:47:35/12:51:39/12:55:42/12:59:45/13:03:48Z` 均为 in_progress、`13:07:51Z` completed/success（`target-windows/tmp/s2-ci-poll.log`、`s2-jobs.json`）。

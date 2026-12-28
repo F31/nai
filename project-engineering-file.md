@@ -125,6 +125,7 @@
 | 夜航 UI 闭合第一批构建与深链 | `tsc --noEmit` 0 错、`workbench-frontend.mjs` 通过、`build-v561-voice.mjs` 通过（`v561-voice-CyGKbdtN.js` 466.22 kB / `v561-voice-CT3tAG2A.css` 41.20 kB）；临时深链探针 `ok:true`（模型配置/策略「安全与接管」/裸导航回落默认/内容库 `datetime-local`） |
 | 本机 `cargo xtask check --profile workbench` | 停在 `nai-foundation-sqlite` symlink 特权测试 `os error 1314`（无特权），断言未放宽，以 CI 同参结果为准 |
 | 架构守卫与旧壳清理提交 CI（`f00e569`，run `52287403837`） | 双平台 `completed/success`，两个 job 各 22 步 `BAD []`，step 12「Workbench engineering scope」（含架构守卫）双平台 success（Ubuntu `11:42:05Z→11:50:14Z`、Windows `11:42:16Z→11:55:22Z`；Ubuntu `11:40:40Z→11:51:42Z`、Windows `11:40:40Z→12:03:09Z`；稀疏观测 `11:44:46Z→12:05:05Z` 完成态） |
+| 工作台命令单一目录提交 CI（`497179b`，run `52295511125`） | 双平台 `completed/success`，两个 job 各 22 步 `BAD []`，step 12「Workbench engineering scope」（含目录校验与架构守卫）双平台 success（Ubuntu `12:32:41Z→12:39:26Z`、Windows `12:33:28Z→12:53:50Z`；Ubuntu `12:31:29Z→12:40:38Z`、Windows `12:31:29Z→13:05:54Z`；稀疏观测 `12:35:24Z→13:07:51Z` 完成态） |
 
 ## 7. 已知风险
 - 本机 `cargo xtask check --profile workbench` 受无 symlink 特权阻塞；CI unix 分支通过，不放宽断言，以 CI run 同参为准。
