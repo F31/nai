@@ -135,14 +135,14 @@
 - **`introduce-live-director` 2.2**：自动社交与回复候选经单一导演许可、设备回执 `Complete` 归位、撤权（静音/接管/停止）与旧 epoch 拒绝均已在真实宿主上取得读数（§3.5、§3.7、§3.10–§3.12）。但任务文本要求「真实混合场证据」且该场需与真实讲述主线同场（句末插播、归位），本轮无讲述主线与真实评论，**保持未勾**。
 - **`orchestrate-live-interaction` 2.2**：30 分钟真实混合场（随机讲述、真实评论、句末插播、设备完播、准确归位、停止与复盘）未做；本轮事件为合成注入，**保持未勾、包保持活动**（规格明示「无真实评论时保持待验证，不勾选归档」）。
 - **`bind-director-to-avatar` 2.3**：本轮未启用数字人（`avatar_auto=false`），未覆盖真实插播/归位/静音/画面丢失的帧序列与时钟；**保持未勾**。
-- **总规格 4.1（I01–02 接入真实桥和筛选）**：本轮在真实桥订阅路径覆盖了端口文件接入、端口顺延/切端口、断线重连、切房（`generation` 变化撤销旧社交）、礼物结算去重（raw 仅展示 / settled 才能致谢）、欢迎/关注/点赞合并窗口、冷场队列上限 16、问句驱逐与屏蔽词/重放去重。**未覆盖**：`remember_gifters` 的 10 分钟欢迎冷却持久化（`refresh_gift_memory` 仅对 `direct=false` 的 HTTP 入站桥生效，订阅路径直接返回）、HTTP 入站 `/api/events` 路径（ACC-V561-LIVE-03 的 `simulated` 环境）、真实平台房间。总规格按整包验收，任务保持未勾。
+- **总规格 4.1（I01–02 接入真实桥和筛选）**：本轮在真实桥订阅路径覆盖了端口文件接入、端口顺延/切端口、断线重连、切房（`generation` 变化撤销旧社交）、礼物结算去重（raw 仅展示 / settled 才能致谢）、欢迎/关注/点赞合并窗口、冷场队列上限 16、问句驱逐与屏蔽词/重放去重。**未覆盖**：真实平台房间。~~`remember_gifters` 的 10 分钟欢迎冷却持久化（`refresh_gift_memory` 仅对 `direct=false` 的 HTTP 入站桥生效，订阅路径直接返回）、HTTP 入站 `/api/events` 路径（ACC-V561-LIVE-03 的 `simulated` 环境）~~ → **勘误（2026-12-28 后续）**：HTTP 入站（`POST /api/danmaku`，`direct=false`）与 `remember_gifters` 哈希记忆及优先欢迎已在 [P3 HTTP 入站与送礼记忆欢迎真机证据](2026-12-28-v61-p3-bridge-http-real.md) 覆盖（`[p3-http] ok 131`）；但实测宿主**不存在 10 分钟欢迎冷却**（同 UID 11 s 后再进房仍被接受并可预览欢迎），且路由仅 `/api/danmaku`（`/api/events` 返回 400，ACC-V561-LIVE-03 文字待评审），`remember_gifters` 对订阅路径仍不生效。总规格按整包验收，任务保持未勾。
 - **总规格 4.2**：已取得「无 FAQ 聊天→`LLM_NOT_CONFIGURED`→拒答回退出声」「屏蔽词拦截」「静音/接管撤权」的真实读数；未覆盖业务缺依据、人工例外超时、迟到回复、撤权恢复后的权限重排与试算台路径。任务保持未勾。
 - **总规格 4.3 / 5.x / 8.x / 9.x**：未做；本轮不改 34 ACC（仍 2 passed / 1 blocked / 31 pending）与 `tests/v561/registry.yaml`。
 
 ## 5. 下一步
 
 - 真实平台场次（30 分钟混合）仍需：① 本机启动 `E:/projects/danmaku` 采集器（或获准的数据源）使 8796 有真实订阅流；② 授权可用文本模型（P4 记录的推理模型 `agnes-2.5-flash` 1024 输出上限截断问题仍在，或改配非推理模型）；③ 与讲述主线同场，记录句末插播/归位/复盘。
-- 若需补 4.1 的欢迎冷却与 HTTP 入站项，需要另做一次 `configure_address` 指向本机 HTTP 端口、以 `/api/events` 入站驱动的真机脚本（`direct=false` 路径），并核对 `remember_gifters` 持久化与 10 分钟冷却。
+- 若需补 4.1 的欢迎冷却与 HTTP 入站项，需要另做一次 `configure_address` 指向本机 HTTP 端口、以 `/api/events` 入站驱动的真机脚本（`direct=false` 路径），并核对 `remember_gifters` 持久化与 10 分钟冷却。→ **勘误（2026-12-28 后续）**：该脚本已落地为 `scripts/check-v561-p3-bridge-http-real.mjs` 并实跑 `[p3-http] ok 131`（真实路由为 `POST /api/danmaku`，`/api/events` 不存在，故以 `/api/danmaku` 驱动），已完成 `remember_gifters` 持久化与优先/合并欢迎验证；**10 分钟冷却在宿主中不存在，同 UID 11 s 后再进房仍被接受并欢迎**，是否新增冷却需评审实现，见 [P3 HTTP 入站与送礼记忆欢迎真机证据](2026-12-28-v61-p3-bridge-http-real.md)。
 
 ## 6. 验证门控读数
 
