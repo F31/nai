@@ -9,7 +9,7 @@
 
 定稿脚本连续三次实跑 **`[p3-perm] ok checks=51 failed=0`**（run1 47,966 ms；run2 48,447 ms；run3 52,126 ms，`2026-12-28T07:39:21.686Z→07:40:13.812Z` 为主读数），宿主实现一行未改。
 
-**边界（必须与真实平台场次、真实混合场与数字人场次区分）**：聊天载荷是脚本向本机回环 TCP 事件端口写入的**合成 v1 JSON 事件**，**不是真实平台评论**，**不是 30 分钟真实混合场**，**不是数字人场次**；撤离授权使用的讲述参考是脚本写入隔离目录的两段合成文本（非真实书稿/授权内容）；文本模型是操作员在默认根配置的真实模型（`agnes-2.5-flash`，每次运行有界调用），`human` 决策在真实推理模型上非确定（脚本按 `--attempts 4` 逐条候选记录）；未改任何 Rust/TS 生产代码、契约、命令名、权限清单、`tests/v561/registry.yaml` 或 34 ACC；总规格 4.2 与各实施包按整包验收**保持未勾、包保持活动**。
+**边界（必须与真实平台场次、真实混合场与数字人场次区分）**：聊天载荷是脚本向本机回环 TCP 事件端口写入的**合成 v1 JSON 事件**，**不是真实平台评论**，**不是 30 分钟真实混合场**，**不是数字人场次**；撤权测试使用的讲述参考是脚本写入隔离目录的两段合成文本（非真实书稿/授权内容）；文本模型是操作员在默认根配置的真实模型（`agnes-2.5-flash`，每次运行有界调用），`human` 决策在真实推理模型上非确定（脚本按 `--attempts 4` 逐条候选记录）；未改任何 Rust/TS 生产代码、契约、命令名、权限清单、`tests/v561/registry.yaml` 或 34 ACC；总规格 4.2 与各实施包按整包验收**保持未勾、包保持活动**。
 
 **如实记录的宿主行为差异与观测（详见 §4）**：① 运行时撤权后，即便当前句已设备完播（`COMPLETED`、`samples=played=14816`），宿主 `commit_program_receipt` 仍因 `NARRATIVE_UNAUTHORIZED` 把 `narration.failure` 置位并 `mark_unknown()`，导致主线后续 `begin_library` 被 `NARRATIVE_UNKNOWN_POSITION` 永久拒绝，必须操作员 `clear-unknown` 且**重新授权引用**后才能恢复；② `begin_program_live` 先解析候选再进 `narration_available`，故 trial 打开且带授权引用时 `begin_library` 的 `TRIAL_ACTIVE` 守卫仍未被本轮覆盖（无授权时先得 `NARRATIVE_REFERENCE_UNAVAILABLE`）；③ `settle … event=` 调试行仍用导演许可 id（本轮 `library` 首句 `event=1 settle …` 与聊天首行 `event=1` 撞号），`completed=true …` 回执行用评论 id；④ 真实推理模型 `human` 决策耗时 3.4 s–5.6 s（本轮 run3 两条：3,385 ms/5,570 ms；okA 单条 3,357 ms；run1 单条约 10.2 s），且首条候选可能截断（run3 `转人工` → `LLM_ANSWER_TRUNCATED`，第 2 条命中），脚本通过依赖「至少一次 `needs_human` + `human`」；⑤ `v561_live_inbox status` 在轮询下仍偶发瞬时 `BUSY`（脚本短重试，不升级为宿主缺陷）；⑥ 上轮记录的「stop 后桥被重开」异常在本轮三次运行均未复现；本轮 `bridge.log` 的两次 `start→connected` 分别对应 `library` 段 `begin_narration` 的首启与 `stop` 后 chat 段有意 `start_voice`，均有命令时序对应。
 
@@ -92,7 +92,7 @@
   2. **`begin_program_live` 候选解析先于 trial 守卫**：无授权引用时 `begin_library` 在 trial 外/内都先返 `NARRATIVE_REFERENCE_UNAVAILABLE`，因此 trial 打开且带授权引用时 `narration_available` 的 `TRIAL_ACTIVE` 仍未被本轮脚本覆盖（上轮 trial 报告已记该差异，本轮只增加「无授权」侧确认）。
   3. **`settle` trace 用许可 id 与聊天行号撞号**：本轮 `settle … event=1`（讲述许可 id 1）与 chat 段 `event=1 chat=start`/`event=1 chat=LLM_ANSWER_TRUNCATED` 行号相同；脚本按 `chat=` 行与 `completed=` 行解析不受影响，但该差异与上轮一致，仍属评审项（是否改为评论 id）。
   4. **真实推理模型 `human` 耗时与截断**：`agnes-2.5-flash` 对「转人工」类短句的 `human` 决策耗时 3.4–5.6 s（run3 3.4 s/5.6 s；okA 3.4 s；run1 约 10.2 s），且首条候选可因 256 输出上限截断（run3 `转人工` → `LLM_ANSWER_TRUNCATED` → `invalid_response`）；脚本接受「至少一次 `needs_human`+`human`」口径（`--attempts 4`）。
-  5. **`status` 并发瞬时 `BUSY`**：enrich 轮询中仍偶发 `BUSY`（run1 一次），脚本对 `status` 短重试，与上轮一致留待评审锁粒度。
+  5. **`status` 并发瞬时 `BUSY`**：轮询中仍偶发 `BUSY`（run1 一次），脚本对 `status` 短重试，与上轮一致留待评审锁粒度。
   6. **上轮 stop 后桥重开异常**：本轮三次运行 `bridge.log` 仅见两次 `start→connected`（讲述段首启、`stop` 后有意重开 chat 段），均无「自动重开」，未复现上轮异常。
   7. **无人值守 `end` 静音延迟**：实测 `tick` 越过 `deadline_at_ms` 后应用静音 `latency_ms` 为 183 ms（okA 192 ms、run1 探针 201 ms），来源为脚本 `sleep(deadline-now+150|180)` 的调度粒度，非宿主内部计时偏差；`silences` 记录 `due_at_ms=deadline`、`applied_at_ms=tick 时刻` 与实际一致。
 
@@ -122,4 +122,6 @@
 
 ## 7. 提交与 CI
 
-- 待提交并推送后回填。
+- 功能/证据提交 `a7db327`（`test(v61): add P3 skill-permission and human-exception evidence`，7 文件 +1036 −13，含新增 `scripts/check-v561-p3-permission-real.mjs`、本报告、development-plan/runbook/工程档案与 P3 llm/trial 报告勘误）已推送 `6fc25e4..a7db327`（40 位 `a7db3270ec63227bb121f4706a9a3e9c2aef1f09`）。
+- CI run `52250671543`（workflow `V4.3 foundation and preparation drafts`，attempt 1）**`completed/success`**：Ubuntu `07:46:36Z→07:57:30Z`、Windows `07:46:36Z→08:16:11Z`（run `created_at=07:46:32Z`、`updated_at=08:16:12Z`），两个 job 各 22 步且 `BAD []`（仅平台不适用步骤 skipped）；step 12「Workbench engineering scope」双平台 success（Ubuntu `07:47:57Z→07:56:04Z` / Windows `07:48:24Z→08:05:53Z`）。稀疏观测（`p3-perm-ci-poll.sh`，每 240 s）：`07:51:15Z` 首见 run `52250671543` 为 `in_progress`，`07:55:21/07:59:26/08:03:30/08:07:34/08:11:39/08:15:42` 均 `in_progress`，`08:19:45Z` 读到 `completed/success`（`updated_at=08:16:12Z`），`08:19Z` 核对 jobs 与步骤。
+- 本次回填（docs-only 提交，含本报告两处措辞修订）与功能/证据提交分开陈述；回填提交后的 CI 仅单次观测，不宣称完成态。
