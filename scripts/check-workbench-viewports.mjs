@@ -10,18 +10,14 @@
 // Options: --dist <dir> --out <dir> --exe <path> --json <path>
 // WebView2 extra browser args: set NAI_WEBVIEW2_EXTRA_ARGS (e.g. --no-sandbox
 // in non-interactive sessions where the WebView2 sandbox stalls before navigation).
-import {spawn, execFileSync} from 'node:child_process';
 import fs from 'node:fs';
-import http from 'node:http';
-import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
+import {
+    Cdp, browserVersion, cleanupLaunch, launchBrowser, launchWebView2,
+    option, serveDist, sleep, waitForTarget,
+} from './lib/workbench-harness.mjs';
 
 const args = process.argv.slice(2);
-const option = (name, fallback) => {
-  const i = args.indexOf(name);
-  return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
-};
 const host = option('--host', 'browser');
 const dist = path.resolve(option('--dist', 'target-windows/workbench-ui'));
 const out = path.resolve(option('--out', 'target-windows/tmp/v561-p8-viewports'));
@@ -128,147 +124,6 @@ const measureExpression = `(() => {
   };
 })()`;
 
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const {port} = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-}
-
-const mime = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2'};
-
-function serveDist(root) {
-  return new Promise((resolve, reject) => {
-    const server = http.createServer((req, res) => {
-      try {
-        const url = new URL(req.url, 'http://127.0.0.1');
-        let rel = decodeURIComponent(url.pathname);
-        if (rel === '/') rel = '/workbench.html';
-        const file = path.resolve(root, '.' + rel);
-        if (!file.startsWith(root + path.sep) && file !== root) {
-          res.writeHead(403);
-          res.end();
-          return;
-        }
-        const body = fs.readFileSync(file);
-        res.writeHead(200, {'Content-Type': mime[path.extname(file)] || 'application/octet-stream'});
-        res.end(body);
-      } catch {
-        res.writeHead(404);
-        res.end('not found');
-      }
-    });
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve({server, port: server.address().port}));
-  });
-}
-
-class Cdp {
-  constructor(ws) {
-    this.ws = ws;
-    this.nextId = 1;
-    this.pending = new Map();
-    this.listeners = new Map();
-    ws.addEventListener('message', event => {
-      const msg = JSON.parse(event.data);
-      if (msg.id && this.pending.has(msg.id)) {
-        const {resolve, reject} = this.pending.get(msg.id);
-        this.pending.delete(msg.id);
-        if (msg.error) reject(new Error(JSON.stringify(msg.error)));
-        else resolve(msg.result);
-      } else if (msg.method) {
-        for (const fn of this.listeners.get(msg.method) || []) fn(msg.params);
-      }
-    });
-  }
-  static async connect(wsUrl) {
-    const ws = new WebSocket(wsUrl);
-    await new Promise((resolve, reject) => {
-      ws.addEventListener('open', resolve, {once: true});
-      ws.addEventListener('error', () => reject(new Error('websocket connect failed')), {once: true});
-    });
-    return new Cdp(ws);
-  }
-  send(method, params = {}, timeoutMs = 15000) {
-    return new Promise((resolve, reject) => {
-      const id = this.nextId++;
-      const timer = setTimeout(() => {
-        if (this.pending.delete(id)) reject(new Error(`CDP timeout: ${method}`));
-      }, timeoutMs);
-      this.pending.set(id, {
-        resolve: value => {
-          clearTimeout(timer);
-          resolve(value);
-        },
-        reject: error => {
-          clearTimeout(timer);
-          reject(error);
-        },
-      });
-      this.ws.send(JSON.stringify({id, method, params}));
-    });
-  }
-  on(method, fn) {
-    if (!this.listeners.has(method)) this.listeners.set(method, []);
-    this.listeners.get(method).push(fn);
-  }
-  async evaluate(expression) {
-    const result = await this.send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true});
-    if (result.exceptionDetails) throw new Error('evaluate failed: ' + (result.exceptionDetails.exception?.description || result.exceptionDetails.text));
-    return result.result.value;
-  }
-  close() {
-    try {
-      this.ws.close();
-    } catch {}
-  }
-}
-
-function chromeExecutable() {
-  const candidates = [
-    process.env.CHROME_PATH,
-    'C:/Program Files/Google/Chrome/Application/chrome.exe',
-    'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
-    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-    'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
-  ].filter(Boolean);
-  for (const candidate of candidates) if (fs.existsSync(candidate)) return candidate;
-  throw new Error('No Chrome/Edge executable found; set CHROME_PATH');
-}
-
-async function browserVersion(port) {
-  try {
-    const response = await fetch(`http://127.0.0.1:${port}/json/version`);
-    const data = await response.json();
-    return data.Browser || null;
-  } catch {
-    return null;
-  }
-}
-
-async function waitForTarget(port, accept, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  let lastError = '';
-  while (Date.now() < deadline) {
-    try {
-      const response = await fetch(`http://127.0.0.1:${port}/json/list`);
-      const targets = await response.json();
-      const target = targets.find(t => t.type === 'page' && accept(t));
-      if (target && target.webSocketDebuggerUrl) return target;
-    } catch (error) {
-      lastError = String(error?.message || error);
-    }
-    await sleep(300);
-  }
-  throw new Error('DevTools target not available: ' + lastError);
-}
-
 async function waitForLoad(cdp) {
   await new Promise(resolve => {
     const timer = setTimeout(resolve, 1500);
@@ -343,13 +198,7 @@ async function runOnCdp(cdp, url, hostLabel, results) {
 
 async function runBrowser(results) {
   const {server, port: httpPort} = await serveDist(dist);
-  const port = await freePort();
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nai-viewport-'));
-  const child = spawn(chromeExecutable(), [
-    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-    '--disable-extensions', '--hide-scrollbars', `--user-data-dir=${profile}`,
-    `--remote-debugging-port=${port}`, 'about:blank',
-  ], {stdio: 'ignore'});
+  const {port, profile, child} = await launchBrowser({prefix: 'nai-viewport-'});
   try {
     const target = await waitForTarget(port, () => true, 20000);
     const version = await browserVersion(port);
@@ -377,13 +226,7 @@ async function runBrowser(results) {
     console.log(`[browser] FAILED: ${error.message}`);
     return {host: 'browser', status: 'failed', error: error.message};
   } finally {
-    try {
-      execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {stdio: 'ignore'});
-    } catch {}
-    server.close();
-    try {
-      fs.rmSync(profile, {recursive: true, force: true});
-    } catch {}
+    cleanupLaunch({child, server, dirs: [profile]});
   }
 }
 
@@ -392,21 +235,14 @@ async function runWebView2(results) {
     console.log(`[webview2] FAILED: executable missing: ${exe}`);
     return {host: 'webview2', status: 'failed', error: 'executable missing'};
   }
-  const port = await freePort();
   const root = path.join(out, 'webview2-localappdata');
   fs.mkdirSync(root, {recursive: true});
   // Headless/non-interactive sessions can stall the WebView2 sandbox before
   // the page navigates; callers may pass extra browser args (e.g. --no-sandbox)
   // via NAI_WEBVIEW2_EXTRA_ARGS without changing the measured app.
-  const extraArgs = (process.env.NAI_WEBVIEW2_EXTRA_ARGS || '').trim();
-  const child = spawn(exe, [], {
-    stdio: 'ignore',
-    env: {
-      ...process.env,
-      LOCALAPPDATA: root,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}${extraArgs ? ' ' + extraArgs : ''}`,
-    },
-  });
+  const launch = launchWebView2({exe, profile: root, dataRoot: null});
+  const port = await launch.portPromise;
+  const child = launch.spawnHost(port);
   let exit = null;
   child.on('exit', (code, signal) => {
     exit = {code, signal};
@@ -426,9 +262,7 @@ async function runWebView2(results) {
     console.log(`[webview2] FAILED: ${error.message}${exit ? ' (exit ' + JSON.stringify(exit) + ')' : ''}`);
     return {host: 'webview2', status: 'failed', browserVersion: await browserVersion(port), error: error.message};
   } finally {
-    try {
-      execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {stdio: 'ignore'});
-    } catch {}
+    cleanupLaunch({child});
   }
 }
 

@@ -37,18 +37,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { Cdp, freePort, option, sleep, waitForShell, waitForTarget } from './lib/workbench-harness.mjs';
 
 const args = process.argv.slice(2);
-const option = (name, fallback) => {
-  const i = args.indexOf(name);
-  return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
-};
 const out = path.resolve(option('--out', 'target-windows/tmp/v61-p3-trial-real'));
 const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-workbench.exe'));
 const dataRoot = path.resolve(option('--data-root', path.join(out, 'data')));
 const activityPath = path.join(out, 'activity.ndjson');
 
-const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const now = () => Date.now();
 
 fs.rmSync(out, {recursive: true, force: true});
@@ -118,17 +114,6 @@ function must(condition, message) {
 function snap(name, value) {
   snapshots[name] = value;
   logEvent('snapshot', {name});
-}
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const {port} = server.address();
-      server.close(() => resolve(port));
-    });
-  });
 }
 
 // Minimal protobuf decoder for nai.studio.audition.v1.Event (see
@@ -249,88 +234,6 @@ function httpPost(payload) {
 const okQueued = (res) => res.status === 200 && res.json?.ok === true && res.json?.queued === true && res.json?.reason === 'queued';
 const chat = (content, opts = {}) => ({platform: '抖音', content, nick: '彩排观众甲', uid: 't-1', ...opts});
 
-class Cdp {
-  constructor(ws) {
-    this.ws = ws;
-    this.nextId = 1;
-    this.pending = new Map();
-    ws.addEventListener('message', event => {
-      const msg = JSON.parse(event.data);
-      if (msg.id && this.pending.has(msg.id)) {
-        const {resolve, reject} = this.pending.get(msg.id);
-        this.pending.delete(msg.id);
-        if (msg.error) reject(new Error(JSON.stringify(msg.error)));
-        else resolve(msg.result);
-      }
-    });
-  }
-  static async connect(wsUrl) {
-    const ws = new WebSocket(wsUrl);
-    await new Promise((resolve, reject) => {
-      ws.addEventListener('open', resolve, {once: true});
-      ws.addEventListener('error', () => reject(new Error('websocket connect failed')), {once: true});
-    });
-    return new Cdp(ws);
-  }
-  send(method, params = {}, timeoutMs = 20000) {
-    return new Promise((resolve, reject) => {
-      const id = this.nextId++;
-      const timer = setTimeout(() => {
-        if (this.pending.delete(id)) reject(new Error(`CDP timeout: ${method}`));
-      }, timeoutMs);
-      this.pending.set(id, {
-        resolve: value => {
-          clearTimeout(timer);
-          resolve(value);
-        },
-        reject: error => {
-          clearTimeout(timer);
-          reject(error);
-        },
-      });
-      this.ws.send(JSON.stringify({id, method, params}));
-    });
-  }
-  async evaluate(expression, timeoutMs = 20000) {
-    const result = await this.send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true}, timeoutMs);
-    if (result.exceptionDetails) {
-      throw new Error('evaluate failed: ' + (result.exceptionDetails.exception?.description || result.exceptionDetails.text));
-    }
-    return result.result.value;
-  }
-  close() {
-    try {
-      this.ws.close();
-    } catch {}
-  }
-}
-
-async function waitForTarget(port, accept, timeoutMs) {
-  const deadline = now() + timeoutMs;
-  let lastError = '';
-  while (now() < deadline) {
-    try {
-      const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-      const target = targets.find(t => t.type === 'page' && accept(t));
-      if (target && target.webSocketDebuggerUrl) return target;
-    } catch (error) {
-      lastError = String(error?.message || error);
-    }
-    await sleep(300);
-  }
-  throw new Error('DevTools target not available: ' + lastError);
-}
-async function waitForShell(cdp, timeoutMs) {
-  const deadline = now() + timeoutMs;
-  while (now() < deadline) {
-    try {
-      if (await cdp.evaluate(`!!document.querySelector('#side .rail')`)) return;
-    } catch {}
-    await sleep(250);
-  }
-  throw new Error('night shell did not render');
-}
-
 let cdp = null;
 let host = null;
 const INVOKE = 'window.__TAURI__.core.invoke';
@@ -445,7 +348,7 @@ async function launchHost() {
   const info = {child, debugPort, stderrPath, exitInfo: null, spawnedAt: now()};
   child.on('exit', (code, signal) => { info.exitInfo = {code, signal, at: now()}; });
   const target = await waitForTarget(debugPort, t => (t.url || '').includes('workbench'), 40000);
-  cdp = await Cdp.connect(target.webSocketDebuggerUrl);
+  cdp = await Cdp.connect(target.webSocketDebuggerUrl, 20000);
   await waitForShell(cdp, 30000);
   await sleep(500);
   host = info;
