@@ -102,7 +102,7 @@ jobs:
         shell: bash
         run: |
           if [ -f .nai-diagnostics/nai-gate.log ]; then
-            tail -n 30 .nai-diagnostics/nai-gate.log | sed 's/^/::error::/'
+            tail -n 40 .nai-diagnostics/nai-gate.log | python -c "import sys; print('::error::' + sys.stdin.read().replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'))"
           fi
       - name: Upload engineering gate diagnostics
         if: failure()
