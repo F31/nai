@@ -24,6 +24,7 @@ dist/
 # 可复现的确定性误报。解释器是本地环境产物、不是要发布的内容，交给
 # --exclude-standard 排除，不为第三方包名加扫描豁免。
 /.nai-avatar-python/
+/.nai-python/
 /.nai-v561-python/
 # Tauri 独立原生构建产物（ADR 0129）
 # Native Windows artifacts are separate from the Linux target cache.

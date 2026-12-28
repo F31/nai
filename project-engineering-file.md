@@ -101,7 +101,7 @@
 | `cargo clippy --offline --manifest-path apps/workbench-desktop/Cargo.toml --all-targets -- -D warnings` | 通过；storage `cargo clippy -p nai-foundation-sqlite --lib --bins -- -D warnings` 通过 |
 | host clippy | 通过（沿用上轮读数） |
 | `cargo xtask schema --check` | 35 capabilities（3 frozen, 32 draft）/ 327 protobuf messages，无漂移（PATH 须指向 rustup 工具链 rustfmt） |
-| `cargo xtask check --secrets` | **3,969 文件 0 诊断**（`.gitignore` 同时忽略 `/.nai-avatar-python/` 与历史本机 `/.nai-v561-python/`） |
+| `cargo xtask check --secrets` | **3,969 文件 0 诊断**（`.gitignore` 同时忽略 `/.nai-avatar-python/`、`/.nai-python/` 与历史本机 `/.nai-v561-python/`） |
 | `openspec validate --all --strict --no-interactive` | **206 passed / 0 failed** |
 | `node scripts/check-v561-registry.mjs` | 34 ACC，2 passed / 1 blocked / 31 pending（未改） |
 | 真机 P2 3.2 连续场（`check-v561-p2-soak.mjs --seconds 1800`，`v61-p2-soak-1800/`） | **[soak] ok**：`elapsed_ms=1800005`、`samples=1735`、`history_delta=196`、`final_round=3`、`distinct_contents=4`、`max_history_step=1`、`device_completed_samples=115`、`cursor_mismatch_samples=0`、`problems=[]`；196 条 settle 全 Complete、0 条 `NAI_STREAM` 诊断 |

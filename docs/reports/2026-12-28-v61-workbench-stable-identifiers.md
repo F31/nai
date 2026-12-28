@@ -48,7 +48,7 @@
 - 后端 Rust 模块文件名与 `V561*` 类型（`v561_*.rs`、`V561DataRoot`、`V561WorkbenchSetting` 等）**未在本轮改名**：涉及持久化枚举/数据库字段与跨 9 个 crate 的接口，需单独一轮核对存储格式后迁移（阶段 4 抽 `crates/nai-studio` 时收敛）。
 - 引擎侧探针 `v561_*.rs` 模块与 `check-v561-p*` 真机脚本名保留（后者属冻结验收基线）。
 - 3a 首次 `cargo xtask test --suite contracts` 与 3b 首次桌面 clippy 遇 Windows 链接器 `LNK1104` 瞬时文件锁，复跑即通过；未改代码与断言。
-- 3c 初轮 `.gitignore` 误将本机 venv 规则改为 `/.nai-python/`，导致既有 `.nai-v561-python` 的 numpy RECORD 被凭据扫描命中；已恢复双行忽略（`/.nai-avatar-python/` + `/.nai-v561-python/`），未加扫描豁免。
+- 3c 初轮 `.gitignore` 将本机 venv 规则改为 `/.nai-avatar-python/` + `/.nai-v561-python/`，而 CI workflow 创建的 venv 目录为 `.nai-python`，导致 run `52309822516` 的 Ubuntu job step 18「Scan repository and diagnostics」因该 venv 内 numpy `RECORD` 命中 `pk-` 凭据规则而失败（双平台 step 12 及 Windows job 全过）；已补 `/.nai-python/` 忽略（三行并存），未加扫描豁免。
 - 本机 `cargo xtask check --profile workbench` 仍无法整跑（`nai-foundation-sqlite` symlink 特权测试 `Os error 1314`），分项门控已全绿，以 CI 双平台结果为准。
 
 ## 5. 提交与 CI
