@@ -83,6 +83,7 @@
 | 真机 P4 故事技能（`check-v561-p4-story-real.mjs`，`v61-p4-story-real/`） | **`[p4] ok 103 checks`**：3 次启动/3 次强杀（前两次后重启回读）；真实大纲 3 次成功（7/7/8 条，3255/4989/3001 ms）；`generate-paragraph` 阻塞 `STORY_QUOTA_EXHAUSTED`（跟踪 `RESPONSE_TRUNCATED out_tokens=1024 text_len=0`）；投票/改票/采纳/平票/活跃/无票/撤销/备用/回滚/重启逐字段保持/记忆与 FAQ 零写入全过；sqlite `workbench.story_skill` `revision=22`、`previous=null`；2.3/2.4 未勾、包仍活动 |
 | P5 归档提交 CI（`553018a`，run `52132305387`） | 双平台 `completed/success`，各 22 步全绿，step 12「Workbench engineering scope」双平台 success（Ubuntu `15:45:01Z→15:52:35Z`、Windows `15:45:03Z→16:13:05Z`；稀疏观测 `15:45:11Z→16:21:47Z`，完成态三次读到）；docs 回填仅观测 1 次，不宣称完成态 |
 | P6 归档提交 CI（`e54dc00`，run `52139994537`） | 双平台 `completed/success`，各 22 步全绿，step 12「Workbench engineering scope」双平台 success（Ubuntu `16:47:01Z→16:56:10Z`、Windows `16:47:03Z→17:15:58Z`；稀疏观测 `16:47:02Z→17:16:29Z`，7 次轮询无配额提示） |
+| P4 真机举证提交 CI（`f1578dd`，run `52199377598`） | 双平台 `completed/success`，各 22 步全绿（`BAD []`），step 12「Workbench engineering scope」双平台 success（Ubuntu `01:04:57Z→01:11:30Z`、Windows `01:05:35Z→01:25:54Z`）；Ubuntu `01:03:27Z→01:12:35Z`、Windows `01:03:27Z→01:37:56Z`；稀疏观测 `01:03:24Z→01:40:04Z`，两次匿名配额提示不判态，01:40:01Z 读到完成态并核对 jobs |
 | 本机 `cargo xtask check --profile workbench` | 停在 `nai-foundation-sqlite` symlink 特权测试 `os error 1314`（无特权），断言未放宽，以 CI 同参结果为准 |
 
 ## 7. 已知风险
