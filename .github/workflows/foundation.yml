@@ -96,4 +96,11 @@ jobs:
       - name: Scan repository and diagnostics
         if: always()
         run: cargo xtask check --secrets
+      - name: Upload engineering gate diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nai-gate-${{ matrix.os }}
+          path: .nai-diagnostics/nai-gate.log
+          if-no-files-found: ignore
 
