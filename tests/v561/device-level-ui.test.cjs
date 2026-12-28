@@ -94,7 +94,8 @@ test('live stage renders no synthetic level meter or waveform and binds device s
   assert.doesNotMatch(model, /from 'react'|__TAURI__|invoke\(/);
   const session = fs.readFileSync(path.join(UI, 'night', 'session.tsx'), 'utf8');
   assert.match(session, /'live_status'/);
-  const css = fs.readFileSync(path.join(UI, 'workbench.css'), 'utf8');
+  const css = [path.join(UI, 'workbench.css'), ...fs.readdirSync(path.join(UI, 'night', 'styles')).sort()
+    .map(name => path.join(UI, 'night', 'styles', name))].map(file => fs.readFileSync(file, 'utf8')).join('\n');
   for (const selector of ['.levelTag', '.deviceLine', '.sampleTrack', '.levelMeter']) assert.ok(css.includes(selector), selector);
   assert.doesNotMatch(css, /\.levelTag[^}]*animation/);
   assert.doesNotMatch(css, /\.sampleTrack[^}]*animation/);
