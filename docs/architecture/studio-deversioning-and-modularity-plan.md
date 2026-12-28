@@ -4,7 +4,7 @@
 基线：`main` `d0d33a3`（工作树干净；本文件为只读审计与规划，不改代码、契约、权限与 34 ACC）
 范围：`apps/workbench-desktop`（Tauri 壳 + `ui/night`）、`apps/workbench-engine`、`crates/*`、`adapters/*`、`packages/contracts-*`、`schemas/v561`、`scripts` 与 `tests/v561`
 
-> 进展（2026-12-28）：**阶段 0–1 已落地**（架构守卫 `scripts/check-workbench-architecture.mjs`、删除旧壳/旧 UI/旧权限/旧门控共 138 文件 5,606 行、3 处旧配置兼容分支移除；详见 [报告 2026-12-28 V6.1 工作台架构守卫与旧壳清理](../reports/2026-12-28-v61-workbench-architecture-guards-legacy-cleanup.md)）。**阶段 2 已落地**：`schemas/workbench/commands.json` 命令单一目录、`build.rs` 派生 manifest、`scripts/workbench-commands.mjs` 渲染权限、守卫按目录校验（详见 [报告 2026-12-28 V6.1 工作台命令单一目录](../reports/2026-12-28-v61-workbench-command-catalog.md) 与 [ADR 0211](../adr/0211-workbench-command-catalog-and-stable-identifiers.md)）。阶段 3（契约/命令/进程/界面去版本化，命名按 ADR 0211）未启动，需 OpenSpec change `refactor-studio-stable-identifiers` 与三个可独立回滚提交。
+> 进展（2026-12-28）：**阶段 0–1 已落地**（架构守卫 `scripts/check-workbench-architecture.mjs`、删除旧壳/旧 UI/旧权限/旧门控共 138 文件 5,606 行、3 处旧配置兼容分支移除；详见 [报告 2026-12-28 V6.1 工作台架构守卫与旧壳清理](../reports/2026-12-28-v61-workbench-architecture-guards-legacy-cleanup.md)）。**阶段 2 已落地**：`schemas/workbench/commands.json` 命令单一目录、`build.rs` 派生 manifest、`scripts/workbench-commands.mjs` 渲染权限、守卫按目录校验（详见 [报告 2026-12-28 V6.1 工作台命令单一目录](../reports/2026-12-28-v61-workbench-command-catalog.md) 与 [ADR 0211](../adr/0211-workbench-command-catalog-and-stable-identifiers.md)）。**阶段 3 已落地**（三个提交 `0eab020` 契约、`c651e33` 命令与权限、`2669ffa` 进程与界面，OpenSpec `refactor-studio-stable-identifiers`，详见 [报告 2026-12-28 V6.1 工作台去版本化](../reports/2026-12-28-v61-workbench-stable-identifiers.md)）；后端 Rust 模块与 `V561*` 类型改名建议与阶段 4 域库抽取同批进行。阶段 4–6 未启动。
 
 ## 1. 结论摘要
 
