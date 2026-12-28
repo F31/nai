@@ -1,0 +1,762 @@
+use super::*;
+
+pub(super) fn open_narrative_library(
+    data: &V561DataRoot,
+) -> std::result::Result<NarrativeLibrary<SqliteLibraryStore<'_>>, String> {
+    NarrativeLibrary::open(SqliteLibraryStore::new(data)).map_err(|code| code.to_owned())
+}
+
+pub(super) fn seven_domain_memory(
+    data: &V561DataRoot,
+) -> std::result::Result<SevenDomainMemory<SqliteSevenDomainMemoryStore<'_>>, String> {
+    SevenDomainMemory::open(SqliteSevenDomainMemoryStore::new(data)).map_err(|code| code.to_owned())
+}
+
+pub(super) fn playback_checkpoint(data: &V561DataRoot) -> std::result::Result<PlaybackCheckpoint, String> {
+    let stored = data
+        .workbench_setting(V561WorkbenchSetting::PlaybackCheckpoint)
+        .map_err(|_| "CHECKPOINT_IO".to_owned())?;
+    PlaybackCheckpoint::open(stored).map_err(|code| code.to_owned())
+}
+
+pub(super) fn save_playback_checkpoint(
+    data: &V561DataRoot,
+    checkpoint: &PlaybackCheckpoint,
+) -> std::result::Result<(), String> {
+    let expected = data
+        .workbench_setting(V561WorkbenchSetting::PlaybackCheckpoint)
+        .map_err(|_| "CHECKPOINT_IO".to_owned())?;
+    let value = checkpoint.persist().map_err(|code| code.to_owned())?;
+    if !data
+        .compare_workbench_setting(
+            V561WorkbenchSetting::PlaybackCheckpoint,
+            expected.as_ref(),
+            &value,
+        )
+        .map_err(|_| "CHECKPOINT_IO".to_owned())?
+    {
+        return Err("CHECKPOINT_CONFLICT".to_owned());
+    }
+    Ok(())
+}
+
+pub(super) fn open_unattended_safety(data: &V561DataRoot) -> std::result::Result<UnattendedSafety, String> {
+    let stored = data
+        .workbench_setting(V561WorkbenchSetting::UnattendedSafety)
+        .map_err(|_| "SAFETY_IO".to_owned())?;
+    UnattendedSafety::open(stored).map_err(|code| code.to_owned())
+}
+
+pub(super) fn save_unattended_safety(
+    data: &V561DataRoot,
+    safety: &UnattendedSafety,
+) -> std::result::Result<(), String> {
+    let expected = data
+        .workbench_setting(V561WorkbenchSetting::UnattendedSafety)
+        .map_err(|_| "SAFETY_IO".to_owned())?;
+    let value = safety.persist().map_err(|code| code.to_owned())?;
+    if !data
+        .compare_workbench_setting(
+            V561WorkbenchSetting::UnattendedSafety,
+            expected.as_ref(),
+            &value,
+        )
+        .map_err(|_| "SAFETY_IO".to_owned())?
+    {
+        return Err("SAFETY_CONFLICT".to_owned());
+    }
+    Ok(())
+}
+
+pub(super) fn open_session_evidence(data: &V561DataRoot) -> std::result::Result<SessionEvidence, String> {
+    let stored = data
+        .workbench_setting(V561WorkbenchSetting::SessionEvidence)
+        .map_err(|_| "EVIDENCE_IO".to_owned())?;
+    SessionEvidence::open(stored).map_err(|code| code.to_owned())
+}
+
+pub(super) fn save_session_evidence(
+    data: &V561DataRoot,
+    evidence: &SessionEvidence,
+) -> std::result::Result<(), String> {
+    let expected = data
+        .workbench_setting(V561WorkbenchSetting::SessionEvidence)
+        .map_err(|_| "EVIDENCE_IO".to_owned())?;
+    let value = evidence.persist().map_err(|code| code.to_owned())?;
+    if !data
+        .compare_workbench_setting(
+            V561WorkbenchSetting::SessionEvidence,
+            expected.as_ref(),
+            &value,
+        )
+        .map_err(|_| "EVIDENCE_IO".to_owned())?
+    {
+        return Err("EVIDENCE_CONFLICT".to_owned());
+    }
+    Ok(())
+}
+
+/// 故事生成端口：仅使用已激活且已授权的本地/API 文本模型，不编造备用文本。
+pub(super) struct ConfiguredStoryGenerator<'a> {
+    pub(super) data: &'a V561DataRoot,
+}
+
+pub(super) fn story_model(
+    data: &V561DataRoot,
+) -> std::result::Result<semantic::Config, &'static str> {
+    active_text_model(data)
+        .map_err(|_| "STORY_GENERATION_FAILED")?
+        .ok_or("STORY_GENERATION_FAILED")
+}
+
+pub(super) fn parse_story_items(raw: &str, key: &str) -> std::result::Result<Vec<String>, &'static str> {
+    let value: serde_json::Value =
+        serde_json::from_str(raw).map_err(|_| "STORY_GENERATION_FAILED")?;
+    let items = value
+        .get(key)
+        .and_then(|value| value.as_array())
+        .ok_or("STORY_GENERATION_FAILED")?;
+    if items.is_empty() {
+        return Err("STORY_GENERATION_FAILED");
+    }
+    items
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .map(str::to_owned)
+                .ok_or("STORY_GENERATION_FAILED")
+        })
+        .collect()
+}
+
+/// 故事模块的默认时长闸门（20–40 秒/段、3–8 秒/句、每秒 16 字）换算成提示词
+/// 可执行的硬范围：5 句 × 64–72 字 = 320–360 字 = 20–25 秒，逐字/整段都落在
+/// `validate_candidates` 之内，避免自由输出落空区间。
+pub(super) const STORY_PARAGRAPH_SENTENCE_COUNT: usize = 5;
+pub(super) const STORY_PARAGRAPH_SENTENCE_MIN_CHARS: usize = 64;
+pub(super) const STORY_PARAGRAPH_SENTENCE_MAX_CHARS: usize = 72;
+
+pub(super) fn story_paragraph_prompt() -> String {
+    format!(
+        "你是直播故事电台的撰稿人。只输出 JSON 对象 {{\"sentences\":[\"...\"]}}，按给定段落标题原创一段 20 到 40 秒中文口播：严格输出 {count} 句，每句 {min} 到 {max} 个汉字（不含标点），整段 {total_min} 到 {total_max} 个汉字；不得编造业务事实、价格或承诺；不要输出 JSON 以外的文字。",
+        count = STORY_PARAGRAPH_SENTENCE_COUNT,
+        min = STORY_PARAGRAPH_SENTENCE_MIN_CHARS,
+        max = STORY_PARAGRAPH_SENTENCE_MAX_CHARS,
+        total_min = STORY_PARAGRAPH_SENTENCE_COUNT * STORY_PARAGRAPH_SENTENCE_MIN_CHARS,
+        total_max = STORY_PARAGRAPH_SENTENCE_COUNT * STORY_PARAGRAPH_SENTENCE_MAX_CHARS,
+    )
+}
+
+impl StoryGenerator for ConfiguredStoryGenerator<'_> {
+    fn outline(&mut self, topic: &str, version: u64) -> std::result::Result<Vec<String>, &'static str> {
+        let config = story_model(self.data)?;
+        let system = "你是直播故事电台的大纲编辑。只输出 JSON 对象 {\"items\":[\"...\"]}，给出 3 到 8 个中文段落标题，内容原创、不含未确认业务事实。不要输出其它文字。".to_owned();
+        let input = serde_json::json!({"topic": topic, "branch_version": version}).to_string();
+        let raw = semantic::story_completion(config, system, input)?;
+        parse_story_items(&raw, "items")
+    }
+
+    fn paragraph(
+        &mut self,
+        topic: &str,
+        item: &str,
+        index: usize,
+        version: u64,
+    ) -> std::result::Result<Vec<String>, &'static str> {
+        let config = story_model(self.data)?;
+        let system = story_paragraph_prompt();
+        let input = serde_json::json!({
+            "topic": topic, "outline_item": item, "paragraph_index": index,
+            "branch_version": version,
+        })
+        .to_string();
+        let raw = semantic::story_completion(config, system, input)?;
+        parse_story_items(&raw, "sentences")
+    }
+}
+
+pub(super) fn open_story_skill(
+    data: &V561DataRoot,
+) -> std::result::Result<StorySkill<ConfiguredStoryGenerator<'_>, SqliteStoryStore<'_>>, String> {
+    StorySkill::open(
+        StoryConfig::default(),
+        ConfiguredStoryGenerator { data },
+        SqliteStoryStore::new(data),
+    )
+    .map_err(|code| code.to_owned())
+}
+
+pub(super) fn text_model_state(data: &V561DataRoot) -> Result<Option<serde_json::Value>, String> {
+    use semantic::{Catalog, Config};
+    setting_state(data, V561WorkbenchSetting::TextModels, || {
+        let Some(config) = Config::load(&data_path(data, "semantic-model.json")?)? else {
+            return Ok(None);
+        };
+        let mut catalog = Catalog::default();
+        catalog.save("已保存模型".into(), None, config)?;
+        serde_json::to_value(catalog)
+            .map(Some)
+            .map_err(|_| "LLM_CONFIG_INVALID".into())
+    })
+}
+
+pub(super) fn speech_model_state(data: &V561DataRoot) -> Result<Option<serde_json::Value>, String> {
+    setting_state(data, V561WorkbenchSetting::SpeechModels, || {
+        let path = data_path(data, "tts-settings.json")?;
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let catalog = tts_settings::Catalog::from_value(
+            read_setup_config(&path, 180_000).ok_or("TTS_CONFIG_INVALID")?,
+        )?;
+        serde_json::to_value(catalog)
+            .map(Some)
+            .map_err(|_| "TTS_CONFIG_INVALID".into())
+    })
+}
+
+pub(super) fn active_text_model(
+    data: &V561DataRoot,
+) -> Result<Option<semantic::Config>, String> {
+    text_model_state(data)?
+        .map(semantic::Catalog::from_value)
+        .transpose()
+        .map(|catalog| catalog.and_then(|catalog| catalog.active().cloned()))
+        .map_err(str::to_owned)
+}
+
+pub(super) async fn tts_settings(
+    live: tauri::State<'_, Live>,
+    request: tts_settings::Action,
+) -> Result<tts_settings::Catalog, String> {
+    use tts_settings::{Action, Catalog};
+    let data = live.data.as_ref().map_err(Clone::clone)?;
+    if let Action::Check { draft } = request {
+        tauri::async_runtime::spawn_blocking(move || draft.health())
+            .await
+            .map_err(|_| "TTS_CONFIG_IO")??;
+        return Ok(Catalog::default());
+    }
+
+    let _guard = live.importing.try_lock().map_err(|_| "BUSY")?;
+    let stored = speech_model_state(data)?;
+    let mut catalog = if let Some(value) = stored.clone() {
+        Catalog::from_value(value)?
+    } else {
+        let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+        selected
+            .as_ref()
+            .and_then(|session| read_setup_config(&session.profile, 32768))
+            .and_then(|profile| {
+                let speech = profile.get("tts_config")?.as_str()?;
+                let values = read_setup_config(Path::new(speech), 32768)?;
+                Some(serde_json::json!({
+                    "endpoint": values["endpoint"], "provider": values["provider"]
+                }))
+            })
+            .map(Catalog::from_value)
+            .transpose()?
+            .unwrap_or_default()
+    };
+    match request {
+        Action::Read => return Ok(catalog),
+        Action::Save { name, draft } => catalog.save_checked(name, draft)?,
+        Action::Activate { name } => catalog.activate(name)?,
+        Action::Check { .. } => unreachable!(),
+    }
+    let saved = persist_setting_state(
+        data,
+        V561WorkbenchSetting::SpeechModels,
+        stored.as_ref(),
+        &catalog,
+    )?;
+    Catalog::from_value(saved).map_err(str::to_owned)
+}
+
+pub(super) async fn tts_voices(request: tts_settings::Draft) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || request.list_voices())
+        .await
+        .map_err(|_| "TTS_CONFIG_IO")?
+        .map_err(str::to_owned)
+}
+
+pub(super) async fn voice_library(
+    live: tauri::State<'_, Live>,
+    request: voice_library::Request,
+) -> Result<voice_library::LibraryView, String> {
+    use voice_library::Request;
+    let source = if matches!(request, Request::Upload { .. }) {
+        rfd::AsyncFileDialog::new()
+            .set_title("选择已获授权的参考音频（WAV，2–60 秒）")
+            .add_filter("WAV 音频", &["wav"])
+            .pick_file()
+            .await
+            .map(|file| file.path().to_owned())
+    } else {
+        None
+    };
+    let importing = Arc::clone(&live.importing);
+    let data = live.data.as_ref().map_err(Clone::clone)?.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = importing.try_lock().map_err(|_| "BUSY")?;
+        voice_library::handle(&data, request, source).map_err(str::to_owned)
+    })
+    .await
+    .map_err(|_| "VOICE_LIBRARY_IO")?
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum VoiceRecordAction {
+    Start,
+    Stop,
+}
+
+/// Bounded microphone recording for voice cloning (≤ 60 s, 16 kHz mono WAV
+/// staged under the data root). Recording never auto-starts and never runs
+/// alongside a live or trial session.
+pub(super) fn voice_record(
+    live: tauri::State<'_, Live>,
+    action: VoiceRecordAction,
+) -> Result<serde_json::Value, String> {
+    use base64::Engine as _;
+    match action {
+        VoiceRecordAction::Start => {
+            if live.trial.try_lock().map_err(|_| "BUSY")?.opened {
+                return Err("TRIAL_ACTIVE".into());
+            }
+            if controller(&live).is_ok_and(|controller| controller.status().busy) {
+                return Err("BUSY".into());
+            }
+            if live
+                .live_inbox
+                .lock()
+                .map_err(|_| "STATE_FAILED")?
+                .voice_busy()
+            {
+                return Err("LIVE_VOICE_ACTIVE".into());
+            }
+            let mut slot = live.recording.lock().map_err(|_| "STATE_FAILED")?;
+            if slot.is_some() {
+                return Err("BUSY".into());
+            }
+            let device = nai_audio_cpal::microphone::devices(true)
+                .map_err(|_| "VOICE_RECORD_UNAVAILABLE")?
+                .into_iter()
+                .find(|(_, info)| info.is_default)
+                .map(|(device, _)| device)
+                .ok_or("VOICE_RECORD_UNAVAILABLE")?;
+            let recorder = nai_audio_cpal::recorder::start(&device)
+                .map_err(|_| "VOICE_RECORD_UNAVAILABLE")?;
+            *slot = Some(recorder);
+            Ok(serde_json::json!({"recording": true}))
+        }
+        VoiceRecordAction::Stop => {
+            let recorder = live
+                .recording
+                .lock()
+                .map_err(|_| "STATE_FAILED")?
+                .take()
+                .ok_or("VOICE_RECORD_NOT_STARTED")?;
+            let overflowed = recorder.overflowed();
+            let clip = recorder.stop().map_err(|_| "VOICE_RECORD_TOO_SHORT")?;
+            let data = live.data.as_ref().map_err(Clone::clone)?;
+            let path = data_path(data, "cache/voice-recording.wav")?;
+            std::fs::write(&path, clip.wav_bytes()).map_err(|_| "VOICE_LIBRARY_IO")?;
+            Ok(serde_json::json!({
+                "duration_ms": clip.duration_ms,
+                "overflowed": overflowed,
+                "audio": base64::engine::general_purpose::STANDARD.encode(clip.wav_bytes()),
+            }))
+        }
+    }
+}
+
+pub(super) async fn semantic_settings(
+    live: tauri::State<'_, Live>,
+    request: semantic::Settings,
+) -> Result<Option<serde_json::Value>, String> {
+    use semantic::{Catalog, Settings};
+    let data = live.data.as_ref().map_err(Clone::clone)?;
+    if let Settings::Check { ref name } | Settings::TestModel { ref name } = request {
+        let catalog = text_model_state(data)?
+            .map(Catalog::from_value)
+            .transpose()?
+            .unwrap_or_default();
+        let config = catalog.get(name).cloned().ok_or("LLM_MODEL_NAME_INVALID")?;
+        if matches!(request, Settings::Check { .. }) {
+            config.check_credential()?;
+        } else {
+            tauri::async_runtime::spawn_blocking(move || config.test_model())
+                .await
+                .map_err(|_| "LLM_REQUEST_FAILED")??;
+        }
+        return Ok(None);
+    }
+    let _guard = live.importing.try_lock().map_err(|_| "BUSY")?;
+    let stored = text_model_state(data)?;
+    let mut catalog = stored
+        .clone()
+        .map(Catalog::from_value)
+        .transpose()?
+        .unwrap_or_default();
+    match request {
+        Settings::Read => return Ok(Some(catalog.view())),
+        Settings::Save {
+            name,
+            original,
+            mut config,
+            secret,
+        } => {
+            catalog.check_name(&name, original.as_deref())?;
+            config.prepare_credential(
+                original.as_deref().and_then(|name| catalog.get(name)),
+                secret,
+            )?;
+            catalog.save(name, original.as_deref(), config)?;
+        }
+        Settings::Activate { name } => catalog.activate(name)?,
+        _ => unreachable!(),
+    }
+    let saved = persist_setting_state(
+        data,
+        V561WorkbenchSetting::TextModels,
+        stored.as_ref(),
+        &catalog,
+    )?;
+    Ok(Some(Catalog::from_value(saved)?.view()))
+}
+
+pub(super) fn trial_semantic_config(
+    live: &Live,
+    selected: &SelectedSession,
+) -> Result<semantic::Config, String> {
+    use semantic;
+    let data = live.data.as_ref().map_err(Clone::clone)?;
+    Ok(match active_text_model(data)? {
+        Some(config) => config,
+        None => {
+            let cfg = read_setup_config(&selected.profile, 32768).ok_or("CONFIG_INVALID")?;
+            let llm = cfg
+                .get("llm")
+                .filter(|value| !value.is_null())
+                .ok_or("LLM_NOT_CONFIGURED")?;
+            serde_json::from_value::<semantic::Config>(llm.clone())
+                .map_err(|_| "LLM_CONFIG_INVALID")?
+        }
+    })
+}
+
+pub(super) async fn trial_semantic(
+    live: tauri::State<'_, Live>,
+    epoch: u32,
+    question: String,
+) -> Result<Option<semantic::Match>, String> {
+    use semantic;
+    faq_input(&question, None)?;
+    let (config, candidates, op) = {
+        let mut trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+        trial.check(epoch)?;
+        if trial.semantic.is_some() {
+            return Err("BUSY".into());
+        }
+        let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+        let selected = selected.as_ref().ok_or("CONFIG_REQUIRED")?;
+        let config = trial_semantic_config(&live, selected)?;
+        let candidates = selected.faq.as_ref().map_err(|error| *error)?.candidates();
+        let op = nai_runtime_core::foundation::Operation::model_task(15000)
+            .map_err(|_| "STATE_FAILED")?;
+        trial.semantic = Some(op.clone());
+        (config, candidates, op)
+    };
+    let worker = op.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        semantic::search(config, question, candidates, worker)
+    })
+    .await;
+    let mut trial = live.trial.lock().map_err(|_| "STATE_FAILED")?;
+    trial.check(epoch)?;
+    trial.semantic = None;
+    op.check().map_err(|_| "LLM_TIMEOUT")?;
+    result
+        .map_err(|_| "LLM_REQUEST_FAILED".to_owned())?
+        .map_err(str::to_owned)
+}
+
+pub(super) fn stage_bridge_reply(
+    trial: &mut trial::Trial,
+    revision: u32,
+    answer: confirmed_faq::Answer,
+    expires: std::time::Instant,
+    decision: &str,
+) -> Result<String, String> {
+    let now = std::time::Instant::now();
+    if expires <= now {
+        return Err("BRIDGE_COMMENT_STALE".into());
+    }
+    if trial.recently_played_bridge_reply(revision, &answer.text, now) {
+        return Err("BRIDGE_REPLY_RECENT".into());
+    }
+    trial.stage_candidate(revision, String::new(), answer, now)?;
+    let candidate = trial.candidate.as_mut().ok_or("TRIAL_STALE")?;
+    candidate.expires = candidate.expires.min(expires);
+    candidate.from_bridge = true;
+    Ok(serde_json::json!({
+        "source": "danmaku", "decision": decision, "id": candidate.id,
+        "revision": candidate.revision, "answer": candidate.answer.text
+    })
+    .to_string())
+}
+
+pub(super) async fn preview_bridge_reply(live: &Live, epoch: u32, request: u32) -> Result<String, String> {
+    use semantic;
+    use std::time::Instant;
+
+    let (comment, revision, config, candidates, op) = {
+        let mut trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+        trial.check(epoch)?;
+        if trial.semantic.is_some() {
+            return Err("BUSY".into());
+        }
+        if let Some(event) = trial.audio.as_ref().map(|audio| audio.status()) {
+            if event.busy {
+                return Err("BUSY".into());
+            }
+            trial.observe_audio(&event, Instant::now());
+        }
+        let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+        let selected = selected.as_ref().ok_or("CONFIG_REQUIRED")?;
+        let faq = selected.faq.as_ref().map_err(|error| *error)?;
+        let revision = faq.revision.ok_or("FAQ_NO_MATCH")?;
+        let now = Instant::now();
+        let comment = trial
+            .bridge
+            .as_ref()
+            .filter(|b| b.running())
+            .ok_or("BRIDGE_DISABLED")?
+            .take(request, now)?;
+        trial.candidate = None;
+        match faq.answer(&comment.content, "", &trial.voice_memory) {
+            Ok(answer) => {
+                return stage_bridge_reply(
+                    &mut trial,
+                    revision,
+                    answer,
+                    comment.expires,
+                    "exact_faq",
+                );
+            }
+            Err("FAQ_NO_MATCH") => {}
+            Err(reason) => return Err(reason.into()),
+        }
+        let candidates = faq.candidates();
+        if candidates.is_empty() {
+            return Err("FAQ_NO_MATCH".into());
+        }
+        let config = trial_semantic_config(live, selected)?;
+        let budget = comment
+            .expires
+            .saturating_duration_since(Instant::now())
+            .as_millis()
+            .min(15000) as u32;
+        if budget == 0 {
+            return Err("BRIDGE_COMMENT_STALE".into());
+        }
+        let op = nai_runtime_core::foundation::Operation::model_task(budget)
+            .map_err(|_| "STATE_FAILED")?;
+        trial.semantic = Some(op.clone());
+        (comment, revision, config, candidates, op)
+    };
+    let question = comment.content;
+    let worker = op.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        semantic::search(config, question, candidates, worker)
+    })
+    .await;
+
+    let mut trial = live.trial.lock().map_err(|_| "STATE_FAILED")?;
+    trial.check(epoch)?;
+    trial.semantic = None;
+    op.check().map_err(|_| "TRIAL_STALE")?;
+    if !trial.bridge.as_ref().is_some_and(|bridge| bridge.running()) {
+        return Err("BRIDGE_DISABLED".into());
+    }
+    let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+    let faq = selected
+        .as_ref()
+        .ok_or("CONFIG_REQUIRED")?
+        .faq
+        .as_ref()
+        .map_err(|error| *error)?;
+    if faq.revision != Some(revision) {
+        return Err("TRIAL_STALE".into());
+    }
+    let matched = result
+        .map_err(|_| "LLM_REQUEST_FAILED")??
+        .ok_or("FAQ_NO_MATCH")?;
+    let answer = faq.answer(&matched.question, "", &trial.voice_memory)?;
+    stage_bridge_reply(
+        &mut trial,
+        revision,
+        answer,
+        comment.expires,
+        "semantic_faq",
+    )
+}
+
+pub(super) async fn trial_control(
+    live: tauri::State<'_, Live>,
+    epoch: u32,
+    action: String,
+    text: Option<String>,
+    request: Option<u32>,
+    participant: Option<String>,
+) -> Result<String, String> {
+    if action == "bridge_preview" {
+        return preview_bridge_reply(&live, epoch, request.ok_or("BRIDGE_COMMENT_STALE")?).await;
+    }
+    let mut trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+    trial.check(epoch)?;
+    match action.as_str() {
+        "leave" => trial.leave(),
+        "stop" | "mute" => {
+            trial.bridge = None;
+            trial.reset_bridge_memory();
+            trial.candidate = None;
+            if let Some(op) = &trial.semantic {
+                op.cancel();
+            }
+            trial.voice_memory.discard_pending();
+            if let Some(audio) = &trial.audio {
+                audio.stop();
+            }
+        }
+        "bridge_start" => {
+            if !trial
+                .bridge
+                .as_ref()
+                .is_some_and(danmaku_bridge::Bridge::running)
+            {
+                let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+                let address = inbox.bridge_address(&live)?;
+                trial.bridge = Some(danmaku_bridge::Bridge::start_with(
+                    address,
+                    false,
+                    bridge_log(&live),
+                )?);
+            }
+        }
+        "bridge_stop" => {
+            if let Some(op) = &trial.semantic {
+                op.cancel();
+            }
+            trial.bridge = None;
+            trial.reset_bridge_memory();
+            trial.candidate = None;
+        }
+        "bridge_status" => {
+            let bridge = trial.bridge.as_ref().filter(|bridge| bridge.running());
+            let comments = bridge
+                .map(|bridge| bridge.list(std::time::Instant::now()))
+                .transpose()?
+                .unwrap_or_default();
+            let address = live
+                .live_inbox
+                .lock()
+                .map_err(|_| "STATE_FAILED")?
+                .bridge_address(&live)?
+                .url();
+            return Ok(serde_json::json!({"running": bridge.is_some(), "comments": comments, "address":address}).to_string());
+        }
+        "speak" | "speak_faq" | "preview_faq" | "confirm_faq" => {
+            let now = std::time::Instant::now();
+            if let Some(event) = trial.audio.as_ref().map(|audio| audio.status()) {
+                if event.busy {
+                    return Err("BUSY".into());
+                }
+                trial.observe_audio(&event, now);
+            }
+            let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
+            let selected = selected.as_ref().ok_or("CONFIG_REQUIRED")?;
+            if trial.semantic.is_some() {
+                return Err("BUSY".into());
+            }
+            if action == "preview_faq" {
+                trial.candidate = None;
+                let question = text.ok_or("TEXT_INVALID")?;
+                let person = faq_input(&question, participant.as_deref())?;
+                let faq = selected.faq.as_ref().map_err(|error| *error)?;
+                let answer = faq.answer(&question, person, &trial.voice_memory)?;
+                let candidate = trial.stage_candidate(
+                    faq.revision.ok_or("FAQ_NO_MATCH")?,
+                    person.to_owned(),
+                    answer,
+                    now,
+                )?;
+                return Ok(serde_json::json!({
+                    "source": "manual", "id": candidate.id,
+                    "revision": candidate.revision, "answer": candidate.answer.text
+                })
+                .to_string());
+            }
+            let mut bridge_reply = None;
+            let (text, person, answer) = if action == "confirm_faq" {
+                let revision = selected.faq.as_ref().map_err(|error| *error)?.revision;
+                let candidate =
+                    trial.take_candidate(request.ok_or("TRIAL_STALE")?, revision, now)?;
+                if candidate.from_bridge
+                    && !trial
+                        .bridge
+                        .as_ref()
+                        .is_some_and(danmaku_bridge::Bridge::running)
+                {
+                    return Err("BRIDGE_DISABLED".into());
+                }
+                if candidate.from_bridge {
+                    bridge_reply = Some((candidate.revision, candidate.answer.text.clone()));
+                }
+                (
+                    candidate.answer.text.clone(),
+                    candidate.participant,
+                    Some(candidate.answer),
+                )
+            } else {
+                // Explicit speech also supersedes the candidate displayed for the prior turn.
+                trial.candidate = None;
+                let text = text.ok_or("TEXT_INVALID")?;
+                if action == "speak_faq" {
+                    let person = faq_input(&text, participant.as_deref())?.to_owned();
+                    let answer = selected.faq.as_ref().map_err(|error| *error)?.answer(
+                        &text,
+                        &person,
+                        &trial.voice_memory,
+                    )?;
+                    (answer.text.clone(), person, Some(answer))
+                } else {
+                    (text, String::new(), None)
+                }
+            };
+            let audio = voice_output(selected)?;
+            audio.start(text)?;
+            trial.track_bridge_reply(bridge_reply);
+            trial.voice_memory.discard_pending();
+            if let Some(answer) = answer {
+                trial.voice_memory.queued(0, &person, answer, now);
+            }
+            trial.audio = Some(audio);
+        }
+        "ask" => {
+            return trial
+                .ask(
+                    epoch,
+                    request.ok_or("TEXT_INVALID")?,
+                    &text.ok_or("TEXT_INVALID")?,
+                )
+                .map(str::to_owned)
+                .map_err(str::to_owned);
+        }
+        "displayed" => trial.displayed(epoch, request.ok_or("TEXT_INVALID")?)?,
+        _ => return Err("ARGUMENTS_INVALID".into()),
+    }
+    Ok(String::new())
+}
