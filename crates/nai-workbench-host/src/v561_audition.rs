@@ -1,4 +1,5 @@
 //! Narrow child supervisor. No model, database, approval or audio implementation.
+use nai_contracts::identifiers::{AUDITION_CONTROL_STEM, STREAM_AUDIO_OUTPUT_STEM};
 use nai_contracts::studio_audition::{Command, Event, Kind, Request};
 use prost::Message;
 use std::{
@@ -56,8 +57,8 @@ impl Controller {
         embedded: bool,
     ) -> Result<Self, String> {
         for (path, name) in [
-            (&engine, "nai-audition-control"),
-            (&audio, "nai-stream-audio-output"),
+            (&engine, AUDITION_CONTROL_STEM),
+            (&audio, STREAM_AUDIO_OUTPUT_STEM),
         ] {
             if !path.is_absolute()
                 || !path.is_file()
@@ -537,11 +538,11 @@ mod status_tests {
     fn idle_controller() -> (tempfile::TempDir, Controller) {
         let dir = tempfile::tempdir().unwrap();
         let engine = dir.path().join(format!(
-            "nai-audition-control{}",
+            "{AUDITION_CONTROL_STEM}{}",
             std::env::consts::EXE_SUFFIX
         ));
         let audio = dir.path().join(format!(
-            "nai-stream-audio-output{}",
+            "{STREAM_AUDIO_OUTPUT_STEM}{}",
             std::env::consts::EXE_SUFFIX
         ));
         std::fs::write(&engine, b"").unwrap();

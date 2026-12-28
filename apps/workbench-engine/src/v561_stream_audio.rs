@@ -1,4 +1,5 @@
 //! Explicit local audition composition: streaming adapter + independent device.
+use nai_contracts::identifiers::{STREAM_AUDIO_OUTPUT_EXE, STREAM_PIPE_PREFIX, WORKBENCH_EXE};
 use nai_contracts::workbench::WorkbenchError as Error;
 use nai_llm_openai::cosyvoice::Config;
 #[cfg(windows)]
@@ -469,7 +470,7 @@ fn run_source(
         || !std::env::current_exe().is_ok_and(|path| path == binary)
             && !matches!(
                 binary.file_name().and_then(|s| s.to_str()),
-                Some("nai-stream-audio-output.exe" | "nai-workbench.exe")
+                Some(STREAM_AUDIO_OUTPUT_EXE | WORKBENCH_EXE)
             )
         || !binary.is_file()
         || options.capacity_samples < 4800
@@ -508,7 +509,7 @@ fn run_source(
         .fill(&mut *secret)
         .map_err(|_| Error::IoFailed)?;
     let hex = |data: &[u8]| data.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    let pipe_name = format!(r"\\.\pipe\nai-stream-{}", hex(&secret[..32]));
+    let pipe_name = format!("{STREAM_PIPE_PREFIX}{}", hex(&secret[..32]));
     let epoch = bound_epoch
         .unwrap_or(u64::from_le_bytes(secret[..8].try_into().map_err(|_| Error::IoFailed)?) | 1);
     let key = hmac::Key::new(hmac::HMAC_SHA256, &secret[32..]);

@@ -1,5 +1,8 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 //! Current single-room AV entry. No legacy DB or audio-only fallback.
+#[cfg(test)]
+use nai_contracts::identifiers::{AUDITION_CONTROL_STEM, STREAM_AUDIO_OUTPUT_STEM};
+use nai_contracts::identifiers::DATA_ROOT_DIRNAME;
 use nai_contracts::studio_live::{Event, Kind};
 use nai_contracts::workbench::WorkbenchError;
 use nai_foundation_sqlite::{
@@ -468,8 +471,8 @@ fn voice_output(
     if let Some(programs) = std::env::var_os("NAI_SAME_ROOM_PROGRAMS").map(PathBuf::from) {
         let suffix = std::env::consts::EXE_SUFFIX;
         return nai_workbench_host::v561_audition::Controller::new_private_trial(
-            programs.join(format!("nai-audition-control{suffix}")),
-            programs.join(format!("nai-stream-audio-output{suffix}")),
+            programs.join(format!("{AUDITION_CONTROL_STEM}{suffix}")),
+            programs.join(format!("{STREAM_AUDIO_OUTPUT_STEM}{suffix}")),
             config,
         )
         .map_err(|code| {
@@ -966,7 +969,7 @@ use setup::*;
 fn open_data_root(path: Option<PathBuf>) -> Result<V561DataRoot, String> {
     let path = path
         .or_else(|| {
-            std::env::var_os("LOCALAPPDATA").map(|value| PathBuf::from(value).join("nai-v561"))
+            std::env::var_os("LOCALAPPDATA").map(|value| PathBuf::from(value).join(DATA_ROOT_DIRNAME))
         })
         .ok_or("DATA_ROOT_UNAVAILABLE")?;
     V561DataRoot::open(path).map_err(|error| match error {

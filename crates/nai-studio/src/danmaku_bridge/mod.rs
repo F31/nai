@@ -13,7 +13,7 @@ use std::{
 
 mod adapter;
 
-const PORT: u16 = 8796;
+const PORT: u16 = nai_contracts::identifiers::DEFAULT_EVENT_PORT;
 const LIMIT: usize = 16;
 const TTL: Duration = Duration::from_secs(30);
 const VIEWER_TTL: Duration = Duration::from_secs(120);

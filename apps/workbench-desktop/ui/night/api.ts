@@ -11,6 +11,8 @@ export type Native = {
         invoke<T>(name: string, args?: Record<string, unknown>): Promise<T>;
     };
 };
+export const DEFAULT_BRIDGE_ADDRESS = 'http://127.0.0.1:8796';
+
 export const native = (window as Window & {
     __TAURI__?: Native;
 }).__TAURI__;

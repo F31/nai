@@ -3,6 +3,8 @@
 //! DTOs are generated from schemas/core and schemas/domain. Validation here is
 //! structural only; authorization, factual validity and playback are runtime work.
 
+pub mod identifiers;
+
 pub mod v1 {
     include!("generated/nai.v1.rs");
 }

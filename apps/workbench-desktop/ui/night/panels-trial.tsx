@@ -1,7 +1,7 @@
 // V61 functional panels (model config, inbox/bridge, knowledge, media, memory, safety, evidence).
 // Relocated from the retired two-page voice workbench without changing their command contracts.
 import { useEffect, useRef, useState } from 'react';
-import { invoke, AuditionEvent, AuditionKind } from './api';
+import { DEFAULT_BRIDGE_ADDRESS, invoke, AuditionEvent, AuditionKind } from './api';
 import { message, monotonicNow } from './core';
 import { usePolling } from './usePolling';
 
@@ -218,7 +218,7 @@ export function PrivateTrial({epoch, close, draft, onResult}: {
         <button disabled={reviewing || speaking || !question.trim()} onClick={() => void previewFaq()}>查看 FAQ 回复候选</button>
         <section aria-label="本机弹幕桥">
             <h2>本机弹幕桥</h2>
-            <p>转发地址：<code>{bridge.address ?? 'http://127.0.0.1:8796'}</code>。地址在「设置 → 直播平台」统一维护。仅在本机审核后播报。精确匹配失败时，审核会将评论正文和 FAQ 问题发送给已配置的文本模型。</p>
+            <p>转发地址：<code>{bridge.address ?? DEFAULT_BRIDGE_ADDRESS}</code>。地址在「设置 → 直播平台」统一维护。仅在本机审核后播报。精确匹配失败时，审核会将评论正文和 FAQ 问题发送给已配置的文本模型。</p>
             <button disabled={bridgeBusy || !bridge.running && reviewing} onClick={() => void toggleBridge()}>{bridge.running ? '关闭接收' : '开启接收'}</button>
             {bridge.running && (bridge.comments.length ? <ul>{bridge.comments.map(comment => <li key={comment.id}>
                 {comment.nick ? comment.nick + '：' : ''}{comment.content}

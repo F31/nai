@@ -1,7 +1,7 @@
 // V61 functional panels (model config, inbox/bridge, knowledge, media, memory, safety, evidence).
 // Relocated from the retired two-page voice workbench without changing their command contracts.
 import { useEffect, useRef, useState } from 'react';
-import { invoke } from './api';
+import { DEFAULT_BRIDGE_ADDRESS, invoke } from './api';
 import { native, message } from './core';
 import { useDraftGuard, useLeave } from './guard';
 
@@ -212,8 +212,8 @@ export function DanmakuBridgeSettings() {
         <button type="button" disabled={!native || busy || !address.trim()} onClick={() => void update('configure_address')}>
             保存接收地址
         </button>
-        <button type="button" disabled={!native || busy || address === 'http://127.0.0.1:8796'}
-            onClick={() => void update('configure_address', 'http://127.0.0.1:8796')}>
+        <button type="button" disabled={!native || busy || address === DEFAULT_BRIDGE_ADDRESS}
+            onClick={() => void update('configure_address', DEFAULT_BRIDGE_ADDRESS)}>
             使用默认自动接入
         </button>
         <p>默认使用 <code>127.0.0.1:8796</code> 直连 danmaku 的事件流，接收抖音评论。请先开启 danmaku 的事件端口。</p>

@@ -1,5 +1,6 @@
 //! Bounded private stdio control. Audio requires an explicit independent executor.
 use crate::v561_tasks::{Task, Tasks};
+use nai_contracts::identifiers::AUDIO_OUTPUT_EXE;
 use nai_contracts::studio_task::{Command, Event, EventKind, Request};
 use nai_kernel::output_owner::Speaker;
 use nai_llm_openai::{
@@ -98,7 +99,7 @@ fn run_inner(args: impl Iterator<Item = String>) -> Result<(), ()> {
     if let Some(path) = &audio_output
         && (!path.is_absolute()
             || !path.is_file()
-            || path.file_name().and_then(|n| n.to_str()) != Some("nai-audio-output.exe"))
+            || path.file_name().and_then(|n| n.to_str()) != Some(AUDIO_OUTPUT_EXE))
     {
         return Err(());
     }

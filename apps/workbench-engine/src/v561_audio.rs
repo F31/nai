@@ -1,4 +1,5 @@
 //! Spawn-bound raw PCM transfer and short-lease audio execution.
+use nai_contracts::identifiers::AUDIO_OUTPUT_EXE;
 use nai_contracts::studio_media::PlaybackClockObservation;
 use nai_contracts::workbench::WorkbenchError as Error;
 use nai_runtime_core::foundation::Operation;
@@ -168,7 +169,7 @@ fn play_scoped(
     }
     operation.check()?;
     if !binary.is_absolute()
-        || binary.file_name().and_then(|n| n.to_str()) != Some("nai-audio-output.exe")
+        || binary.file_name().and_then(|n| n.to_str()) != Some(AUDIO_OUTPUT_EXE)
         || !binary.is_file()
         || samples.is_empty()
         || samples.len() > 480000

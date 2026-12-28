@@ -1,4 +1,5 @@
 //! Persistent private session supervisor; no model or audio implementation.
+use nai_contracts::identifiers::{ENGINE_CONTROL_EXE, STREAM_AUDIO_OUTPUT_EXE, WORKBENCH_EXE};
 use nai_contracts::{
     studio_live::{Command, Event, Kind, ReplyText, Request},
     studio_live_validation,
@@ -128,8 +129,8 @@ impl Controller {
     ) -> Result<Self, String> {
         let embedded = engine == audio && std::env::current_exe().is_ok_and(|path| path == engine);
         for (p, name) in [
-            (&engine, "v561_live_control.exe"),
-            (&audio, "nai-stream-audio-output.exe"),
+            (&engine, ENGINE_CONTROL_EXE),
+            (&audio, STREAM_AUDIO_OUTPUT_EXE),
         ] {
             if !p.is_absolute()
                 || !p.is_file()
@@ -139,8 +140,8 @@ impl Controller {
                         .and_then(|n| n.to_str())
                         .is_some_and(|actual| {
                             actual == name
-                                || (actual == "nai-workbench.exe"
-                                    && name == "nai-stream-audio-output.exe")
+                                || (actual == WORKBENCH_EXE
+                                    && name == STREAM_AUDIO_OUTPUT_EXE)
                         })
             {
                 return Err("PROGRAMS_MISSING".into());

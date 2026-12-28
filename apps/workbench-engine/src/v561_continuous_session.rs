@@ -2,6 +2,7 @@
 use crate::{
     v561_external_pcm::Source, v561_stream_audio::Report, v561_stream_clock::ClockPublisher,
 };
+use nai_contracts::identifiers::{STREAM_AUDIO_OUTPUT_EXE, WORKBENCH_EXE};
 use nai_contracts::{
     studio_continuous_audio::{OpenScript, SegmentBegin, SegmentIdentity, SegmentSeal},
     studio_media::{ClockState, PlaybackClockObservation},
@@ -182,7 +183,7 @@ impl Session {
             || !std::env::current_exe().is_ok_and(|path| path == binary)
                 && !matches!(
                     binary.file_name().and_then(|n| n.to_str()),
-                    Some("nai-stream-audio-output.exe" | "nai-workbench.exe")
+                    Some(STREAM_AUDIO_OUTPUT_EXE | WORKBENCH_EXE)
                 )
             || !binary.is_file()
             || !(1..=nai_media_core::continuous_audio::MAX_SCRIPT_SEGMENTS).contains(&sentences)
