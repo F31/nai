@@ -5,7 +5,7 @@
 ## 1. 项目概况
 - 一句话目标：在单操作员/单房间/单形象约束下，把 V5.6.1 纯语音直播演进为 V6.1 Harness 自主直播智能体与数字人平台。
 - 当前阶段：③ 模块实现收尾（P0–P8 主体代码已落地，非真机界面缺口清零；剩余为操作员真机证据、实施包归档与发布放行）。
-- 最后更新时间：2026-12-28（同步至 P8 3.1 真机 10 分钟纯语音基线与系统指标读数；功能提交与 CI 读数见 §6）。
+- 最后更新时间：2026-12-28（同步至 P3 真实弹幕桥订阅链与实时互动真机证据（本机回环 TCP v1 合成注入）；功能提交与 CI 读数见 §6）。
 
 ## 2. 技术栈与版本
 - Rust 1.96.0（rustfmt/clippy，已确认）；Tauri 桌面壳 `apps/workbench-desktop` 为独立 workspace；`cargo xtask check --profile workbench` 为现行门控。
@@ -31,14 +31,16 @@
 | P4 真机举证（部分闭环） | 真实宿主（隔离根仅播种默认根 `workbench.text_models`）3 次启动/3 次强杀（前两次后重启回读）、103 项检查：真实大纲 3 次成功（7/7/8 条）、投票/改票/采纳/平票/活跃/无票/撤销/备用/回滚/持久化/知识隔离全过；`generate-paragraph` 真实调用被激活推理模型 `agnes-2.5-flash` 耗尽 1024 输出上限阻塞（`RESPONSE_TRUNCATED`→`STORY_QUOTA_EXHAUSTED`）；修复段落提示词与既有 20–40 秒/3–8 秒闸门脱节（固定 5 句×64–72 字=320–360 字，未放宽闸门），保留 debug-only `NAI_TRACE_STORY` 诊断 | 2.3/2.4 未勾、实施包保持活动；未改适配器输出上限/配置校验/契约/34 ACC；解除阻塞需授权放宽上限或改配非推理模型后重跑脚本。见 [P4 故事技能真机举证](docs/reports/2026-12-28-v61-p4-story-real.md) |
 | P8 基线场 | 真实宿主（隔离 `--data-root`，默认纯语音 audiocpp 会话配置 + 授权 4 文件 80 句文本库，无弹幕/无 LLM/无数字人）执行 600 秒 10 分钟基线：`scripts/check-v561-p8-baseline.mjs` 每秒采样 inbox/catalog、每 5 秒采样进程内存与 GPU，`[p8-baseline] ok`（`elapsed_ms=600005`、`history_delta=83`、`settle_events=83` 全 `Complete`、`problems=[]`）；记录构建/环境/延迟分位（首声估计 2744 ms、句间估计静默 p50 2253.3/p95 3171.3 ms）/队列峰值（0）/内存（宿主 `nai-*` 峰 104.8 MB、WebView2 峰 1095.5 MB、WSL 峰 8504.9 MB）/显存（2204→2362 MB，+158 MB；温度峰 68 °C、功耗峰 117.61 W）/音画偏差未测（未启动数字人，HEAD-01 受 SETUP-01 内存缺口未测）/费用 ¥0（`llm_calls=0`）/失败 0 | 3.1 仅完成第 1 步；30 分钟混合（需真实评论/问答与授权文本模型）、2 小时干预、4–8 小时长稳及 3.2/3.3 待操作员，3.1 保持未勾、实施包保持活动；V5.6.1 ≤300 ms 已备句间预算不作达标宣称；未改生产代码/契约/34 ACC。见 [P8 10 分钟基线](docs/reports/2026-12-28-v61-p8-baseline.md) |
 
+| P3 桥订阅真机证 | 真实宿主订阅模式（默认地址 8796 → `scan_subscription`，`direct=true`、`caps=STREAM_CAPS`）经 `NAI_DANMAKU_EVENT_PORT_FILE` 端口文件契约接入回环 TCP v1 事件源（本机无 danmaku 采集器时的合成注入），脚本 `scripts/check-v561-p3-bridge-real.mjs` 170 项检查全过 `[p3-bridge] ok`：信封矩阵/筛选/队列上限 16 与问句驱逐/断线重连/端口顺延/切房代次/手动与自动社交/策略修订/智能审核 FAQ 与 `LLM_NOT_CONFIGURED` 拒答回退（`ReplyTiming`）/静音接管撤权/停止；8 次完播 667,358 样本≈27.81 s、2 次 `SOFTWARE_STOPPED`、0 `NAI_STREAM_*`/panic | 事件为合成 v1 信封，非真实平台评论、非 30 分钟混合场；未覆盖 `remember_gifters` 冷却（仅 `direct=false` HTTP 路径）、HTTP `/api/events` 入站、数字人/真实文本模型；未改生产代码/契约/34 ACC；2.2 与总规格 4.1/4.2/4.3 保持未勾、包保持活动。见 [P3 真实弹幕桥与实时互动真机证据](docs/reports/2026-12-28-v61-p3-bridge-real.md) |
+
 ## 4. 模块清单与进度
 | 模块 | 状态 | 说明 |
 | --- | --- | --- |
 | `implement-v61-night-studio` 总规格 | 进行中（整包验收未勾） | 15 需求 / 33 场景 / 22 任务；1.1 走查、9.1 视口、3.2 真机连续 30 分钟场、6.1/6.2 真机记忆/断点、7.1/7.2 真机无人值守/复盘证据与 9.2 的 10 分钟纯语音基线已形成，任务按整包验收保持未勾 |
 | `add-narrative-library` | 已归档（2026-12-27） | 3.1 已勾并归档至 `openspec/changes/archive/2026-12-27-add-narrative-library/`，主规格 `openspec/specs/narrative-library/spec.md`；3.2 真机 30 分钟由总规格承载 |
 | P2 3.2 真机连续场 | 已完成证据（本机真机，总规格任务未勾） | `scripts/check-v561-p2-soak.mjs` 真机 1800 秒场 `[soak] ok`（`history_delta=196`、`device_completed_samples=115`、`cursor_mismatch_samples=0`、`problems=[]`）；证据在 `target-windows/tmp/v61-p2-soak-1800/`（不入库）；详见 [P2 3.2 真机连续场](docs/reports/2026-12-27-v61-p2-soak.md) |
-| `introduce-live-director` | 进行中 | 1.1/1.2/2.1 已勾；2.2 待 P3 实施包联动、2.3 待门控/CI |
-| `orchestrate-live-interaction` | 进行中 | 1.1/1.2/2.1 已勾；2.2 真实混合场待操作员 |
+| `introduce-live-director` | 进行中 | 1.1/1.2/2.1 已勾；2.2 已于 2026-12-28 取得本机真机部分证据（真实桥订阅链 + 自动社交/回复候选经单一导演许可与 `ReplyTiming`，`[p3-bridge] ok 170`），但非真实混合场，2.2 保持未勾；2.3 待门控/CI |
+| `orchestrate-live-interaction` | 进行中 | 1.1/1.2/2.1 已勾；2.2 已于 2026-12-28 在本机以合成 v1 信封取得部分真机证据（`[p3-bridge] ok 170`），30 分钟真实混合场待操作员，2.2 保持未勾 |
 | `add-storytelling-skill` | 进行中 | 1.1–1.3、2.1、2.2 已勾；2026-12-28 真机 103 项检查（真实大纲/投票/撤销/备用/回滚/重启/知识隔离）通过，但 `generate-paragraph` 被推理模型 `agnes-2.5-flash` 的 1024 输出上限截断（`RESPONSE_TRUNCATED`→`STORY_QUOTA_EXHAUSTED`）；2.3/2.4 保持未勾、待授权放宽上限或改配非推理模型后重跑 |
 | `persist-story-and-viewer-memory` | 已归档（2026-12-27） | 2.3 真机验证已勾并归档至 `openspec/changes/archive/2026-12-27-persist-story-and-viewer-memory/`，主规格 `openspec/specs/seven-domain-memory/spec.md`；`scripts/check-v561-p5-memory-real.mjs` 110 项检查（6 次强杀/重启） |
 | `add-unattended-safety` | 已归档（`archive/2026-12-28-add-unattended-safety/`，UTC 2026-12-27T16:40Z） | 2.3 真机验证已勾并归档；主规格 `openspec/specs/unattended-safety/spec.md`（4 需求）与 `openspec/specs/session-evidence-review/spec.md`（3 需求），Purpose 已手写；`scripts/check-v561-p6-safety-evidence-real.mjs` 346 项检查（3 次强杀/重启）；真机修复 2 处宿主缺陷（预检键 `authorized`、记忆 `previous` 持久化） |
@@ -61,21 +63,22 @@
 - 选择策略：`sequential`（按来源路径稳定排序）、`random_without_replacement`、`interest_weighted`（按条目权重加权无放回）；耗尽按 `on_exhaustion: rotate | end`。
 - `v561_tts_settings`/`v561_semantic_settings` 的 `read` 短暂持有宿主导入锁：并发读会返回 `BUSY`，界面改为顺序 `await` 并在 `BUSY` 时重试一次。
 - 试算/试读模型：`ui/night/policy-trial.tsx`、`gift-trial-model.ts`、`persona-trial-model.ts` 镜像宿主 `ConversationPreferences::normalize`/`reply_permitted`（字数上限默认 96、屏蔽词跳过 `rule_blocked`、出口 `reply_blocked`）/致谢模板校验；角色页 `ConversationSettings` 保存只有 1 处带 `expectedRevision` 的 `configure_conversation`。
+- 弹幕桥：默认地址 `{port:8796}` 走 `scan_subscription`（订阅模式 `direct=true`、`caps=STREAM_CAPS`、`allow_social/show_direct_comments=true`），端口文件优先 `NAI_DANMAKU_EVENT_PORT_FILE`、否则 `NAI_DANMAKU_ROOT/logs/.event_port`，候选为端口文件端口 + `8796..8806`；非 8796 端口走 HTTP 监听（`direct=false`、`caps=None`，`smart_admission` 为 no-op、`remember_gifters` 冷却仅该路径生效）。订阅链断开后 `pending/seen` 清空、未处置候选行回 `received`、`generation+1` 退避 1s→5s 重连；同房新 `generation` 经 `adopt_stream_scope` 撤销旧社交待审行（`expired`），旧代次事件计 `stale_generation`；`v561_live_stop` 使导演 `epoch+1`，`terminated` 在进程内无重置入口。
 - 2026-12-27 的界面收尾未新增命令、权限、protobuf 字段或 OpenSpec 需求；策略修订轮未改 protobuf/OpenSpec。
 
-## 6. 验证基线（2026-12-28，P8 3.1 真机 10 分钟基线）
+## 6. 验证基线（2026-12-28，P3 真实弹幕桥订阅链与实时互动真机证据）
 | 检查 | 结果 |
 | --- | --- |
-| `tests/v561/*.test.cjs`（`NAI_CONTRACT_PYTHON` 指向本机 venv、`CARGO_TARGET_DIR=target-windows/build`） | **54 passed / 0 failed**（3.55s） |
+| `tests/v561/*.test.cjs`（`NAI_CONTRACT_PYTHON` 指向本机 venv、`CARGO_TARGET_DIR=target-windows/build`） | **54 passed / 0 failed**（13.85s） |
 | 双宿主走查 `check-v561-pages.mjs --host both` | **32/32 clean**（沿用 2026-12-27 读数，本轮未改前端） |
 | 双宿主视口 `check-v561-viewports.mjs --host both` | **36/36 场景、90/90 断言**（沿用 2026-12-27 读数，本轮未改前端） |
-| 桌面串行 Rust 单测 | **171 passed / 0 failed / 6 ignored**（22.04s；沿用 P4 新增单测） |
+| 桌面串行 Rust 单测 | **171 passed / 0 failed / 6 ignored**（20.73s） |
 | host `cargo test -p nai-workbench-host --lib` | **21 passed / 0 failed**（0.66s） |
 | 引擎 `--lib` | 147 passed / 0 failed / 10 ignored（沿用，上轮读数） |
-| `cargo clippy --offline --manifest-path apps/workbench-desktop/Cargo.toml --all-targets -- -D warnings` | 通过（增量 2.47s，wall 3.41s） |
+| `cargo clippy --offline --manifest-path apps/workbench-desktop/Cargo.toml --all-targets -- -D warnings` | 通过（`Finished dev` 2.42s） |
 | host clippy | 通过（沿用上轮读数） |
 | `cargo xtask schema --check` | 35 capabilities（3 frozen, 32 draft）/ 327 protobuf messages，无漂移（PATH 须指向 rustup 工具链 rustfmt） |
-| `cargo xtask check --secrets` | 4081 文件 0 诊断 |
+| `cargo xtask check --secrets` | 4084 文件 0 诊断 |
 | `openspec validate --all --strict --no-interactive` | **206 passed / 0 failed** |
 | `node scripts/check-v561-registry.mjs` | 34 ACC，2 passed / 1 blocked / 31 pending |
 | 真机 P2 3.2 连续场（`check-v561-p2-soak.mjs --seconds 1800`，`v61-p2-soak-1800/`） | **[soak] ok**：`elapsed_ms=1800005`、`samples=1735`、`history_delta=196`、`final_round=3`、`distinct_contents=4`、`max_history_step=1`、`device_completed_samples=115`、`cursor_mismatch_samples=0`、`problems=[]`；196 条 settle 全 Complete、0 条 `NAI_STREAM` 诊断 |
@@ -83,6 +86,8 @@
 | 真机 P6 7.1/7.2（`check-v561-p6-safety-evidence-real.mjs`，`v61-p6-safety-real/`） | **`[p6] ok 346 checks`**：3 次 `taskkill`/重启；S01 五类故障静音延迟 250/265/248/247/242 ms、硬截止 439 ms、租约 301/297 ms、重启后过期租约 4714/2547 ms、恢复重检不自动出声；S02 13 事件/4 请求、费用「已知 ¥1.450000 + 2 笔未知」、加盐脱敏、跨重启保持；回滚演习撤销 `scratch` 保留已播事实且跨重启回滚成功 |
 | 真机 P4 故事技能（`check-v561-p4-story-real.mjs`，`v61-p4-story-real/`） | **`[p4] ok 103 checks`**：3 次启动/3 次强杀（前两次后重启回读）；真实大纲 3 次成功（7/7/8 条，3255/4989/3001 ms）；`generate-paragraph` 阻塞 `STORY_QUOTA_EXHAUSTED`（跟踪 `RESPONSE_TRUNCATED out_tokens=1024 text_len=0`）；投票/改票/采纳/平票/活跃/无票/撤销/备用/回滚/重启逐字段保持/记忆与 FAQ 零写入全过；sqlite `workbench.story_skill` `revision=22`、`previous=null`；2.3/2.4 未勾、包仍活动 |
 | 真机 P8 3.1 10 分钟基线（`check-v561-p8-baseline.mjs`，`v61-p8-baseline-600/`） | **`[p8-baseline] ok`**：`elapsed_ms=600005`、`samples=582`、`sys_samples=118`、`history_delta=83`、`settle_events=83`（全 `Complete`）、`device_completed_samples=40`、`problems=[]`；首声估计 2744 ms、句间估计静默 p50 2253.3/p95 3171.3/p99 3397.1 ms；宿主 `nai-*` 峰 104.8 MB、WebView2 峰 1095.5 MB、WSL 峰 8504.9 MB；显存 2204→2362 MB（+158）、温度峰 68 °C、功耗峰 117.61 W；队列峰值 0；费用 ¥0；音画偏差未测（未启动数字人）；3.1 保持未勾、包仍活动 |
+| 真机 P3 桥订阅链与互动（`check-v561-p3-bridge-real.mjs`，`v61-p3-bridge-real/`） | **`[p3-bridge] ok 170 checks`**（`elapsedMs=64140`，2026-12-28T03:26:07Z→03:27:11Z）：端口文件接入（58618→63503）、信封矩阵 18 行、队列满 16 `chat_full` 与问句驱逐 `chat_displaced`、断线重连（`reconnecting`、`pending/seen` 清空）、手动 `preview/confirm` 完播、策略修订 0→1 与 `REQUIRED/STALE/INVALID`、自动欢迎/关注/合并礼物/点赞出声、`generation 1→2` 撤销旧社交、静音/接管打断（`SOFTWARE_STOPPED`）并拒新许可、FAQ `answered` 与 `LLM_NOT_CONFIGURED` 拒答回退 `model_fallback` 带 `ReplyTiming`（39/41）、屏蔽词 `rule_blocked`、`live_stop` 清空并使 epoch 3→4；8 次完播 667,358 样本≈27.81 s、0 `NAI_STREAM_*`/panic；**事件为本机回环 TCP 合成注入，非真实平台评论/非混合场**；2.2 与总规格 4.1/4.2 保持未勾、包保持活动 |
+| P3 桥订阅证据提交 CI（`79ad1c7`，run `52217717471`） | 双平台 `completed/success`，两个 job 各 22 步 `BAD []`，step 12「Workbench engineering scope」双平台 success（Ubuntu `03:34:55Z→03:43:03Z`、Windows `03:35:30Z→03:55:26Z`；Ubuntu `03:33:29Z→03:44:30Z`、Windows `03:33:29Z→04:07:00Z`；稀疏观测 `03:33:32Z→04:07:53Z`，`03:47:34/03:55:41` 两次匿名配额提示不判态，`04:07:53Z` 读到完成态并核对 jobs） |
 | P8 基线提交 CI（`d5a565a`，run `52206994425`） | 双平台 `completed/success`，两个 job 各 22 步 `BAD []`，step 12「Workbench engineering scope」双平台 success（Ubuntu `02:07:56Z→02:16:01Z`、Windows `02:08:15Z→02:23:21Z`；Ubuntu `02:06:34Z→02:17:26Z`、Windows `02:06:35Z→02:31:50Z`；稀疏观测 `02:06:37Z→02:43:01Z`，`02:34/02:38` 两次匿名配额提示不判态，`02:43:01Z` 读到完成态并核对 jobs） |
 | P5 归档提交 CI（`553018a`，run `52132305387`） | 双平台 `completed/success`，各 22 步全绿，step 12「Workbench engineering scope」双平台 success（Ubuntu `15:45:01Z→15:52:35Z`、Windows `15:45:03Z→16:13:05Z`；稀疏观测 `15:45:11Z→16:21:47Z`，完成态三次读到）；docs 回填仅观测 1 次，不宣称完成态 |
 | P6 归档提交 CI（`e54dc00`，run `52139994537`） | 双平台 `completed/success`，各 22 步全绿，step 12「Workbench engineering scope」双平台 success（Ubuntu `16:47:01Z→16:56:10Z`、Windows `16:47:03Z→17:15:58Z`；稀疏观测 `16:47:02Z→17:16:29Z`，7 次轮询无配额提示） |
@@ -92,7 +97,7 @@
 ## 7. 已知风险
 - 本机 `cargo xtask check --profile workbench` 受无 symlink 特权阻塞；CI unix 分支通过，不放宽断言，以 CI run 同参为准。
 - 可用提交内存约 6.24 GiB 低于 FlashHead 独立加载约 18.45 GiB 峰值 ⇒ P7/P8 与 M0 验收受阻。
-- 真机 A–H、总规格 4.1–4.3/5.1–5.2/8.2/9.2/9.3、v60 房间证据、故事真机场次依赖操作员；run06/run07 曾因 600s 窗口内无精确评论空窗失败。总规格 3.2（真机 1800 秒场）、6.1/6.2（真机 110 项记忆/断点检查）与 7.1/7.2（真机 346 项无人值守/复盘/回滚检查）已有 2026-12-27 证据；故事真机场次已有 2026-12-28 部分真机证据（真实大纲/投票/撤销/备用/回滚/重启/知识隔离 103 项，`[p4] ok`），但 `generate-paragraph` 被已激活推理模型 `agnes-2.5-flash` 的 1024 输出上限截断（`RESPONSE_TRUNCATED`→`STORY_QUOTA_EXHAUSTED`，同场三次大纲调用均成功），2.3/2.4 与总规格 5.1/5.2 均未勾；解除阻塞需授权放宽输出上限（适配器 `OutputLimit`/配置校验/schema/测试）或改配非推理模型后重跑脚本。以上总规格任务按整包验收保持未勾；总规格 9.2 的 10 分钟纯语音基线已于 2026-12-28 真机执行（[P8 10 分钟基线](docs/reports/2026-12-28-v61-p8-baseline.md)：600 秒 `[p8-baseline] ok`，无弹幕/无 LLM/无数字人，音画偏差未测、V5.6.1 ≤300 ms 已备句间预算未达标宣称；30 分钟混合、2 小时干预、4–8 小时长稳与 9.3 仍未做）；S01/S02 故障经契约注入，未接入真实声卡/模型/数据库锁/直播管道。
+- 真机 A–H、总规格 4.1–4.3/5.1–5.2/8.2/9.2/9.3、v60 房间证据、故事真机场次依赖操作员；run06/run07 曾因 600s 窗口内无精确评论空窗失败。总规格 3.2（真机 1800 秒场）、6.1/6.2（真机 110 项记忆/断点检查）与 7.1/7.2（真机 346 项无人值守/复盘/回滚检查）已有 2026-12-27 证据；故事真机场次已有 2026-12-28 部分真机证据（真实大纲/投票/撤销/备用/回滚/重启/知识隔离 103 项，`[p4] ok`），但 `generate-paragraph` 被已激活推理模型 `agnes-2.5-flash` 的 1024 输出上限截断（`RESPONSE_TRUNCATED`→`STORY_QUOTA_EXHAUSTED`，同场三次大纲调用均成功），2.3/2.4 与总规格 5.1/5.2 均未勾；解除阻塞需授权放宽输出上限（适配器 `OutputLimit`/配置校验/schema/测试）或改配非推理模型后重跑脚本。以上总规格任务按整包验收保持未勾；总规格 9.2 的 10 分钟纯语音基线已于 2026-12-28 真机执行（[P8 10 分钟基线](docs/reports/2026-12-28-v61-p8-baseline.md)：600 秒 `[p8-baseline] ok`，无弹幕/无 LLM/无数字人，音画偏差未测、V5.6.1 ≤300 ms 已备句间预算未达标宣称；30 分钟混合、2 小时干预、4–8 小时长稳与 9.3 仍未做）；S01/S02 故障经契约注入，未接入真实声卡/模型/数据库锁/直播管道；4.1/4.2 相关链路已于 2026-12-28 在本机以回环 TCP 合成 v1 信封取得部分真机证据（`[p3-bridge] ok 170`，真实桥订阅链/筛选/队列/重连/切房/切端口/手动与自动社交/策略修订/智能审核/静音接管/停止），但非真实平台评论、非 30 分钟混合场，`remember_gifters` 冷却（仅 `direct=false`）与 HTTP `/api/events` 入站未覆盖。
 - 桌面包 `apps/workbench-desktop` 被根 workspace exclude：媒体路径的 `sha2`/`nai-media-core` `opt-level=2` 必须在 `apps/workbench-desktop/Cargo.toml` 镜像保留，否则 debug 宿主设备取锁超时导致 `AUDIO_PLAYBACK_IO_FAILED`；30 分钟真机场证据只在本机 `target-windows/tmp/`（不入库）。
 - 试算/试读为界面侧镜像：宿主 `normalize`/`reply_permitted`/`GIFT_POLICY_INVALID`/`CONVERSATION_PREFS_INVALID` 规则变化需同步模型与单测；人设/规则语气仅在模型判定时生效，试读不调用模型、不覆盖模型语气。
 - 按用途路由（任务分配）尚无后端字段；界面只读总览，不能按用途选模型。
@@ -101,7 +106,7 @@
 - 后台全仓 `grep` 会挂起（曾 2m17s），检索须用 Grep 工具或精确路径。
 
 ## 8. 待办
-1. 操作员真机证据（主阻塞）：3.2 与 6.1/6.2 已于 2026-12-27 在本机真机执行并留证据（[P2 3.2 真机连续场](docs/reports/2026-12-27-v61-p2-soak.md)、[P5 真机记忆与归档](docs/reports/2026-12-27-v61-p5-memory-real.md)），7.1/7.2 已以宿主注入口径验证（[P6 真机无人值守与复盘证据](docs/reports/2026-12-27-v61-p6-unattended-real.md)，未接入真实声卡/模型/数据库锁），故事真机场次于 2026-12-28 完成可闭环部分（[P4 故事技能真机举证](docs/reports/2026-12-28-v61-p4-story-real.md)，103 项通过，段落生成被推理模型 1024 上限阻塞），总规格任务按整包口径未勾；按 [发布核对口径与操作员清单](docs/reports/2026-12-27-v61-release-qualification-runbook.md) §4 逐项执行其余项并落证据到 `docs/reports/`，按 `tests/v561/registry.yaml` 的 `environment`/`evidence` 更新 ACC，再跑 registry 与 OpenSpec 校验后勾任务：总规格 4.1–4.3、5.1–5.2、8.2、9.2、9.3；v60 房间证据；故事段落生成解除阻塞后重跑 `check-v561-p4-story-real.mjs`；总规格 9.2 的 10 分钟纯语音基线已于 2026-12-28 执行（[P8 10 分钟基线](docs/reports/2026-12-28-v61-p8-baseline.md)），余 30 分钟混合、2 小时干预、4–8 小时长稳待做。
+1. 操作员真机证据（主阻塞）：3.2 与 6.1/6.2 已于 2026-12-27 在本机真机执行并留证据（[P2 3.2 真机连续场](docs/reports/2026-12-27-v61-p2-soak.md)、[P5 真机记忆与归档](docs/reports/2026-12-27-v61-p5-memory-real.md)），7.1/7.2 已以宿主注入口径验证（[P6 真机无人值守与复盘证据](docs/reports/2026-12-27-v61-p6-unattended-real.md)，未接入真实声卡/模型/数据库锁），故事真机场次于 2026-12-28 完成可闭环部分（[P4 故事技能真机举证](docs/reports/2026-12-28-v61-p4-story-real.md)，103 项通过，段落生成被推理模型 1024 上限阻塞），总规格任务按整包口径未勾；按 [发布核对口径与操作员清单](docs/reports/2026-12-27-v61-release-qualification-runbook.md) §4 逐项执行其余项并落证据到 `docs/reports/`，按 `tests/v561/registry.yaml` 的 `environment`/`evidence` 更新 ACC，再跑 registry 与 OpenSpec 校验后勾任务：总规格 4.1–4.3、5.1–5.2、8.2、9.2、9.3；v60 房间证据；故事段落生成解除阻塞后重跑 `check-v561-p4-story-real.mjs`；总规格 9.2 的 10 分钟纯语音基线已于 2026-12-28 执行（[P8 10 分钟基线](docs/reports/2026-12-28-v61-p8-baseline.md)），余 30 分钟混合、2 小时干预、4–8 小时长稳待做；总规格 4.1/4.2 与 P3 2.2 已以本机合成注入取得部分证据（[P3 真实弹幕桥与实时互动真机证据](docs/reports/2026-12-28-v61-p3-bridge-real.md)），真实平台场次与欢迎冷却/HTTP 入站仍待补。
 2. 5 个活动实施包按真机证据逐项勾选并归档：`introduce-live-director` 2.2/2.3、`orchestrate-live-interaction` 2.2、`add-storytelling-skill` 2.3/2.4（待放宽输出上限或改配非推理模型后重跑）、`bind-director-to-avatar` 2.3、`qualify-autonomous-live` 3.1 其余三步与 3.2–3.3。
 3. TTS/数字人全链路实机界面截图待补。
 4. 34 ACC 放行（2/1/31）需按 T/E/U 组合核查；任何越权、双播、错分支、重复结算、部分冒充完播、泄露或停后复活均阻断放行。

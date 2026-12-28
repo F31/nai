@@ -164,4 +164,6 @@
 
 ## 7. 提交与 CI
 
-- 功能+证据提交（新增 `scripts/check-v561-p3-bridge-real.mjs` 与本报告）已按本轮流程提交并推送；CI 观测读数在推送到完成态后以稀疏观测回填，此处不预判。
+- 功能+证据提交 `79ad1c7`（`test(v61): add P3 real-host danmaku-bridge subscription and interaction evidence`，2 文件 +1264 −0，含新增 `scripts/check-v561-p3-bridge-real.mjs` 与本报告）已推送 `5591df5..79ad1c7`（40 位 `79ad1c73cb4c6eab2e9e57a59fc23a171db08820`）。
+- CI run `52217717471`（workflow `V4.3 foundation and preparation drafts`，attempt 1）**`completed/success`**：Ubuntu `03:33:29Z→03:44:30Z`、Windows `03:33:29Z→04:07:00Z`，两个 job 各 22 步且 `BAD []`；step 12「Workbench engineering scope」双平台 success（Ubuntu `03:34:55Z→03:43:03Z` / Windows `03:35:30Z→03:55:26Z`）。稀疏观测：`03:33:32Z` 首见 run 为 `in_progress`，`03:35:24/03:39:27/03:43:30/03:51:38/03:59:45/04:03:49` 均 `in_progress`，`03:47:34/03:55:41` 两次匿名 GitHub API 配额提示（不判态），`04:07:53Z` 读到 `completed/success`（`updated_at=04:07:01Z`），`04:08:21Z` 核对 jobs 与步骤。
+- 本回填为 docs-only 提交，与功能/证据提交分开陈述；回填提交的 CI 观测见提交后的单次查询记录（不宣称完成态）。
