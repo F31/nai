@@ -90,7 +90,11 @@ test('persona trial mirrors comment skip, reply gate, routing and refusal semant
 });
 
 test('persona page form wires the draft trial, rules and blocked words without a new command', () => {
-  const panels = fs.readFileSync(path.join(UI, 'night', 'panels.tsx'), 'utf8');
+  const panels = fs.readdirSync(path.join(UI, 'night'))
+    .filter(name => /^panels-.*\.tsx$/.test(name))
+    .sort()
+    .map(name => fs.readFileSync(path.join(UI, 'night', name), 'utf8'))
+    .join('\n');
   const model = fs.readFileSync(path.join(UI, 'night', 'persona-trial-model.ts'), 'utf8');
   const page = fs.readFileSync(path.join(UI, 'night', 'pages-plan.tsx'), 'utf8');
   assert.match(panels, /import \{ splitBlockedWords, trialPersonaDraft, validatePersonaDraft \} from '\.\/persona-trial-model'/);

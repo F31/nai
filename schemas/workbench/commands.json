@@ -46,7 +46,7 @@
       "domain": "trial",
       "permission": "allow-private-trial",
       "ui": [
-        "ui/night/panels.tsx"
+        "ui/night/panels-trial.tsx"
       ]
     },
     {
@@ -54,7 +54,7 @@
       "domain": "trial",
       "permission": "allow-private-trial",
       "ui": [
-        "ui/night/panels.tsx"
+        "ui/night/panels-trial.tsx"
       ]
     },
     {
@@ -63,7 +63,7 @@
       "permission": "allow-voice-control",
       "ui": [
         "ui/night/pages-ops.tsx",
-        "ui/night/panels.tsx",
+        "ui/night/panels-settings.tsx",
         "ui/night/policy-trial.tsx"
       ]
     },
@@ -73,7 +73,7 @@
       "permission": "allow-voice-control",
       "ui": [
         "ui/night/pages-ops.tsx",
-        "ui/night/panels.tsx"
+        "ui/night/panels-tts.tsx"
       ]
     },
     {
@@ -81,7 +81,7 @@
       "domain": "tts",
       "permission": "allow-voice-control",
       "ui": [
-        "ui/night/panels.tsx"
+        "ui/night/panels-tts.tsx"
       ]
     },
     {
@@ -89,7 +89,7 @@
       "domain": "voice",
       "permission": "allow-voice-control",
       "ui": [
-        "ui/night/panels.tsx"
+        "ui/night/panels-tts.tsx"
       ]
     },
     {
@@ -97,7 +97,7 @@
       "domain": "voice",
       "permission": "allow-voice-control",
       "ui": [
-        "ui/night/panels.tsx"
+        "ui/night/panels-tts.tsx"
       ]
     },
     {
@@ -105,7 +105,7 @@
       "domain": "trial",
       "permission": "allow-private-trial",
       "ui": [
-        "ui/night/panels.tsx"
+        "ui/night/panels-trial.tsx"
       ]
     },
     {
@@ -147,7 +147,7 @@
       "permission": "allow-voice-control",
       "ui": [
         "ui/night/live.tsx",
-        "ui/night/panels.tsx",
+        "ui/night/panels-library.tsx",
         "ui/night/skills.tsx"
       ]
     },
@@ -156,7 +156,7 @@
       "domain": "story",
       "permission": "allow-voice-control",
       "ui": [
-        "ui/night/panels.tsx",
+        "ui/night/panels-story.tsx",
         "ui/night/skills.tsx"
       ]
     },
@@ -165,7 +165,8 @@
       "domain": "memory",
       "permission": "allow-voice-control",
       "ui": [
-        "ui/night/panels.tsx",
+        "ui/night/panels-memory.tsx",
+        "ui/night/panels-story.tsx",
         "ui/night/skills.tsx"
       ]
     },
@@ -174,7 +175,7 @@
       "domain": "checkpoint",
       "permission": "allow-voice-control",
       "ui": [
-        "ui/night/panels.tsx"
+        "ui/night/panels-memory.tsx"
       ]
     },
     {
@@ -182,7 +183,7 @@
       "domain": "safety",
       "permission": "allow-voice-control",
       "ui": [
-        "ui/night/panels.tsx",
+        "ui/night/panels-safety.tsx",
         "ui/night/skills.tsx"
       ]
     },
@@ -192,7 +193,7 @@
       "permission": "allow-voice-control",
       "ui": [
         "ui/night/ledger.tsx",
-        "ui/night/panels.tsx",
+        "ui/night/panels-evidence.tsx",
         "ui/night/skills.tsx"
       ]
     },
@@ -201,7 +202,7 @@
       "domain": "scene",
       "permission": "allow-voice-control",
       "ui": [
-        "ui/night/panels.tsx"
+        "ui/night/panels-faq.tsx"
       ]
     },
     {
@@ -241,7 +242,7 @@
       "domain": "faq",
       "permission": "allow-voice-control",
       "ui": [
-        "ui/night/panels.tsx",
+        "ui/night/panels-faq.tsx",
         "ui/night/policy-trial.tsx"
       ]
     },
@@ -250,7 +251,7 @@
       "domain": "faq",
       "permission": "allow-voice-control",
       "ui": [
-        "ui/night/panels.tsx"
+        "ui/night/panels-faq.tsx"
       ]
     },
     {
@@ -258,7 +259,7 @@
       "domain": "faq",
       "permission": "allow-voice-control",
       "ui": [
-        "ui/night/panels.tsx"
+        "ui/night/panels-faq.tsx"
       ]
     },
     {
@@ -266,7 +267,7 @@
       "domain": "chat",
       "permission": "allow-voice-control",
       "ui": [
-        "ui/night/panels.tsx"
+        "ui/night/panels-settings.tsx"
       ]
     },
     {
@@ -274,7 +275,7 @@
       "domain": "faq",
       "permission": "allow-knowledge-import",
       "ui": [
-        "ui/night/panels.tsx",
+        "ui/night/panels-faq.tsx",
         "ui/night/policy-trial.tsx",
         "ui/night/skills.tsx"
       ]
@@ -284,7 +285,9 @@
       "domain": "live",
       "permission": "allow-voice-control",
       "ui": [
-        "ui/night/panels.tsx",
+        "ui/night/panels-inbox.tsx",
+        "ui/night/panels-policy.tsx",
+        "ui/night/panels-settings.tsx",
         "ui/night/policy-trial.tsx",
         "ui/night/skills.tsx"
       ]
@@ -333,7 +336,7 @@
       "domain": "video",
       "permission": "allow-video-catalog",
       "ui": [
-        "ui/night/panels.tsx"
+        "ui/night/panels-library.tsx"
       ]
     },
     {
@@ -341,7 +344,7 @@
       "domain": "live",
       "permission": "allow-knowledge-import",
       "ui": [
-        "ui/night/panels.tsx"
+        "ui/night/panels-faq.tsx"
       ]
     }
   ]

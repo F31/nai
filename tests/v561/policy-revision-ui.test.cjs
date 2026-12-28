@@ -32,7 +32,11 @@ test('snapshot carries applied conversation and gift revisions with safe default
 });
 
 test('both policy saves send the revision they were drafted against', () => {
-  const panels = fs.readFileSync(path.join(UI, 'night', 'panels.tsx'), 'utf8');
+  const panels = fs.readdirSync(path.join(UI, 'night'))
+    .filter(name => /^panels-.*\.tsx$/.test(name))
+    .sort()
+    .map(name => fs.readFileSync(path.join(UI, 'night', name), 'utf8'))
+    .join('\n');
   assert.match(panels, /action: saveFlag \? 'configure_conversation' : 'status',[\s\S]{0,220}expectedRevision: saveFlag \? revision : undefined/);
   assert.match(panels, /action: saveFlag \? 'configure_gifts' : 'status',[\s\S]{0,320}expectedRevision: saveFlag \? revision : undefined/);
   assert.match(panels, /action: 'configure_conversation',[\s\S]{0,220}expectedRevision: revision/);
@@ -42,7 +46,11 @@ test('both policy saves send the revision they were drafted against', () => {
 });
 
 test('stale revision is reported and reloads the applied baseline without discarding the draft', () => {
-  const panels = fs.readFileSync(path.join(UI, 'night', 'panels.tsx'), 'utf8');
+  const panels = fs.readdirSync(path.join(UI, 'night'))
+    .filter(name => /^panels-.*\.tsx$/.test(name))
+    .sort()
+    .map(name => fs.readFileSync(path.join(UI, 'night', name), 'utf8'))
+    .join('\n');
   assert.equal((panels.match(/String\(error\) === 'POLICY_REVISION_STALE'/g) || []).length, 3);
   assert.match(panels, /setBaseline\(latest\.conversation_preferences\)/);
   assert.match(panels, /setBaseline\(\{policy: latest\.gift_policy, labels: latestLabels\}\)/);
@@ -58,7 +66,11 @@ test('stale revision is reported and reloads the applied baseline without discar
 });
 
 test('policy forms show the applied revision and the effect point', () => {
-  const panels = fs.readFileSync(path.join(UI, 'night', 'panels.tsx'), 'utf8');
+  const panels = fs.readdirSync(path.join(UI, 'night'))
+    .filter(name => /^panels-.*\.tsx$/.test(name))
+    .sort()
+    .map(name => fs.readFileSync(path.join(UI, 'night', name), 'utf8'))
+    .join('\n');
   assert.equal((panels.match(/待应用修改 \{changes\.length\} 项（修订 \{revision\} → \{revision \+ 1\}；保存后立即替换本场已应用设置）：/g) || []).length, 2);
   assert.equal((panels.match(/当前已应用修订 \{revision\}；保存后立即应用为修订 \{revision \+ 1\}/g) || []).length, 2);
   assert.match(panels, /生效点：下一次回复判定起（不中断当前在途播放）。撤权、静音与停止立即生效。/);

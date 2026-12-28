@@ -120,7 +120,11 @@ test('gift trial picks priority, ordinary, merged, welcome, follow and like rule
 });
 
 test('gift form wires the draft trial with existing fields and no extra command', () => {
-  const panels = fs.readFileSync(path.join(UI, 'night', 'panels.tsx'), 'utf8');
+  const panels = fs.readdirSync(path.join(UI, 'night'))
+    .filter(name => /^panels-.*\.tsx$/.test(name))
+    .sort()
+    .map(name => fs.readFileSync(path.join(UI, 'night', name), 'utf8'))
+    .join('\n');
   const model = fs.readFileSync(path.join(UI, 'night', 'gift-trial-model.ts'), 'utf8');
   const trialPage = fs.readFileSync(path.join(UI, 'night', 'policy-trial.tsx'), 'utf8');
   assert.match(panels, /import \{ GIFT_TRIAL_KINDS, trialGiftDraft, validateGiftPolicy \} from '\.\/gift-trial-model'/);
