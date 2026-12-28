@@ -46,9 +46,9 @@ async function readSnapshot(): Promise<TrialSnapshot> {
     const host = native;
     if (!host) throw 'NATIVE_REQUIRED';
     const [status, model, catalog] = await Promise.all([
-        readOne<InboxStatus>(host, 'v561_live_inbox', {action: 'status'}),
-        readOne<ModelCatalog>(host, 'v561_semantic_settings', {request: {action: 'read'}}),
-        readOne<FaqCatalog>(host, 'v561_confirmed_faq_catalog', {request: {action: 'read'}}),
+        readOne<InboxStatus>(host, 'live_inbox', {action: 'status'}),
+        readOne<ModelCatalog>(host, 'semantic_settings', {request: {action: 'read'}}),
+        readOne<FaqCatalog>(host, 'confirmed_faq_catalog', {request: {action: 'read'}}),
     ]);
     return buildSnapshot(status, model, catalog);
 }
@@ -95,7 +95,7 @@ export function PolicyTrial() {
         setVerdict(undefined);
         setVerdictError('');
         try {
-            const preview = await native.core.invoke<FaqPreview>('v561_faq_preview', {question});
+            const preview = await native.core.invoke<FaqPreview>('faq_preview', {question});
             const result = trialVerdict(preview, snapshot);
             setVerdict({question, text: result.text, route: result.route, answer: result.answer});
         } catch (reason) {
@@ -114,7 +114,7 @@ export function PolicyTrial() {
         setApplyFeedback('');
         setApplyError('');
         try {
-            const preview = await native.core.invoke<FaqPreview>('v561_faq_preview', {question});
+            const preview = await native.core.invoke<FaqPreview>('faq_preview', {question});
             const result = trialVerdict(preview, draftSnapshot(snapshot, mode));
             setDraftVerdict({question, mode, text: result.text, route: result.route, answer: result.answer});
         } catch (reason) {
@@ -131,7 +131,7 @@ export function PolicyTrial() {
         setApplyError('');
         setDraftVerdict(undefined);
         try {
-            const result = await native.core.invoke<ApplyResult>('v561_live_inbox', {
+            const result = await native.core.invoke<ApplyResult>('live_inbox', {
                 action: 'configure_conversation',
                 conversationPreferences: draftPrefs(snapshot, mode),
                 expectedRevision: snapshot.revisions.conversation,

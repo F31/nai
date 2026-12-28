@@ -50,14 +50,14 @@ export function PrivateTrial({epoch, close, draft, onResult}: {
     const [error, setError] = useState('');
     const request = useRef(0);
     const control = (action: string, args: Record<string, unknown> = {}) =>
-        native!.core.invoke<string>('v561_trial_control', {epoch, action, ...args});
+        native!.core.invoke<string>('trial_control', {epoch, action, ...args});
     useEffect(() => {
         let active = true;
         const timer = setInterval(() => {
             if (polling.current) return;
             polling.current = true;
             const scope = revision.current;
-            void native!.core.invoke<number[]>('v561_trial_status', {epoch}).then(bytes => {
+            void native!.core.invoke<number[]>('trial_status', {epoch}).then(bytes => {
                 if (!active || scope !== revision.current) return;
                 const event = AuditionEvent.decode(Uint8Array.from(bytes));
                 if (event.version === 1) {
@@ -193,7 +193,7 @@ export function PrivateTrial({epoch, close, draft, onResult}: {
         setMatching(true);
         try {
             const result = await native!.core.invoke<{question: string; answer: string} | null>(
-                'v561_trial_semantic', {epoch, question: input});
+                'trial_semantic', {epoch, question: input});
             if (result) setMatch({input, ...result});
             else setError(message('FAQ_NO_MATCH'));
         } catch (code) { setError(message(code)); }
@@ -310,7 +310,7 @@ export function TtsSettings() {
         if (!native || voicesBusy || !source.provider || !('audiocpp' in source.provider)) return;
         setVoicesBusy(true);
         try {
-            const list = await native.core.invoke<string[]>('v561_tts_voices', {
+            const list = await native.core.invoke<string[]>('tts_voices', {
                 request: {endpoint: source.endpoint, provider: source.provider},
             });
             setVoiceChoices(list);
@@ -326,7 +326,7 @@ export function TtsSettings() {
         let active = true;
         if (!native) return;
         setBusy(true);
-        void native.core.invoke<Catalog>('v561_tts_settings', {request: {action: 'read'}})
+        void native.core.invoke<Catalog>('tts_settings', {request: {action: 'read'}})
             .then(value => {
                 if (!active) return;
                 setCatalog(value);
@@ -344,7 +344,7 @@ export function TtsSettings() {
         setBusy(true);
         setFeedback(undefined);
         try {
-            const value = await native.core.invoke<Catalog>('v561_tts_settings', {
+            const value = await native.core.invoke<Catalog>('tts_settings', {
                 request: action === 'activate' ? {action, name} : action === 'check' ? {action, draft} : {action, name, draft},
             });
             if (action !== 'check') setCatalog(value);
@@ -513,7 +513,7 @@ export function VoiceLibrary({onChanged}: {onChanged?: (id?: string) => void}) {
     useEffect(() => {
         let active = true;
         if (!native) return;
-        void native.core.invoke<VoiceLibraryView>('v561_voice_library', {request: {action: 'list'}})
+        void native.core.invoke<VoiceLibraryView>('voice_library', {request: {action: 'list'}})
             .then(value => { if (active) adopt(value); })
             .catch(() => {});
         return () => { active = false; };
@@ -524,7 +524,7 @@ export function VoiceLibrary({onChanged}: {onChanged?: (id?: string) => void}) {
         setBusy(busyLabel);
         setFeedback(undefined);
         try {
-            const value = await native.core.invoke<VoiceLibraryView>('v561_voice_library', {request});
+            const value = await native.core.invoke<VoiceLibraryView>('voice_library', {request});
             adopt(value);
             if (value.outcome) {
                 setFeedback({failed: false, text: outcomeText[value.outcome.detail] ?? value.outcome.detail});
@@ -546,7 +546,7 @@ export function VoiceLibrary({onChanged}: {onChanged?: (id?: string) => void}) {
         if (!native || disabled || recording) return;
         setFeedback(undefined);
         try {
-            await native.core.invoke('v561_voice_record', {action: 'start'});
+            await native.core.invoke('voice_record', {action: 'start'});
             setRecorded(null);
             setRecording(true);
             recordTimer.current = setTimeout(() => void recordStop(), 60000);
@@ -561,7 +561,7 @@ export function VoiceLibrary({onChanged}: {onChanged?: (id?: string) => void}) {
         setRecording(false);
         try {
             const result = await native.core.invoke<{duration_ms: number; overflowed: boolean; audio: string}>(
-                'v561_voice_record', {action: 'stop'});
+                'voice_record', {action: 'stop'});
             setRecorded({url: 'data:audio/wav;base64,' + result.audio, duration_ms: result.duration_ms, overflowed: result.overflowed});
         } catch (error) {
             setFeedback({text: errorText(error), failed: true});
@@ -695,7 +695,7 @@ export function SemanticSettings() {
         if (!native) return;
         let active = true;
         setBusy(true);
-        void native.core.invoke<Catalog>('v561_semantic_settings', {request: {action: 'read'}})
+        void native.core.invoke<Catalog>('semantic_settings', {request: {action: 'read'}})
              .then(value => {
                 if (!active) return;
                 setCatalog(value);
@@ -715,19 +715,19 @@ export function SemanticSettings() {
                 const secret = input?.value || undefined;
                 if (input) input.value = '';
                 const savedName = name.trim();
-                const persisted = await native.core.invoke<Catalog>('v561_semantic_settings',
+                const persisted = await native.core.invoke<Catalog>('semantic_settings',
                     {request: {action, name: savedName, original: selection, config: clean, secret}});
                 setCatalog(persisted);
                 editModel(persisted, savedName);
                 setFeedback(secret ? '模型设置与加密后的 API Key 已写入数据库。'
                     : '模型设置已写入数据库，已保留原有密钥。');
             } else if (action === 'activate') {
-                const persisted = await native.core.invoke<Catalog>('v561_semantic_settings',
+                const persisted = await native.core.invoke<Catalog>('semantic_settings',
                     {request: {action, name: selection}});
                 setCatalog(persisted);
                 setFeedback('已设为默认模型。音画会话重载后使用该模型。');
             } else {
-                await native.core.invoke('v561_semantic_settings', {request: {action, name: selection}});
+                await native.core.invoke('semantic_settings', {request: {action, name: selection}});
                 setFeedback(action === 'test_model' ? '模型请求成功。' : '已保存的 API Key 可读取。');
             }
             return {ok: true};
@@ -825,7 +825,7 @@ function ReplyRulesDrawer({prefs, revision, close, onSaved, onStale}: {
         setBusy(true);
         try {
             const blocked_words = words.split(/[\n、，,]/).map(word => word.trim()).filter(Boolean);
-            const result = await native.core.invoke<{conversation_preferences: ConversationPreferences; conversation_revision?: number}>('v561_live_inbox', {
+            const result = await native.core.invoke<{conversation_preferences: ConversationPreferences; conversation_revision?: number}>('live_inbox', {
                 action: 'configure_conversation',
                 conversationPreferences: {...draft, blocked_words},
                 expectedRevision: revision,
@@ -906,7 +906,7 @@ export function LiveInbox({canAsk}: {canAsk: boolean}) {
         if (!host) return;
         const sequence = action === 'tick' ? request.current : ++request.current;
         try {
-            const next = await host.core.invoke<InboxWithPreferences>('v561_live_inbox', {action, id});
+            const next = await host.core.invoke<InboxWithPreferences>('live_inbox', {action, id});
             if (sequence !== request.current) return;
             if (action !== 'tick') request.current++;
             setSyncError(false);
@@ -1158,7 +1158,7 @@ export function ConversationSettings() {
         if (!native || (saveFlag && !prefs)) return {ok: false, error: '当前不可保存，请稍后重试。'};
         setBusy(true);
         try {
-            const result = await native.core.invoke<{conversation_preferences: ConversationPreferences; conversation_revision?: number}>('v561_live_inbox', {
+            const result = await native.core.invoke<{conversation_preferences: ConversationPreferences; conversation_revision?: number}>('live_inbox', {
                 action: saveFlag ? 'configure_conversation' : 'status',
                 conversationPreferences: saveFlag && prefs ? {...prefs, blocked_words: splitBlockedWords(words)} : undefined,
                 expectedRevision: saveFlag ? revision : undefined,
@@ -1177,7 +1177,7 @@ export function ConversationSettings() {
                 // Stale drafts never overwrite the newer value: reload the applied
                 // baseline + revision, keep the operator's draft for re-confirmation.
                 try {
-                    const latest = await native.core.invoke<{conversation_preferences: ConversationPreferences; conversation_revision?: number}>('v561_live_inbox', {action: 'status'});
+                    const latest = await native.core.invoke<{conversation_preferences: ConversationPreferences; conversation_revision?: number}>('live_inbox', {action: 'status'});
                     setBaseline(latest.conversation_preferences);
                     if (typeof latest.conversation_revision === 'number') setRevision(latest.conversation_revision);
                 } catch { /* keep the current baseline; the guard still refuses to leave */ }
@@ -1302,7 +1302,7 @@ export function GiftThanksSettings() {
         if (!native || (saveFlag && !policy)) return {ok: false, error: '当前不可保存，请稍后重试。'};
         setBusy(true);
         try {
-            const result = await native.core.invoke<{gift_policy: Policy; gift_revision?: number}>('v561_live_inbox', {
+            const result = await native.core.invoke<{gift_policy: Policy; gift_revision?: number}>('live_inbox', {
                 action: saveFlag ? 'configure_gifts' : 'status',
                 giftPolicy: saveFlag ? {...policy, priority_gifts: [...new Set(labels.split(/[、，,\n]/).map(label => label.trim()).filter(Boolean))]} : undefined,
                 expectedRevision: saveFlag ? revision : undefined,
@@ -1322,7 +1322,7 @@ export function GiftThanksSettings() {
                 // Keep the draft; load the newly applied baseline so the operator
                 // can review the remaining diff before saving again.
                 try {
-                    const latest = await native.core.invoke<{gift_policy: Policy; gift_revision?: number}>('v561_live_inbox', {action: 'status'});
+                    const latest = await native.core.invoke<{gift_policy: Policy; gift_revision?: number}>('live_inbox', {action: 'status'});
                     const latestLabels = latest.gift_policy.priority_gifts.join('、');
                     setBaseline({policy: latest.gift_policy, labels: latestLabels});
                     if (typeof latest.gift_revision === 'number') setRevision(latest.gift_revision);
@@ -1453,7 +1453,7 @@ export function DanmakuBridgeSettings() {
         if (!native) return {ok: false, error: '当前不可保存，请使用原生工作台。'};
         setBusy(true);
         try {
-            const result = await native.core.invoke<{address: string}>('v561_live_inbox', {
+            const result = await native.core.invoke<{address: string}>('live_inbox', {
                 action, address: action === 'configure_address' ? nextAddress : undefined,
             });
             setAddress(result.address);
@@ -1550,7 +1550,7 @@ export function ChatConnections() {
         setBaseline({application: initial, channel: ''});
         if (!native) return;
         setBusy(true);
-        void native.core.invoke<Draft | null>('v561_chat_config', {request: {action: 'read', platform}})
+        void native.core.invoke<Draft | null>('chat_config', {request: {action: 'read', platform}})
             .then(draft => {
                 if (!active || !draft) return;
                 restore(draft);
@@ -1565,7 +1565,7 @@ export function ChatConnections() {
         if (!native || busy) return {ok: false, error: '当前不可保存，请稍后重试。'};
         setBusy(true); setFailed(false); setFeedback('');
         try {
-            const draft = await native.core.invoke<Draft>('v561_chat_config', {request: {
+            const draft = await native.core.invoke<Draft>('chat_config', {request: {
                 action, draft: currentDraft()
             }});
             if (action === 'save') {
@@ -1632,7 +1632,7 @@ export function ConfirmedFaqSettings() {
         try {
             const request = action === 'read' ? {action} : {action, expected: catalog?.edit_version,
                 ...(action === 'save' ? {entries} : {})};
-            const next = await native.core.invoke<Catalog>('v561_confirmed_faq_catalog', {request});
+            const next = await native.core.invoke<Catalog>('confirmed_faq_catalog', {request});
             setCatalog(next);
             setEntries(next.entries);
             setDirty(false);
@@ -1701,7 +1701,7 @@ export function KnowledgeImport() {
         setRunning(true);
         setFeedback(undefined);
         try {
-            const id = await native.core.invoke<string>('v561_live_import_knowledge', { source, authorized });
+            const id = await native.core.invoke<string>('live_import_knowledge', { source, authorized });
             setFeedback({ text: `文档已保存，素材编号 ${id}。`, error: false });
             setSource('');
             setAuthorized(false);
@@ -1745,7 +1745,7 @@ export function SavedScene({script, disabled, apply}: {
     const [feedback, setFeedback] = useState('');
     useEffect(() => {
         let active = true;
-        void native?.core.invoke<Response>('v561_local_scene', {request: {action: 'list'}})
+        void native?.core.invoke<Response>('local_scene', {request: {action: 'list'}})
             .then(({scenes}) => { if (active) { setScenes(scenes); setListed(true); } })
             .catch((code) => { if (active) setFeedback(message(code)); })
             .finally(() => { if (active) setPending(false); });
@@ -1757,7 +1757,7 @@ export function SavedScene({script, disabled, apply}: {
         setFeedback('');
         try {
             const request = action === 'save' ? { action, slot: target, title, script } : { action, slot: target };
-            const {draft, selected} = await native.core.invoke<Response>('v561_local_scene', { request });
+            const {draft, selected} = await native.core.invoke<Response>('local_scene', { request });
             if (!draft || selected === null) {
                 setFeedback(message('SCENE_NOT_SAVED'));
                 return;
@@ -1801,7 +1801,7 @@ export function FaqPreview({question, participant, scope}: {question: string; pa
         setPending(true);
         setResult(undefined);
         try {
-            const result = await native.core.invoke<Preview>('v561_faq_preview', {question, participant});
+            const result = await native.core.invoke<Preview>('faq_preview', {question, participant});
             const outcome = result.outcome === 'answer'
                 ? (result.rule === 'same_participant_topic' ? '沿用本场主题，可回答' : '命中已确认 FAQ，可回答')
                 : message(result.outcome === 'clarify' ? 'FAQ_CLARIFY' : 'FAQ_NO_MATCH');
@@ -1833,7 +1833,7 @@ export function DouyinReplay() {
         setError('');
         setRows(undefined);
         try {
-            setRows(await native.core.invoke<Outcome[]>('v561_faq_replay', {raw}));
+            setRows(await native.core.invoke<Outcome[]>('faq_replay', {raw}));
         } catch (code) {
             setError(code === 'FIXTURE_INVALID' ? '合成评论格式无效，请粘贴规范化后的数组。' : message(code));
         } finally {
@@ -1873,7 +1873,7 @@ export function FaqDrill({question, participant, canPlay}: {question: string; pa
         async function refresh() {
             const own = serial.current;
             try {
-                const next = await native!.core.invoke<Status>('v561_faq_drill', {request: {action: 'status'}});
+                const next = await native!.core.invoke<Status>('faq_drill', {request: {action: 'status'}});
                 if (!active || own !== serial.current) return;
                 setState(previous => next.enabled && next.pending_event === null
                     && previous?.pending_event === null && previous.generation === next.generation
@@ -1898,7 +1898,7 @@ export function FaqDrill({question, participant, canPlay}: {question: string; pa
             const request = action === 'event' && state ? {
                 action, generation: state.generation, id: state.last_event + 1, question, participant
             } : {action};
-            setState(await native.core.invoke<Status>('v561_faq_drill', {request}));
+            setState(await native.core.invoke<Status>('faq_drill', {request}));
         } catch (code) {
             setError(message(code));
         } finally {
@@ -1964,7 +1964,7 @@ export function VideoLibrary() {
         setBusy(true);
         setError('');
         try {
-            const entries = await native.core.invoke<VideoCatalog>('v561_video_catalog', {request});
+            const entries = await native.core.invoke<VideoCatalog>('video_catalog', {request});
             setCatalog(entries);
             if (request.action === 'create-category') {
                 setSelected(request.category);
@@ -2046,7 +2046,7 @@ export function NarrativeLibraryPanel() {
         setBusy(true);
         setError('');
         try {
-            setCatalog(await native.core.invoke<NarrativeCatalog>('v561_narrative_library', {request}));
+            setCatalog(await native.core.invoke<NarrativeCatalog>('narrative_library', {request}));
             return true;
         } catch (reason) {
             setError(message(reason));
@@ -2210,8 +2210,8 @@ export function StorySkillPanel() {
         setBusy(true);
         setError('');
         try {
-            setResponse(await native.core.invoke<StoryResponse>('v561_story_skill', {request}));
-            const memory = await native.core.invoke<MemoryResponse>('v561_memory', {request: {action: 'status'}});
+            setResponse(await native.core.invoke<StoryResponse>('story_skill', {request}));
+            const memory = await native.core.invoke<MemoryResponse>('memory', {request: {action: 'status'}});
             setPrefetchEpoch(memory.view.prefetch_epoch);
             return true;
         } catch (reason) {
@@ -2413,7 +2413,7 @@ export function SevenDomainMemoryPanel() {
         setBusy(true);
         setError('');
         try {
-            setMemory(await native.core.invoke<MemoryResponse>('v561_memory', {request}));
+            setMemory(await native.core.invoke<MemoryResponse>('memory', {request}));
         } catch (reason) {
             setError(message(reason));
         } finally {
@@ -2426,7 +2426,7 @@ export function SevenDomainMemoryPanel() {
         setBusy(true);
         setError('');
         try {
-            setCheckpoint(await native.core.invoke<CheckpointResponse>('v561_playback_checkpoint_command', {request}));
+            setCheckpoint(await native.core.invoke<CheckpointResponse>('playback_checkpoint_command', {request}));
         } catch (reason) {
             setError(message(reason));
         } finally {
@@ -2640,7 +2640,7 @@ export function UnattendedSafetyPanel() {
         setBusy(true);
         setError('');
         try {
-            const result = await native.core.invoke<SafetyResponse>('v561_unattended_safety', {request});
+            const result = await native.core.invoke<SafetyResponse>('unattended_safety', {request});
             if (aliveRef.current) {
                 setSafety(previous => ({view: result.view, call_id: result.call_id ?? previous?.call_id}));
             }
@@ -2658,7 +2658,7 @@ export function UnattendedSafetyPanel() {
         const timer = setInterval(() => {
             setNow(Date.now());
             if (!native || busyRef.current) return;
-            void native.core.invoke<SafetyResponse>('v561_unattended_safety', {request: {action: 'status'}})
+            void native.core.invoke<SafetyResponse>('unattended_safety', {request: {action: 'status'}})
                 .then(result => {
                     if (aliveRef.current) {
                         setSafety(previous => ({view: result.view, call_id: result.call_id ?? previous?.call_id}));
@@ -2838,7 +2838,7 @@ export function SessionEvidencePanel() {
         setBusy(true);
         setError('');
         try {
-            setResponse(await native.core.invoke<EvidenceResponse>('v561_session_evidence', {request}));
+            setResponse(await native.core.invoke<EvidenceResponse>('session_evidence', {request}));
         } catch (reason) {
             setError(message(reason));
         } finally {

@@ -3,14 +3,14 @@
 //
 // Drives the real `nai-v561-voice-workbench.exe` against an isolated data root
 // through the private-trial command family that no earlier real-host script
-// covered: `v561_trial_enter` / `v561_trial_status` / `v561_trial_control`
+// covered: `trial_enter` / `trial_status` / `trial_control`
 // (`ask`, `displayed`, `preview_faq`, `confirm_faq`, `speak`, `speak_faq`,
 // `bridge_start`, `bridge_status`, `bridge_preview`, `bridge_stop`, `mute`,
-// `stop`, `leave`) / `v561_trial_semantic`, together with the conversation
+// `stop`, `leave`) / `trial_semantic`, together with the conversation
 // prefs revision flow (`configure_conversation`) that feeds them.
 //
 // The trial runs real TTS + device playback (the host spawns its own
-// `--private-audition-control` child), so `v561_trial_status` is polled as
+// `--private-audition-control` child), so `trial_status` is polled as
 // protobuf `Event` frames and asserted for `COMPLETED` / `played==samples`.
 // `bridge_preview` uses the HTTP listener bridge on a loopback non-8796 port
 // (`configure_address`, `direct=false`) and POST /api/danmaku chat payloads.
@@ -339,28 +339,28 @@ async function call(command, payload, timeoutMs = 45000) {
   return await cdp.evaluate(expression, timeoutMs);
 }
 async function inboxRaw(action, extra = {}, timeoutMs = 45000) {
-  const res = await call('v561_live_inbox', {action, ...extra}, timeoutMs);
-  logEvent('call', {command: 'v561_live_inbox', action, ok: res.ok, error: res.ok ? null : res.error});
+  const res = await call('live_inbox', {action, ...extra}, timeoutMs);
+  logEvent('call', {command: 'live_inbox', action, ok: res.ok, error: res.ok ? null : res.error});
   return res;
 }
 async function inboxOk(action, extra = {}) {
   const res = await inboxRaw(action, extra);
-  must(res.ok, `v561_live_inbox ${action}: ${res.error}`);
+  must(res.ok, `live_inbox ${action}: ${res.error}`);
   return res.value;
 }
 async function trialControl(epoch, action, extra = {}) {
-  const res = await call('v561_trial_control', {epoch, action, ...extra});
-  logEvent('call', {command: 'v561_trial_control', action, epoch, ok: res.ok, error: res.ok ? null : res.error});
+  const res = await call('trial_control', {epoch, action, ...extra});
+  logEvent('call', {command: 'trial_control', action, epoch, ok: res.ok, error: res.ok ? null : res.error});
   return res;
 }
 async function trialStatusRaw(epoch) {
-  return await call('v561_trial_status', {epoch}, 15000);
+  return await call('trial_status', {epoch}, 15000);
 }
 async function trialStatus(epoch) {
   return await trialStatusRaw(epoch);
 }
 
-// Poll `v561_trial_status` (host wall clock) until the decoded Event satisfies
+// Poll `trial_status` (host wall clock) until the decoded Event satisfies
 // `predicate`; keeps only state transitions so the evidence shows the real
 // STARTING -> PLAYING/RUNNING -> COMPLETED (or CANCELLED) sequence.
 async function pollTrial(epoch, predicate, opts = {}) {
@@ -402,11 +402,11 @@ async function waitInboxReady() {
   const deadline = now() + 20000;
   let res = null;
   while (now() < deadline) {
-    res = await call('v561_live_inbox', {action: 'status'});
+    res = await call('live_inbox', {action: 'status'});
     if (res.ok) return res.value;
     await sleep(300);
   }
-  must(false, 'v561_live_inbox status never became ready: ' + (res && res.error));
+  must(false, 'live_inbox status never became ready: ' + (res && res.error));
 }
 async function waitBridgeComment(epoch, predicate, timeoutMs = 8000) {
   const deadline = now() + timeoutMs;
@@ -492,8 +492,8 @@ try {
 
   // ------------------------------------------------------------ phase 0
   const v0 = await waitInboxReady();
-  const tts0 = await call('v561_tts_settings', {request: {action: 'read'}});
-  const semantic0 = await call('v561_semantic_settings', {request: {action: 'read'}});
+  const tts0 = await call('tts_settings', {request: {action: 'read'}});
+  const semantic0 = await call('semantic_settings', {request: {action: 'read'}});
   snap('initial', {inbox: v0, tts: tts0, semantic: semantic0});
   check('initial.inbox_defaults', v0.listening === false && v0.direct === false && v0.voice_mode === false
     && v0.address === 'http://127.0.0.1:8796' && v0.comments.length === 0 && v0.review === null
@@ -508,15 +508,15 @@ try {
   {active: semantic0.value?.active ?? null, models: Object.keys(semantic0.value?.models || {}).length});
 
   // FAQ catalog: draft -> publish (requires no active trial/bridge).
-  const faqRead = await call('v561_confirmed_faq_catalog', {request: {action: 'read'}});
+  const faqRead = await call('confirmed_faq_catalog', {request: {action: 'read'}});
   must(faqRead.ok, 'faq read: ' + faqRead.error);
   check('faq.initial', faqRead.value.edit_version === 0 && faqRead.value.published_revision === null
     && faqRead.value.has_draft === false && faqRead.value.entries.length === 0, faqRead.value);
-  const faqSave = await call('v561_confirmed_faq_catalog', {request: {action: 'save', expected: 0, entries: FAQ_ENTRIES}});
+  const faqSave = await call('confirmed_faq_catalog', {request: {action: 'save', expected: 0, entries: FAQ_ENTRIES}});
   must(faqSave.ok, 'faq save: ' + faqSave.error);
   check('faq.draft_saved', faqSave.value.edit_version === 1 && faqSave.value.published_revision === null
     && faqSave.value.has_draft === true && faqSave.value.entries.length === 2, faqSave.value);
-  const faqPublish = await call('v561_confirmed_faq_catalog', {request: {action: 'publish', expected: 1}});
+  const faqPublish = await call('confirmed_faq_catalog', {request: {action: 'publish', expected: 1}});
   must(faqPublish.ok, 'faq publish: ' + faqPublish.error);
   check('faq.published_rev1', faqPublish.value.edit_version === 2 && faqPublish.value.published_revision === 1
     && faqPublish.value.has_draft === false && faqPublish.value.entries.length === 2, faqPublish.value);
@@ -559,8 +559,8 @@ try {
   check('closed.control_before_enter', !closedCtl.ok && closedCtl.error === 'TRIAL_CLOSED', detailOf(closedCtl));
 
   // ------------------------------------------------------------ phase A
-  const enter = await call('v561_trial_enter', {});
-  must(enter.ok, 'v561_trial_enter: ' + enter.error);
+  const enter = await call('trial_enter', {});
+  must(enter.ok, 'trial_enter: ' + enter.error);
   epoch = enter.value;
   check('enter.epoch', epoch === 1, {epoch});
   const idle0 = await pollTrial(epoch, () => true, {timeout: 3000, interval: 100});
@@ -592,15 +592,15 @@ try {
     && statusInTrial.value.address === httpUrl && statusInTrial.value.voice_mode === false
     && same(statusInTrial.value.conversation_preferences, PREFS_SAVED),
   statusInTrial.ok ? {listening: statusInTrial.value.listening, address: statusInTrial.value.address} : detailOf(statusInTrial));
-  const beginAudio = await call('v561_live_begin_audio', {text: '彩排中不应开始讲稿'});
+  const beginAudio = await call('live_begin_audio', {text: '彩排中不应开始讲稿'});
   check('mutex.live_begin_audio_blocked', !beginAudio.ok && beginAudio.error === 'TRIAL_ACTIVE', detailOf(beginAudio));
-  const beginLibrary = await call('v561_live_begin_library', {});
+  const beginLibrary = await call('live_begin_library', {});
   // `begin_program_live` resolves a program candidate from the narrative library
   // before the narration slot checks `trial.opened`; the isolated root has no
   // authorized reference, so the precondition masks the trial guard.
   check('mutex.live_begin_library_blocked', !beginLibrary.ok
     && ['NARRATIVE_REFERENCE_UNAVAILABLE', 'TRIAL_ACTIVE'].includes(beginLibrary.error), detailOf(beginLibrary));
-  const publishTrial = await call('v561_confirmed_faq_catalog', {request: {action: 'publish', expected: 2}});
+  const publishTrial = await call('confirmed_faq_catalog', {request: {action: 'publish', expected: 2}});
   check('mutex.faq_publish_blocked', !publishTrial.ok && publishTrial.error === 'FAQ_PUBLISH_ACTIVE', detailOf(publishTrial));
   family.mutex = mutex;
 
@@ -741,9 +741,9 @@ try {
   const pvAnon = await trialControl(epoch, 'preview_faq', {text: '它能放洗碗机吗'});
   check('followup.empty_participant_clarify', !pvAnon.ok && pvAnon.error === 'FAQ_CLARIFY', detailOf(pvAnon));
 
-  const semantic = await call('v561_trial_semantic', {epoch, question: '有什么节目'});
+  const semantic = await call('trial_semantic', {epoch, question: '有什么节目'});
   check('semantic.llm_not_configured', !semantic.ok && semantic.error === 'LLM_NOT_CONFIGURED', detailOf(semantic));
-  const semanticEmpty = await call('v561_trial_semantic', {epoch, question: ' '});
+  const semanticEmpty = await call('trial_semantic', {epoch, question: ' '});
   check('semantic.empty_question_invalid', !semanticEmpty.ok && semanticEmpty.error === 'TEXT_INVALID', detailOf(semanticEmpty));
 
   // ------------------------------------------------------------ phase C
@@ -881,8 +881,8 @@ try {
   {revision: afterLeave.conversation_revision, persona: afterLeave.conversation_preferences?.persona, gift: afterLeave.gift_revision});
 
   // Second trial: fresh epoch, context reset, then clean exit.
-  const enter2 = await call('v561_trial_enter', {});
-  must(enter2.ok, 'second v561_trial_enter: ' + enter2.error);
+  const enter2 = await call('trial_enter', {});
+  must(enter2.ok, 'second trial_enter: ' + enter2.error);
   secondEpoch = enter2.value;
   check('second.epoch_increments', secondEpoch === epoch + 1, {first: epoch, second: secondEpoch});
   // `Trial::enter` keeps the previous audition controller, whose view is still
@@ -912,7 +912,7 @@ try {
   check('final.live_inbox_usable_after_trial', restart.ok && restart.value?.listening === true
     && restart.value?.direct === false && restart.value?.address === httpUrl,
   restart.ok ? {listening: restart.value.listening, direct: restart.value.direct, address: restart.value.address} : detailOf(restart));
-  const stopLive = await call('v561_live_stop', {});
+  const stopLive = await call('live_stop', {});
   check('final.live_stop_ok', stopLive.ok, detailOf(stopLive));
 } catch (error) {
   family.error = String(error?.stack || error);
@@ -920,7 +920,7 @@ try {
 } finally {
   if (host) {
     try {
-      await call('v561_trial_control', {epoch: epoch || 0, action: 'leave'}).catch(() => {});
+      await call('trial_control', {epoch: epoch || 0, action: 'leave'}).catch(() => {});
     } catch {}
     await killHost(host);
     family.exit = host.exitInfo;

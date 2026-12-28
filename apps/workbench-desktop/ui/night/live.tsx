@@ -42,7 +42,7 @@ export function LiveDesk() {
     useEffect(() => {
         if (!native) return;
         let active = true;
-        void native.core.invoke<NarrativeCatalog>('v561_narrative_library', {request: {action: 'list'}})
+        void native.core.invoke<NarrativeCatalog>('narrative_library', {request: {action: 'list'}})
             .then(value => { if (active) setLibrary(value); })
             .catch(() => { if (active) setLibrary(null); });
         return () => { active = false; };
@@ -61,8 +61,8 @@ export function LiveDesk() {
 
     function primary() {
         if (!native) return;
-        if (busy) { void s.act('v561_live_stop'); return; }
-        if (audioOnly) { void s.act('v561_live_begin_audio', {text: s.script}); return; }
+        if (busy) { void s.act('live_stop'); return; }
+        if (audioOnly) { void s.act('live_begin_audio', {text: s.script}); return; }
         s.oneClick(s.script);
     }
     function fullscreen() {
@@ -157,7 +157,7 @@ export function LiveDesk() {
                     <p className="directorText">{dirText}</p>
                     <div className="row directorActions">
                         <button disabled={!native || beginState.disabled}
-                            onClick={() => void s.act('v561_live_begin_library')}
+                            onClick={() => void s.act('live_begin_library')}
                             title={beginState.reason || '从授权内容库取下一篇开播'}>
                             <Icon name="shuffle" />内容库开播
                         </button>
@@ -207,15 +207,15 @@ export function LiveDesk() {
             <h2>准备与播放</h2>
             <p className="hint">「准备讲解内容」逐句准备整段内容，全部完成后可重复播放；已备内容到期或关闭工作台后会清除。</p>
             <div className="actions">
-                <button disabled={!native || busy || s.ready || choosing} onClick={() => void s.act('v561_live_prepare')}>
+                <button disabled={!native || busy || s.ready || choosing} onClick={() => void s.act('live_prepare')}>
                     {view.kind === Kind.KIND_PREPARING ? '准备中…' : s.ready ? '已准备' : '准备数字人'}
                 </button>
                 <button disabled={!native || busy || !s.ready || !s.script.trim()}
-                    onClick={() => { s.setPreparedText(s.script); void s.act('v561_live_prepare_content', {text: s.script}); }}>准备讲解内容</button>
+                    onClick={() => { s.setPreparedText(s.script); void s.act('live_prepare_content', {text: s.script}); }}>准备讲解内容</button>
                 <button className="solid" disabled={!native || busy || choosing || !s.ready || !s.contentReady(s.script) || s.looping}
                     onClick={() => s.playPrepared(s.script)}>{s.looping ? '循环播放中…' : '播放已备内容'}</button>
                 <button disabled={!native || busy || choosing || !s.ready || !s.script.trim()}
-                    onClick={() => void s.act('v561_live_start', {text: s.script})}>生成并播放</button>
+                    onClick={() => void s.act('live_start', {text: s.script})}>生成并播放</button>
             </div>
             {s.obsAddress && <section aria-label="独立 OBS 输出">
                 <label><input type="checkbox" checked={s.obs} disabled={busy || s.looping}
@@ -238,9 +238,9 @@ export function LiveDesk() {
             <input id="question" value={s.question} maxLength={1024} onChange={event => s.setQuestion(event.target.value)} />
             <div className="actions">
                 <button disabled={!native || !s.question.trim() || !s.canAsk}
-                    onClick={() => void s.act('v561_live_ask', {question: s.question, confirmedFaq: true, participant: s.participant})}>查已确认 FAQ</button>
+                    onClick={() => void s.act('live_ask', {question: s.question, confirmedFaq: true, participant: s.participant})}>查已确认 FAQ</button>
                 <button disabled={!native || !s.question.trim() || !s.canAsk}
-                    onClick={() => void s.act('v561_live_ask', {question: s.question})}>AI回答</button>
+                    onClick={() => void s.act('live_ask', {question: s.question})}>AI回答</button>
             </div>
             <FaqPreview question={s.question} participant={s.participant} scope={String(view.requestSequence) + view.code} />
             <FaqDrill question={s.question} participant={s.participant} canPlay={s.canAsk} />

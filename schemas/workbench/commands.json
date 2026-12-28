@@ -4,63 +4,63 @@
   "source": "apps/workbench-desktop/src/bin/v561_voice_workbench.rs",
   "permissions": [
     {
-      "identifier": "allow-v561-voice-control",
+      "identifier": "allow-voice-control",
       "description": "V561 private single-room AV, night studio panels and native config selection",
       "manual": true
     },
     {
-      "identifier": "allow-v561-knowledge-import",
+      "identifier": "allow-knowledge-import",
       "description": "Import one operator-authorized local knowledge file into the V561 data root",
       "manual": true
     },
     {
-      "identifier": "allow-v561-private-trial",
+      "identifier": "allow-private-trial",
       "description": "Private audition and isolated example question rehearsal",
       "manual": true
     },
     {
-      "identifier": "allow-v561-video-catalog",
-      "description": "Enables the v561_video_catalog command without any pre-configured scope.",
+      "identifier": "allow-video-catalog",
+      "description": "Enables the video_catalog command without any pre-configured scope.",
       "manual": false
     }
   ],
   "commands": [
     {
-      "name": "v561_live_status",
+      "name": "live_status",
       "domain": "live",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/session.tsx"
       ]
     },
     {
-      "name": "v561_trial_enter",
+      "name": "trial_enter",
       "domain": "trial",
-      "permission": "allow-v561-private-trial",
+      "permission": "allow-private-trial",
       "ui": [
         "ui/night/session.tsx"
       ]
     },
     {
-      "name": "v561_trial_control",
+      "name": "trial_control",
       "domain": "trial",
-      "permission": "allow-v561-private-trial",
+      "permission": "allow-private-trial",
       "ui": [
         "ui/night/panels.tsx"
       ]
     },
     {
-      "name": "v561_trial_semantic",
+      "name": "trial_semantic",
       "domain": "trial",
-      "permission": "allow-v561-private-trial",
+      "permission": "allow-private-trial",
       "ui": [
         "ui/night/panels.tsx"
       ]
     },
     {
-      "name": "v561_semantic_settings",
+      "name": "semantic_settings",
       "domain": "settings",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/pages-ops.tsx",
         "ui/night/panels.tsx",
@@ -68,83 +68,83 @@
       ]
     },
     {
-      "name": "v561_tts_settings",
+      "name": "tts_settings",
       "domain": "tts",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/pages-ops.tsx",
         "ui/night/panels.tsx"
       ]
     },
     {
-      "name": "v561_tts_voices",
+      "name": "tts_voices",
       "domain": "tts",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/panels.tsx"
       ]
     },
     {
-      "name": "v561_voice_library",
+      "name": "voice_library",
       "domain": "voice",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/panels.tsx"
       ]
     },
     {
-      "name": "v561_voice_record",
+      "name": "voice_record",
       "domain": "voice",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/panels.tsx"
       ]
     },
     {
-      "name": "v561_trial_status",
+      "name": "trial_status",
       "domain": "trial",
-      "permission": "allow-v561-private-trial",
+      "permission": "allow-private-trial",
       "ui": [
         "ui/night/panels.tsx"
       ]
     },
     {
-      "name": "v561_live_prepare",
+      "name": "live_prepare",
       "domain": "live",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/live.tsx"
       ]
     },
     {
-      "name": "v561_live_begin_local",
+      "name": "live_begin_local",
       "domain": "live",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/session.tsx"
       ]
     },
     {
-      "name": "v561_live_begin_audio",
+      "name": "live_begin_audio",
       "domain": "live",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/live.tsx",
         "ui/night/session.tsx"
       ]
     },
     {
-      "name": "v561_live_begin_library",
+      "name": "live_begin_library",
       "domain": "live",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/live.tsx"
       ]
     },
     {
-      "name": "v561_narrative_library",
+      "name": "narrative_library",
       "domain": "library",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/live.tsx",
         "ui/night/panels.tsx",
@@ -152,44 +152,44 @@
       ]
     },
     {
-      "name": "v561_story_skill",
+      "name": "story_skill",
       "domain": "story",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/panels.tsx",
         "ui/night/skills.tsx"
       ]
     },
     {
-      "name": "v561_memory",
+      "name": "memory",
       "domain": "memory",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/panels.tsx",
         "ui/night/skills.tsx"
       ]
     },
     {
-      "name": "v561_playback_checkpoint_command",
+      "name": "playback_checkpoint_command",
       "domain": "checkpoint",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/panels.tsx"
       ]
     },
     {
-      "name": "v561_unattended_safety",
+      "name": "unattended_safety",
       "domain": "safety",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/panels.tsx",
         "ui/night/skills.tsx"
       ]
     },
     {
-      "name": "v561_session_evidence",
+      "name": "session_evidence",
       "domain": "evidence",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/ledger.tsx",
         "ui/night/panels.tsx",
@@ -197,83 +197,82 @@
       ]
     },
     {
-      "name": "v561_local_scene",
+      "name": "local_scene",
       "domain": "scene",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/panels.tsx"
       ]
     },
     {
-      "name": "v561_live_start",
+      "name": "live_start",
       "domain": "live",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/live.tsx"
       ]
     },
     {
-      "name": "v561_live_prepare_content",
+      "name": "live_prepare_content",
       "domain": "live",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/live.tsx"
       ]
     },
     {
-      "name": "v561_live_play_prepared",
+      "name": "live_play_prepared",
       "domain": "live",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/session.tsx"
       ]
     },
     {
-      "name": "v561_live_ask",
+      "name": "live_ask",
       "domain": "live",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
-        "ui/night/live.tsx",
-        "ui/night/session.tsx"
+        "ui/night/live.tsx"
       ]
     },
     {
-      "name": "v561_faq_preview",
+      "name": "faq_preview",
       "domain": "faq",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/panels.tsx",
         "ui/night/policy-trial.tsx"
       ]
     },
     {
-      "name": "v561_faq_drill",
+      "name": "faq_drill",
       "domain": "faq",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/panels.tsx"
       ]
     },
     {
-      "name": "v561_faq_replay",
+      "name": "faq_replay",
       "domain": "faq",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/panels.tsx"
       ]
     },
     {
-      "name": "v561_chat_config",
+      "name": "chat_config",
       "domain": "chat",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/panels.tsx"
       ]
     },
     {
-      "name": "v561_confirmed_faq_catalog",
+      "name": "confirmed_faq_catalog",
       "domain": "faq",
-      "permission": "allow-v561-knowledge-import",
+      "permission": "allow-knowledge-import",
       "ui": [
         "ui/night/panels.tsx",
         "ui/night/policy-trial.tsx",
@@ -281,9 +280,9 @@
       ]
     },
     {
-      "name": "v561_live_inbox",
+      "name": "live_inbox",
       "domain": "live",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/panels.tsx",
         "ui/night/policy-trial.tsx",
@@ -291,56 +290,56 @@
       ]
     },
     {
-      "name": "v561_live_safety",
+      "name": "live_safety",
       "domain": "live",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/session.tsx"
       ]
     },
     {
-      "name": "v561_live_stop",
+      "name": "live_stop",
       "domain": "live",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/live.tsx",
         "ui/night/session.tsx"
       ]
     },
     {
-      "name": "v561_live_config",
+      "name": "live_config",
       "domain": "live",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": []
     },
     {
-      "name": "v561_live_default_config",
+      "name": "live_default_config",
       "domain": "live",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/session.tsx"
       ]
     },
     {
-      "name": "v561_live_setup_checks",
+      "name": "live_setup_checks",
       "domain": "live",
-      "permission": "allow-v561-voice-control",
+      "permission": "allow-voice-control",
       "ui": [
         "ui/night/session.tsx"
       ]
     },
     {
-      "name": "v561_video_catalog",
+      "name": "video_catalog",
       "domain": "video",
-      "permission": "allow-v561-video-catalog",
+      "permission": "allow-video-catalog",
       "ui": [
         "ui/night/panels.tsx"
       ]
     },
     {
-      "name": "v561_live_import_knowledge",
+      "name": "live_import_knowledge",
       "domain": "live",
-      "permission": "allow-v561-knowledge-import",
+      "permission": "allow-knowledge-import",
       "ui": [
         "ui/night/panels.tsx"
       ]

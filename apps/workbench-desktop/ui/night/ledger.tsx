@@ -1,6 +1,6 @@
 // Request ledger for the Runs page (复盘 / 运行记录).
 // Reads the same local evidence store as the review evidence panel:
-// `v561_session_evidence` status lists trackable request IDs, trace returns
+// `session_evidence` status lists trackable request IDs, trace returns
 // the recorded stages, terminal state, device samples, calls and cost.
 // No backend command is added here; the contract stays unchanged.
 import { useEffect, useState } from 'react';
@@ -29,7 +29,7 @@ export function RequestLedger() {
         setLoading(true);
         setError('');
         try {
-            const response = await native.core.invoke<EvidenceResponse>('v561_session_evidence', {request: {action: 'status'}});
+            const response = await native.core.invoke<EvidenceResponse>('session_evidence', {request: {action: 'status'}});
             setView(response.view);
         } catch (reason) {
             setError(message(reason));
@@ -48,7 +48,7 @@ export function RequestLedger() {
         setBusy(true);
         setError('');
         try {
-            const response = await native.core.invoke<EvidenceResponse>('v561_session_evidence', {
+            const response = await native.core.invoke<EvidenceResponse>('session_evidence', {
                 request: {action: 'trace', request_id: requestId},
             });
             setView(response.view);

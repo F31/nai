@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-unattended-safety"
+description = "Enables the unattended_safety command without any pre-configured scope."
+commands.allow = ["unattended_safety"]
+
+[[permission]]
+identifier = "deny-unattended-safety"
+description = "Denies the unattended_safety command without any pre-configured scope."
+commands.deny = ["unattended_safety"]

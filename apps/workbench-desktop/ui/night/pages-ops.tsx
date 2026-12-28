@@ -163,12 +163,12 @@ function TaskRouting({ onOpenTab }: { onOpenTab: (tab: ModelTab) => void }) {
             let llmValue: LlmCatalog | null = null;
             let failed = '';
             try {
-                ttsValue = await read<TtsCatalog>('v561_tts_settings');
+                ttsValue = await read<TtsCatalog>('tts_settings');
             } catch (reason) {
                 failed = message(reason);
             }
             try {
-                llmValue = await read<LlmCatalog>('v561_semantic_settings');
+                llmValue = await read<LlmCatalog>('semantic_settings');
             } catch (reason) {
                 failed = failed || message(reason);
             }

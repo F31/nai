@@ -63,7 +63,7 @@ test('runs page embeds the request ledger and the ledger only reads the existing
   assert.match(runs, /className="cols"/);
 
   const commands = [...ledger.matchAll(/invoke<[^>]+>\('([^']+)'/g)].map(m => m[1]);
-  assert.deepEqual([...new Set(commands)], ['v561_session_evidence']);
+  assert.deepEqual([...new Set(commands)], ['session_evidence']);
   const actions = [...ledger.matchAll(/action: '([^']+)'/g)].map(m => m[1]);
   assert.deepEqual([...new Set(actions)], ['status', 'trace']);
   assert.match(ledger, /trace,/);
@@ -71,7 +71,7 @@ test('runs page embeds the request ledger and the ledger only reads the existing
 
   // The evidence command is already registered in the native host; the ledger
   // must not introduce a new backend command.
-  assert.match(rust, /fn v561_session_evidence\(/);
+  assert.match(rust, /fn session_evidence\(/);
   assert.match(rust, /EvidenceRequest::Trace \{ request_id \}/);
 
   for (const code of ['EVIDENCE_NO_SESSION', 'EVIDENCE_SESSION_ENDED', 'EVIDENCE_UNKNOWN_REQUEST', 'EVIDENCE_REQUEST_INVALID']) {

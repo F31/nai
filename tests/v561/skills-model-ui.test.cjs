@@ -147,8 +147,8 @@ test('skills page only reads existing status commands and exposes no fake toggle
   assert.doesNotMatch(plan, /export function SkillsPage/);
   const commands = [...source.matchAll(/command: '([a-z0-9_]+)'/g)].map(match => match[1]);
   assert.deepEqual(commands, [
-    'v561_confirmed_faq_catalog', 'v561_live_inbox', 'v561_narrative_library', 'v561_story_skill',
-    'v561_memory', 'v561_unattended_safety', 'v561_session_evidence',
+    'confirmed_faq_catalog', 'live_inbox', 'narrative_library', 'story_skill',
+    'memory', 'unattended_safety', 'session_evidence',
   ]);
   for (const command of commands) assert.ok(handler.includes(command + ','), command + ' not registered');
   for (const action of ['read', 'status', 'list']) assert.ok(source.includes(`action: '${action}'`) || source.includes(`action: '${action}'`));

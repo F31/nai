@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 工作台架构守卫：命令面单一真源、版本前缀冻结、域 crate 边界、旧壳退役（规划阶段 0）。
+// 工作台架构守卫：命令面单一真源、稳定命名、域 crate 边界、旧壳退役（规划阶段 0–3）。
 //
 // 为什么是一个 Node 脚本：命令注册面（Rust 的 `generate_handler!` 与 `build.rs` manifest）、
 // 权限授予面（Tauri 权限 TOML）与前端调用面（TS 字符串）分属三种语言。只有把它们放进同一份
@@ -8,7 +8,7 @@
 //
 // 判据分四组：
 // 1. command surface：`invoke_handler`、`build.rs` manifest、权限授予、前端命令字面量；
-// 2. naming：已审计的 `v561_*` 命令可作为遗留基线收缩，但禁止新增任何版本前缀命令；
+// 2. naming：阶段 3 起所有命令不得带 `v561_` 等版本前缀；
 // 3. boundary：域 crate（`nai-workbench-host`，以及阶段 4 的 `nai-studio`）不得出现
 //    Tauri / rusqlite / 桌面依赖；
 // 4. retired：阶段 1 删除的旧壳、旧界面、旧权限与旧测试不得回归。
@@ -22,20 +22,8 @@ import { fileURLToPath } from 'node:url';
 import { CATALOG_PATH, catalogCommands, loadCatalog, permissionsDrift, validateCatalog } from './workbench-commands.mjs';
 export { validateCatalog };
 
-/** 已审计的 38 条版本前缀命令。只允许收缩（阶段 3 重命名），不允许新增。 */
-export const LEGACY_V561_COMMANDS = [
-  'v561_live_status', 'v561_trial_enter', 'v561_trial_control', 'v561_trial_semantic',
-  'v561_semantic_settings', 'v561_tts_settings', 'v561_tts_voices', 'v561_voice_library',
-  'v561_voice_record', 'v561_trial_status', 'v561_live_prepare', 'v561_live_begin_local',
-  'v561_live_begin_audio', 'v561_live_begin_library', 'v561_narrative_library',
-  'v561_story_skill', 'v561_memory', 'v561_playback_checkpoint_command',
-  'v561_unattended_safety', 'v561_session_evidence', 'v561_local_scene', 'v561_live_start',
-  'v561_live_prepare_content', 'v561_live_play_prepared', 'v561_live_ask', 'v561_faq_preview',
-  'v561_faq_drill', 'v561_faq_replay', 'v561_chat_config', 'v561_confirmed_faq_catalog',
-  'v561_live_inbox', 'v561_live_safety', 'v561_live_stop', 'v561_live_config',
-  'v561_live_default_config', 'v561_live_setup_checks', 'v561_video_catalog',
-  'v561_live_import_knowledge',
-];
+/** 禁止在命令名中复现历史版本前缀（ADR 0211）。 */
+export const FORBIDDEN_COMMAND_PREFIXES = ['v561_'];
 
 /** 域 crate 的 Cargo.toml 中禁止出现的依赖名（版本前缀或具体实现层）。 */
 export const FORBIDDEN_DOMAIN_DEPS = ['tauri', 'rusqlite', 'nai-foundation-sqlite', 'nai-workbench-desktop'];
@@ -159,14 +147,21 @@ export function parseGrantedCommands(sources) {
 }
 
 /** 逐文件收集前端可能调用的命令名，返回 `{命令名: [相对路径...]}`。 */
-export function collectUiCommandsByFile(sources) {
+export function collectUiCommandsByFile(sources, knownCommands = []) {
+  const known = new Set(knownCommands);
   const out = new Map();
   for (const { path: file, text } of sources) {
     const code = stripComments(text);
     const found = new Set();
-    for (const m of code.matchAll(/['"`](v561_[a-z0-9_]+)['"`]/g)) found.add(m[1]);
     for (const m of code.matchAll(/\binvoke\s*(?:<[^>]*>)?\s*\(\s*['"`]([a-z][a-z0-9_]*)['"`]/g)) found.add(m[1]);
     for (const m of code.matchAll(/\bcommand\s*:\s*['"`]([a-z][a-z0-9_]*)['"`]/g)) found.add(m[1]);
+    // 命令名经 `act` / `read` / `readOne` 或跨行 `invoke` 传参；按目录收窄，
+    // 避免把技能键、图标名等普通字符串当成命令。
+    for (const call of code.matchAll(/\b(?:invoke|act|read|readOne)\s*(?:<[^>]*>)?\s*\(([^()]*)\)/g)) {
+      for (const m of call[1].matchAll(/['"`]([a-z][a-z0-9_]*)['"`]/g)) {
+        if (known.has(m[1])) found.add(m[1]);
+      }
+    }
     for (const name of found) {
       if (!out.has(name)) out.set(name, []);
       out.get(name).push(file);
@@ -177,12 +172,12 @@ export function collectUiCommandsByFile(sources) {
 
 /**
  * 收集前端可能调用的命令名。
- * - 任意 `'v561_<name>'` 字面量（技能卡片等数据驱动命令）；
- * - `invoke(...)` 的第一个字符串参数（重命名后不带前缀的调用）；
- * - `command: '<name>'` 字段（数据表声明）。
+ * - `invoke(...)` 的第一个字符串参数；
+ * - `command: '<name>'` 字段（数据表声明）；
+ * - `act` / `read` / `readOne` 等调用实参中命中目录的命令字面量。
  */
-export function collectUiCommands(sources) {
-  return Object.keys(collectUiCommandsByFile(sources)).sort();
+export function collectUiCommands(sources, knownCommands = []) {
+  return Object.keys(collectUiCommandsByFile(sources, knownCommands)).sort();
 }
 
 function difference(a, b) {
@@ -229,7 +224,7 @@ export function commandCatalogErrors({ catalog, registered, granted, ui }) {
   return errors;
 }
 
-/** 命令目录声明的 UI 入口必须与实际调用文件逐一相符（`v561_live_config` 这类间接命令应为空）。 */
+/** 命令目录声明的 UI 入口必须与实际调用文件逐一相符（`live_config` 这类间接命令应为空）。 */
 export function uiDeclarationErrors({ catalog, uiByCommand }) {
   const errors = [];
   for (const command of catalog.commands ?? []) {
@@ -243,14 +238,14 @@ export function uiDeclarationErrors({ catalog, uiByCommand }) {
   return errors;
 }
 
-/** 版本前缀冻结：遗留基线可收缩，但新增命令不得带 `v561_` 前缀。 */
-
+/** 稳定命名：命令名不得带历史版本前缀（阶段 3 起为硬约束）。 */
 export function namingErrors(registered) {
-  const baseline = new Set(LEGACY_V561_COMMANDS);
   const errors = [];
   for (const name of registered) {
-    if (name.startsWith('v561_') && !baseline.has(name)) {
-      errors.push(`命名：新增命令 ${name} 不得使用版本前缀 v561_（使用稳定域名词）`);
+    for (const prefix of FORBIDDEN_COMMAND_PREFIXES) {
+      if (name.startsWith(prefix)) {
+        errors.push(`命名：命令 ${name} 不得使用版本前缀 ${prefix}（使用稳定域名词）`);
+      }
     }
   }
   return errors;
@@ -357,7 +352,7 @@ export function checkRepository(root) {
   ];
   const appRoot = path.join(root, 'apps/workbench-desktop');
   const uiSources = uiFiles.map(file => ({ path: path.relative(appRoot, file).replaceAll('\\', '/'), text: fs.readFileSync(file, 'utf8') }));
-  const uiByCommand = collectUiCommandsByFile(uiSources);
+  const uiByCommand = collectUiCommandsByFile(uiSources, catalog ? catalogCommands(catalog) : []);
   const ui = Object.keys(uiByCommand).sort();
 
   const manifest = catalog ? catalogCommands(catalog) : [];

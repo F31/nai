@@ -79,7 +79,7 @@ test('Stop invalidates a pending completion poll without issuing another play', 
   let releaseStatus = null;
   const win = { __TAURI__: { core: { invoke(name) {
     calls.push(name);
-    if (name === 'v561_live_status') return new Promise(resolve => { releaseStatus = resolve; });
+    if (name === 'live_status') return new Promise(resolve => { releaseStatus = resolve; });
     return Promise.resolve({});
   } } } };
   const text = 'hi';
@@ -91,13 +91,13 @@ test('Stop invalidates a pending completion poll without issuing another play', 
     const s = loaded.session;
     s.playPrepared(text);
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(calls.filter(name => name === 'v561_live_play_prepared').length, 1);
+    assert.equal(calls.filter(name => name === 'live_play_prepared').length, 1);
     s.applySafetyEnd();
     await new Promise(resolve => setImmediate(resolve));
-    assert.ok(calls.includes('v561_live_stop'));
+    assert.ok(calls.includes('live_stop'));
     releaseStatus(Array.from(loaded.Event.encode(loaded.Event.create({ version: 1, kind: 7, code: 'COMPLETED', requestSequence: '3' })).finish()));
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(calls.filter(name => name === 'v561_live_play_prepared').length, 1);
+    assert.equal(calls.filter(name => name === 'live_play_prepared').length, 1);
   } finally { loaded.restore(); }
 });
 test('local generation status and ask eligibility follow the engine view', () => {

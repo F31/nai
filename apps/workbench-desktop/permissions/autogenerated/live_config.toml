@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-live-config"
+description = "Enables the live_config command without any pre-configured scope."
+commands.allow = ["live_config"]
+
+[[permission]]
+identifier = "deny-live-config"
+description = "Denies the live_config command without any pre-configured scope."
+commands.deny = ["live_config"]

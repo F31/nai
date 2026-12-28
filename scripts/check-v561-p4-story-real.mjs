@@ -4,12 +4,12 @@
 //
 // Launches the real `nai-v561-voice-workbench.exe` against an isolated data
 // root seeded (only) with the default root's `workbench.text_models` setting,
-// drives `v561_story_skill` and companion commands through CDP, and records
+// drives `story_skill` and companion commands through CDP, and records
 // whether the paragraph stage is closed or blocked by the configured model.
 //
 // When `generate-paragraph` succeeds the script also drives the full 2.3/2.4
 // chain: prepare-prefetch -> play-paragraph -> narration sampling (story flag,
-// positions, `v561_live_begin_audio` exclusion) -> Complete receipts auto-commit
+// positions, `live_begin_audio` exclusion) -> Complete receipts auto-commit
 // played history -> narration clears after the last sentence.
 //
 // Usage:
@@ -230,15 +230,15 @@ async function invoke(session, command, payload, timeoutMs = 20000) {
 
 async function storyCall(session, action, payload = {}, timeoutMs = 30000) {
   const started = Date.now();
-  const result = await invoke(session, 'v561_story_skill', {request: {action, ...payload}}, timeoutMs);
+  const result = await invoke(session, 'story_skill', {request: {action, ...payload}}, timeoutMs);
   return {...result, ms: Date.now() - started};
 }
 const inbox = async (session, name) =>
-  expectOk(await invoke(session, 'v561_live_inbox', {action: 'status'}), name);
+  expectOk(await invoke(session, 'live_inbox', {action: 'status'}), name);
 const memoryView = async (session, name) =>
-  expectOk(await invoke(session, 'v561_memory', {request: {action: 'status'}}), name).view;
+  expectOk(await invoke(session, 'memory', {request: {action: 'status'}}), name).view;
 const faqView = async (session, name) =>
-  expectOk(await invoke(session, 'v561_confirmed_faq_catalog', {request: {action: 'read'}}), name);
+  expectOk(await invoke(session, 'confirmed_faq_catalog', {request: {action: 'read'}}), name);
 
 function branchById(view, id) {
   return (view?.branches || []).find(branch => branch.id === id) || null;
@@ -310,7 +310,7 @@ try {
 
   // ---- Launch 1: real outlines, real paragraph attempt, vote/fallback flows ----
   session = await launch(`l${++launcher}-story`);
-  const models = expectOk(await invoke(session, 'v561_semantic_settings', {request: {action: 'read'}}), 'semantic settings read');
+  const models = expectOk(await invoke(session, 'semantic_settings', {request: {action: 'read'}}), 'semantic settings read');
   transcript.models = models;
   assert('active text model configured', !!models?.active && !!models.models?.[models.active], models);
   const modelConfig = models.models[models.active];
@@ -451,7 +451,7 @@ try {
         break;
       }
       if (audioConflict === null) {
-        audioConflict = await invoke(session, 'v561_live_begin_audio', {text: '主线讲稿应与故事播报互斥。'});
+        audioConflict = await invoke(session, 'live_begin_audio', {text: '主线讲稿应与故事播报互斥。'});
       }
       await sleep(250);
     }
@@ -722,7 +722,7 @@ try {
     stableStringify(restarted.view) === stableStringify(lastSuccessView)
       && restarted.generator_ready === true && restarted.permit_open === true,
     {restarted: restarted.view, expected: lastSuccessView});
-  const modelsAfter = expectOk(await invoke(session, 'v561_semantic_settings', {request: {action: 'read'}}), 'semantic settings after restart');
+  const modelsAfter = expectOk(await invoke(session, 'semantic_settings', {request: {action: 'read'}}), 'semantic settings after restart');
   assert('text model catalog persists across restart', stableStringify(modelsAfter) === stableStringify(models), modelsAfter);
   const memory2 = await memoryView(session, 'memory status after restart');
   const faq2 = await faqView(session, 'faq catalog after restart');

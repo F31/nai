@@ -17,13 +17,13 @@ interface Source {
 }
 
 const SOURCES: Source[] = [
-    {key: 'qa', field: 'qa', command: 'v561_confirmed_faq_catalog', payload: {request: {action: 'read'}}},
-    {key: 'interact', field: 'inbox', command: 'v561_live_inbox', payload: {action: 'status'}},
-    {key: 'library', field: 'library', command: 'v561_narrative_library', payload: {request: {action: 'list'}}},
-    {key: 'story', field: 'story', command: 'v561_story_skill', payload: {request: {action: 'status'}}},
-    {key: 'memory', field: 'memory', command: 'v561_memory', payload: {request: {action: 'status'}}},
-    {key: 'unattended', field: 'safety', command: 'v561_unattended_safety', payload: {request: {action: 'status'}}},
-    {key: 'evidence', field: 'evidence', command: 'v561_session_evidence', payload: {request: {action: 'status'}},
+    {key: 'qa', field: 'qa', command: 'confirmed_faq_catalog', payload: {request: {action: 'read'}}},
+    {key: 'interact', field: 'inbox', command: 'live_inbox', payload: {action: 'status'}},
+    {key: 'library', field: 'library', command: 'narrative_library', payload: {request: {action: 'list'}}},
+    {key: 'story', field: 'story', command: 'story_skill', payload: {request: {action: 'status'}}},
+    {key: 'memory', field: 'memory', command: 'memory', payload: {request: {action: 'status'}}},
+    {key: 'unattended', field: 'safety', command: 'unattended_safety', payload: {request: {action: 'status'}}},
+    {key: 'evidence', field: 'evidence', command: 'session_evidence', payload: {request: {action: 'status'}},
         pick: value => (value as {view?: unknown} | null)?.view ?? null},
 ];
 

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-live-begin-library"
+description = "Enables the live_begin_library command without any pre-configured scope."
+commands.allow = ["live_begin_library"]
+
+[[permission]]
+identifier = "deny-live-begin-library"
+description = "Denies the live_begin_library command without any pre-configured scope."
+commands.deny = ["live_begin_library"]

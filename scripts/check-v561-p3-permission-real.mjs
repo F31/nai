@@ -295,25 +295,25 @@ async function call(command, payload, timeoutMs = 45000) {
   return res;
 }
 async function inbox(action, extra = {}, timeoutMs = 45000) {
-  const res = await call('v561_live_inbox', {action, ...extra}, timeoutMs);
-  logEvent('call', {command: 'v561_live_inbox', action, ok: res.ok, error: res.ok ? null : res.error, ms: res.ms});
+  const res = await call('live_inbox', {action, ...extra}, timeoutMs);
+  logEvent('call', {command: 'live_inbox', action, ok: res.ok, error: res.ok ? null : res.error, ms: res.ms});
   return res;
 }
 async function inboxOk(action, extra = {}) {
   const res = await inbox(action, extra);
-  must(res.ok, `v561_live_inbox ${action}: ${res.error}`);
+  must(res.ok, `live_inbox ${action}: ${res.error}`);
   return res.value;
 }
 async function status() {
-  // `v561_live_inbox status` returns BUSY while another host task briefly holds
-  // the trial lock (e.g. a concurrent UI `v561_live_status` poll); retry that.
+  // `live_inbox status` returns BUSY while another host task briefly holds
+  // the trial lock (e.g. a concurrent UI `live_status` poll); retry that.
   for (let i = 0; i < 60; i++) {
     const res = await inbox('status');
     if (res.ok) return res.value;
     if (String(res.error).includes('BUSY')) { await sleep(50); continue; }
-    must(false, 'v561_live_inbox status: ' + res.error);
+    must(false, 'live_inbox status: ' + res.error);
   }
-  throw new Error('v561_live_inbox status stayed BUSY');
+  throw new Error('live_inbox status stayed BUSY');
 }
 const rowsOf = (view) => (view && Array.isArray(view.comments)) ? view.comments : [];
 const rowById = (view, id) => rowsOf(view).find(row => row.id === id) || null;
@@ -371,7 +371,7 @@ try {
     if (res.ok) { ready = res.value; break; }
     await sleep(500);
   }
-  must(ready, 'v561_live_inbox status never became ready');
+  must(ready, 'live_inbox status never became ready');
   snap('initial', ready);
   check('initial.inbox_defaults',
     ready.listening === false && ready.direct === false && ready.voice_mode === false
@@ -382,7 +382,7 @@ try {
       && ready.conversation_revision === 0 && ready.gift_revision === 0,
     {listening: ready.listening, smart: ready.smart_review, rows: rowsOf(ready).length});
 
-  const libEmpty = await call('v561_narrative_library', {request: {action: 'list'}});
+  const libEmpty = await call('narrative_library', {request: {action: 'list'}});
   must(libEmpty.ok, 'narrative library list: ' + libEmpty.error);
   snap('library_initial', libEmpty.value);
   check('initial.library_empty',
@@ -392,7 +392,7 @@ try {
       && libEmpty.value.checkpoint === null && libEmpty.value.round === 1,
     {references: libEmpty.value.references.length, entries: libEmpty.value.entries, round: libEmpty.value.round});
 
-  const story0 = await call('v561_story_skill', {request: {action: 'status'}});
+  const story0 = await call('story_skill', {request: {action: 'status'}});
   must(story0.ok, 'story status: ' + story0.error);
   snap('story_initial', story0.value);
   check('initial.story_empty',
@@ -402,7 +402,7 @@ try {
       && story0.value.generator_ready === true && story0.value.permit_open === true,
     {topic: story0.value.view.topic, version: story0.value.view.version, generator_ready: story0.value.generator_ready, permit_open: story0.value.permit_open});
 
-  const safety0 = await call('v561_unattended_safety', {request: {action: 'status'}});
+  const safety0 = await call('unattended_safety', {request: {action: 'status'}});
   must(safety0.ok, 'safety status: ' + safety0.error);
   snap('safety_initial', safety0.value);
   check('initial.safety_empty',
@@ -413,7 +413,7 @@ try {
       && safety0.value.view.recovery === 'clear',
     {lifecycle: safety0.value.view.lifecycle, output: safety0.value.view.output, epoch: safety0.value.view.lease_epoch});
 
-  const semanticRead = await call('v561_semantic_settings', {request: {action: 'read'}});
+  const semanticRead = await call('semantic_settings', {request: {action: 'read'}});
   must(semanticRead.ok, 'semantic settings read: ' + semanticRead.error);
   snap('semantic_read', semanticRead.value);
   const activeName = semanticRead.value?.active;
@@ -426,10 +426,10 @@ try {
     {active: activeName, model: activeModel});
 
   // ---- phase A: every skill gate refuses before authorization ----
-  const begin0 = await call('v561_live_begin_library', {});
+  const begin0 = await call('live_begin_library', {});
   check('library.deny_before_authorize', begin0.ok === false && begin0.error === 'NARRATIVE_REFERENCE_UNAVAILABLE', detailOf(begin0));
 
-  const lib = async (request) => await call('v561_narrative_library', {request});
+  const lib = async (request) => await call('narrative_library', {request});
   const addMissing = await lib({action: 'add-reference', path: path.join(out, 'no-such-dir'), authorized_until_ms: null});
   const addExpired = await lib({action: 'add-reference', path: libraryDir, authorized_until_ms: now() - 1000});
   const removeUnknown = await lib({action: 'remove-reference', path: path.join(out, 'no-such-dir')});
@@ -443,7 +443,7 @@ try {
     && libAfterDenied.value.history === 0,
     {references: libAfterDenied.value?.references?.length, entries: libAfterDenied.value?.entries});
 
-  const story = async (request) => await call('v561_story_skill', {request});
+  const story = async (request) => await call('story_skill', {request});
   const storyGates = {
     generate: await story({action: 'generate-paragraph'}),
     revoke_active: await story({action: 'revoke-active'}),
@@ -478,7 +478,7 @@ try {
       && interactGates.confirm.ok === false && interactGates.confirm.error === 'BRIDGE_DISABLED',
     Object.fromEntries(Object.entries(interactGates).map(([k, r]) => [k, r.ok ? 'ok' : r.error])));
 
-  const safety = async (request) => await call('v561_unattended_safety', {request});
+  const safety = async (request) => await call('unattended_safety', {request});
   const safetyOpen0 = await safety({action: 'open-exception'});
   const safetyTick0 = await safety({action: 'tick'});
   check('safety.gates_without_session',
@@ -501,8 +501,8 @@ try {
     && addedAgain.value.remaining_in_round === 2,
     {references: addedAgain.value?.references?.length, entries: addedAgain.value?.entries});
 
-  const beginLibrary = await call('v561_live_begin_library', {});
-  must(beginLibrary.ok, 'v561_live_begin_library: ' + beginLibrary.error);
+  const beginLibrary = await call('live_begin_library', {});
+  must(beginLibrary.ok, 'live_begin_library: ' + beginLibrary.error);
   let playingView = null;
   for (let i = 0; i < 20; i++) {
     const view = await status();
@@ -573,12 +573,12 @@ try {
     libUnknown.value?.checkpoint ?? null);
   snap('library_unknown', libUnknown.value);
 
-  const beginUnknown = await call('v561_live_begin_library', {});
+  const beginUnknown = await call('live_begin_library', {});
   check('library.unknown_blocks_restart',
     beginUnknown.ok === false && beginUnknown.error === 'NARRATIVE_UNKNOWN_POSITION', detailOf(beginUnknown));
 
   const cleared = await lib({action: 'clear-unknown'});
-  const beginRevoked = await call('v561_live_begin_library', {});
+  const beginRevoked = await call('live_begin_library', {});
   check('library.clear_unknown_denied',
     cleared.ok === true && cleared.value.checkpoint === null
       && beginRevoked.ok === false && beginRevoked.error === 'NARRATIVE_REFERENCE_UNAVAILABLE',
@@ -596,11 +596,11 @@ try {
     {listening: stoppedLibrary.value.listening, voice_mode: stoppedLibrary.value.voice_mode, narration: stoppedLibrary.value.narration});
 
   // ---- phase C: real model `human` -> `needs_human` exception -> 30 s TTL ----
-  const faqRead = await call('v561_confirmed_faq_catalog', {request: {action: 'read'}});
+  const faqRead = await call('confirmed_faq_catalog', {request: {action: 'read'}});
   must(faqRead.ok, 'faq read: ' + faqRead.error);
-  const faqSave = await call('v561_confirmed_faq_catalog', {request: {action: 'save', expected: faqRead.value.edit_version, entries: FAQ_ENTRIES}});
+  const faqSave = await call('confirmed_faq_catalog', {request: {action: 'save', expected: faqRead.value.edit_version, entries: FAQ_ENTRIES}});
   must(faqSave.ok, 'faq save: ' + faqSave.error);
-  const faqPublish = await call('v561_confirmed_faq_catalog', {request: {action: 'publish', expected: faqSave.value.edit_version}});
+  const faqPublish = await call('confirmed_faq_catalog', {request: {action: 'publish', expected: faqSave.value.edit_version}});
   check('chat.faq_published', faqPublish.ok === true && faqPublish.value.published_revision === 1
     && faqPublish.value.entries.length === 2, faqPublish.ok ? {revision: faqPublish.value.published_revision, entries: faqPublish.value.entries.length} : detailOf(faqPublish));
   must(faqPublish.ok, 'faq publish: ' + faqPublish.error);
@@ -839,7 +839,7 @@ try {
   console.error('[p3-perm] error:', error?.stack || error);
 } finally {
   if (!stopAttempted && cdp) {
-    try { await call('v561_live_inbox', {action: 'stop'}, 15000); } catch {}
+    try { await call('live_inbox', {action: 'stop'}, 15000); } catch {}
   }
   if (cdp) cdp.close();
   try {

@@ -11,13 +11,13 @@ async function guard() {
 
 test('command surface requires UI calls to be registered, manifested and granted', async () => {
   const g = await guard();
-  const registered = ['v561_live_status', 'v561_memory'];
+  const registered = ['live_status', 'memory'];
   assert.deepEqual(
     g.commandSurfaceErrors({ ui: registered, registered, manifest: registered, granted: registered }),
     [],
   );
-  const missingGrant = g.commandSurfaceErrors({ ui: registered, registered, manifest: registered, granted: ['v561_live_status'] });
-  assert.ok(missingGrant.some(e => e.includes('v561_memory') && e.includes('未授予')), missingGrant.join('\n'));
+  const missingGrant = g.commandSurfaceErrors({ ui: registered, registered, manifest: registered, granted: ['live_status'] });
+  assert.ok(missingGrant.some(e => e.includes('memory') && e.includes('未授予')), missingGrant.join('\n'));
 
   const uiGhost = g.commandSurfaceErrors({ ui: [...registered, 'v561_ghost'], registered, manifest: registered, granted: registered });
   assert.ok(uiGhost.some(e => e.includes('v561_ghost') && e.includes('未注册')), uiGhost.join('\n'));
@@ -29,14 +29,13 @@ test('command surface requires UI calls to be registered, manifested and granted
   assert.ok(grantedDrift.some(e => e.includes('v561_voice_config') && e.includes('不存在')), grantedDrift.join('\n'));
 });
 
-test('new version-prefixed commands are rejected while the audited baseline may shrink', async () => {
+test('stable naming rejects every version-prefixed command', async () => {
   const g = await guard();
-  assert.ok(g.namingErrors(['v561_live_status', 'v561_memory']).length === 0);
-  const errors = g.namingErrors(['v561_live_status', 'v561_brand_new']);
-  assert.equal(errors.length, 1);
-  assert.match(errors[0], /v561_brand_new/);
-  assert.deepEqual(g.namingErrors(['live_status', 'memory']).length, 0);
-  assert.deepEqual(g.namingErrors(['v561_live_status', 'live_summary']), []);
+  assert.deepEqual(g.namingErrors(['live_status', 'memory', 'trial_control']), []);
+  const errors = g.namingErrors(['live_status', 'v561_live_status', 'v561_brand_new']);
+  assert.equal(errors.length, 2);
+  assert.match(errors[0], /v561_live_status/);
+  assert.match(errors[1], /v561_brand_new/);
 });
 
 test('domain crates cannot depend on Tauri or SQLite and comments do not hide or trigger the boundary', async () => {
@@ -68,19 +67,25 @@ test('retired legacy shell, UI and permission files cannot come back', async () 
   assert.ok(returned.some(e => e.includes('pages.tsx')), returned.join('\n'));
 });
 
-test('frontend command literals ignore comments and collect invoke and command-field forms', async () => {
+test('frontend command collection ignores comments and ordinary string literals', async () => {
   const g = await guard();
   const found = g.collectUiCommands([{
     path: 'ui/night/x.tsx',
     text: [
       "// 注释里提到 'v561_ignored' 不算调用",
-      "await native.core.invoke<State>('v561_live_status', {});",
-      "const command = 'v561_memory';",
+      "await native.core.invoke<State>('live_status', {});",
+      "const label = 'memory';",
+      "assemble('memory', 'pending', '未读取');",
       "const row = { command: 'live_resume' };",
       "await host.core.invoke(source.command, source.payload);",
     ].join('\n'),
-  }]);
-  assert.deepEqual(found.sort(), ['live_resume', 'v561_live_status', 'v561_memory'].sort());
+  }], ['live_status', 'live_resume', 'memory']);
+  assert.deepEqual(found.sort(), ['live_resume', 'live_status'].sort());
+  const helper = g.collectUiCommands([{
+    path: 'ui/night/y.tsx',
+    text: "await read<Catalog>('semantic_settings'); await s.act('live_prepare');",
+  }], ['semantic_settings', 'live_prepare', 'memory']);
+  assert.deepEqual(helper.sort(), ['live_prepare', 'semantic_settings'].sort());
 });
 
 test('the real repository passes the workbench architecture guards', async () => {
@@ -189,7 +194,7 @@ test('build.rs manifest is wired to the command catalog instead of a hardcoded l
     'AppManifest::new().commands(manifest_commands)',
   ].join('\n');
   assert.deepEqual(g.buildManifestWiringErrors(wired), []);
-  const hardcoded = wired.replace('AppManifest::new().commands(manifest_commands)', 'AppManifest::new().commands(&["v561_live_status"])');
+  const hardcoded = wired.replace('AppManifest::new().commands(manifest_commands)', 'AppManifest::new().commands(&["live_status"])');
   assert.ok(g.buildManifestWiringErrors(hardcoded).some(e => e.includes('硬编码')), '硬编码清单必须被拒绝');
   assert.ok(g.buildManifestWiringErrors('AppManifest::new().commands(manifest_commands)').some(e => e.includes('未读取')), '缺少目录路径必须被拒绝');
 });

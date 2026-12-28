@@ -1,6 +1,6 @@
 // Device aggregate readouts for the live stage.
 //
-// `v561_live_status` reports device-confirmed sample counts (`samples` /
+// `live_status` reports device-confirmed sample counts (`samples` /
 // `played_samples`) and the authenticated output receipt's cumulative PCM
 // level (`output_peak_q16` / `output_rms_q16`, measured from frames actually
 // submitted to the output device in that device session). UI01 and the

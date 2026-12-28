@@ -2,7 +2,7 @@
 // the real desktop host with an isolated data root.
 //
 // Launches the real `nai-v561-voice-workbench.exe` (WebView2 + Tauri invoke),
-// drives `v561_memory` and `v561_playback_checkpoint_command` through CDP, and
+// drives `memory` and `playback_checkpoint_command` through CDP, and
 // physically kills/restarts the host between checkpoint stages to verify crash
 // recovery, process persistence, and duplicate-commit rejection.
 //
@@ -184,8 +184,8 @@ async function invoke(session, command, payload) {
   return await session.cdp.evaluate(expression, 20000);
 }
 
-const mem = (session, request) => invoke(session, 'v561_memory', {request});
-const cp = (session, request) => invoke(session, 'v561_playback_checkpoint_command', {request});
+const mem = (session, request) => invoke(session, 'memory', {request});
+const cp = (session, request) => invoke(session, 'playback_checkpoint_command', {request});
 
 const PLATFORM = '抖音';
 const ROOM_A = 'room-a';

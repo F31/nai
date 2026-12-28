@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-live-safety"
+description = "Enables the live_safety command without any pre-configured scope."
+commands.allow = ["live_safety"]
+
+[[permission]]
+identifier = "deny-live-safety"
+description = "Denies the live_safety command without any pre-configured scope."
+commands.deny = ["live_safety"]

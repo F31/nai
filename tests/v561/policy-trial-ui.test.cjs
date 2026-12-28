@@ -168,7 +168,7 @@ test('draft trial copies applied prefs with only the mode overridden and never m
 
 test('policy trial bench is read-only except the explicit revisioned draft apply', () => {
   const trial = fs.readFileSync(path.join(UI, 'night', 'policy-trial.tsx'), 'utf8');
-  for (const command of ['v561_live_inbox', 'v561_semantic_settings', 'v561_confirmed_faq_catalog', 'v561_faq_preview']) {
+  for (const command of ['live_inbox', 'semantic_settings', 'confirmed_faq_catalog', 'faq_preview']) {
     assert.ok(trial.includes(`'${command}'`), 'missing read command ' + command);
   }
   assert.match(trial, /\{action: 'status'\}/);

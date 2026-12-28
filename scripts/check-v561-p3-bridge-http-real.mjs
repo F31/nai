@@ -319,14 +319,14 @@ async function call(command, payload, timeoutMs = 45000) {
 }
 
 async function inboxRaw(action, extra = {}, timeoutMs = 45000) {
-  const res = await call('v561_live_inbox', {action, ...extra}, timeoutMs);
-  logEvent('call', {command: 'v561_live_inbox', action, ok: res.ok, error: res.ok ? null : res.error});
+  const res = await call('live_inbox', {action, ...extra}, timeoutMs);
+  logEvent('call', {command: 'live_inbox', action, ok: res.ok, error: res.ok ? null : res.error});
   return res;
 }
 
 async function inboxOk(action, extra = {}) {
   const res = await inboxRaw(action, extra);
-  must(res.ok, `v561_live_inbox ${action}: ${res.error}`);
+  must(res.ok, `live_inbox ${action}: ${res.error}`);
   return res.value;
 }
 
@@ -348,7 +348,7 @@ async function waitInbox(label, predSrc, opts = {}) {
     let last = null, lastError = null, polls = 0;
     while (Date.now() < deadline) {
       try {
-        last = await invoke('v561_live_inbox', {action: 'status'});
+        last = await invoke('live_inbox', {action: 'status'});
         if (sample) {
           const value = sample(last);
           const key = JSON.stringify(value);
@@ -762,8 +762,8 @@ async function main() {
   check('merge.no_single_welcomed_sample', mergeDone.samples.every(sample => !((sample.s[0] === 'welcomed') !== (sample.s[1] === 'welcomed'))), mergeDone.samples.slice(0, 8));
   check('merge.states_final', stateOf(vC, row => row.id === p1Id) === 'welcomed' && stateOf(vC, row => row.id === p2Id) === 'welcomed', {p1: stateOf(vC, row => row.id === p1Id), p2: stateOf(vC, row => row.id === p2Id)});
 
-  const stopL1 = await call('v561_live_stop', {});
-  must(stopL1.ok, 'v561_live_stop: ' + stopL1.error);
+  const stopL1 = await call('live_stop', {});
+  must(stopL1.ok, 'live_stop: ' + stopL1.error);
   const stopped = await status();
   snap('stopped_l1', stopped);
   check('stop.listening_off', stopped.listening === false && stopped.direct === false && stopped.comments.length === 0 && stopped.voice_mode === false, {listening: stopped.listening, rows: stopped.comments.length});
@@ -821,8 +821,8 @@ async function main() {
   })();
   check('restart.memory_unchanged_by_welcome', !!memoryAfterL2 && same(memoryAfterL2.parsed, memoryAfterRestart.parsed), {keys: Object.keys(memoryAfterL2?.parsed || {}).length});
 
-  const stopL2 = await call('v561_live_stop', {});
-  must(stopL2.ok, 'v561_live_stop l2: ' + stopL2.error);
+  const stopL2 = await call('live_stop', {});
+  must(stopL2.ok, 'live_stop l2: ' + stopL2.error);
   const stopped2 = await status();
   check('restart.stop_clears', stopped2.listening === false && stopped2.comments.length === 0 && stopped2.voice_mode === false, {listening: stopped2.listening, rows: stopped2.comments.length});
 

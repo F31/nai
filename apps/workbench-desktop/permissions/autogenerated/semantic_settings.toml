@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-semantic-settings"
+description = "Enables the semantic_settings command without any pre-configured scope."
+commands.allow = ["semantic_settings"]
+
+[[permission]]
+identifier = "deny-semantic-settings"
+description = "Denies the semantic_settings command without any pre-configured scope."
+commands.deny = ["semantic_settings"]

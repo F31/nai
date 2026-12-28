@@ -6,8 +6,8 @@
 // Starts the real `nai-v561-voice-workbench.exe` against an isolated data root
 // (so the host creates its default pure-voice audiocpp session profile), writes
 // a fixed authorized text library, authorizes it via the host command, starts
-// `v561_live_begin_library`, then samples `v561_live_inbox status` and
-// `v561_narrative_library list` until the requested duration elapses while
+// `live_begin_library`, then samples `live_inbox status` and
+// `narrative_library list` until the requested duration elapses while
 // sampling process memory (`tasklist`) and GPU VRAM/util/temp/power
 // (`nvidia-smi`) on a slower cadence. Finally stops playback and writes
 // <out>/baseline.json (build + environment + metrics + assessment),
@@ -856,19 +856,19 @@ try {
       try { out[key] = await invoke(command, payload); } catch (e) { out[key + '_err'] = String(e); }
     };
     const config = {selection: 'sequential', on_exhaustion: 'rotate', default_weight: 1};
-    await call('semantic', 'v561_semantic_settings', {request: {action: 'read'}});
-    await call('config', 'v561_narrative_library', {request: {action: 'set-config', config}});
-    await call('add', 'v561_narrative_library', {request: {action: 'add-reference', path: ${JSON.stringify(libraryDir)}, authorized_until_ms: null}});
-    await call('refresh', 'v561_narrative_library', {request: {action: 'refresh'}});
-    await call('inbox0', 'v561_live_inbox', {action: 'status'});
-    await call('catalog0', 'v561_narrative_library', {request: {action: 'list'}});
-    try { await invoke('v561_live_begin_library', {}); out.begin = 'ok'; } catch (e) { out.begin_err = String(e); }
+    await call('semantic', 'semantic_settings', {request: {action: 'read'}});
+    await call('config', 'narrative_library', {request: {action: 'set-config', config}});
+    await call('add', 'narrative_library', {request: {action: 'add-reference', path: ${JSON.stringify(libraryDir)}, authorized_until_ms: null}});
+    await call('refresh', 'narrative_library', {request: {action: 'refresh'}});
+    await call('inbox0', 'live_inbox', {action: 'status'});
+    await call('catalog0', 'narrative_library', {request: {action: 'list'}});
+    try { await invoke('live_begin_library', {}); out.begin = 'ok'; } catch (e) { out.begin_err = String(e); }
     return out;
   })()`);
   fs.writeFileSync(path.join(out, 'setup.json'), JSON.stringify(setup, null, 2), 'utf8');
   if (setup.begin_err) {
     meta.startError = setup.begin_err;
-    if (!keepGoing) throw new Error('v561_live_begin_library: ' + setup.begin_err);
+    if (!keepGoing) throw new Error('live_begin_library: ' + setup.begin_err);
   }
   meta.startHistory = setup.catalog0?.history ?? setup.refresh?.history ?? 0;
   meta.setup = setup;
@@ -902,8 +902,8 @@ try {
               try { return await invoke(command, payload); } catch (e) { if (String(e) === 'BUSY' && i === 0) { await new Promise(r => setTimeout(r, 150)); continue; } throw e; }
             }
           };
-          const inbox = await call('v561_live_inbox', {action: 'status'});
-          const cat = await call('v561_narrative_library', {request: {action: 'list'}});
+          const inbox = await call('live_inbox', {action: 'status'});
+          const cat = await call('narrative_library', {request: {action: 'list'}});
           return {t: Date.now(), inbox, cat};
         })()`, 20000);
       } catch (error) {
@@ -938,13 +938,13 @@ try {
       stop = await cdp.evaluate(`(async () => {
         const invoke = ${invoke};
         const out = {};
-        try { await invoke('v561_live_stop', {}); out.stop = 'ok'; } catch (e) { out.stop_err = String(e); }
+        try { await invoke('live_stop', {}); out.stop = 'ok'; } catch (e) { out.stop_err = String(e); }
         await new Promise(r => setTimeout(r, 2500));
-        try { out.inbox = await invoke('v561_live_inbox', {action: 'status'}); } catch (e) { out.inbox_err = String(e); }
-        try { out.catalog = await invoke('v561_narrative_library', {request: {action: 'list'}}); } catch (e) { out.catalog_err = String(e); }
+        try { out.inbox = await invoke('live_inbox', {action: 'status'}); } catch (e) { out.inbox_err = String(e); }
+        try { out.catalog = await invoke('narrative_library', {request: {action: 'list'}}); } catch (e) { out.catalog_err = String(e); }
         await new Promise(r => setTimeout(r, 2500));
-        try { out.after = await invoke('v561_live_inbox', {action: 'status'}); } catch (e) { out.after_err = String(e); }
-        try { out.catalogAfter = await invoke('v561_narrative_library', {request: {action: 'list'}}); } catch (e) { out.catalogAfter_err = String(e); }
+        try { out.after = await invoke('live_inbox', {action: 'status'}); } catch (e) { out.after_err = String(e); }
+        try { out.catalogAfter = await invoke('narrative_library', {request: {action: 'list'}}); } catch (e) { out.catalogAfter_err = String(e); }
         return out;
       })()`);
     } catch (error) {

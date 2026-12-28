@@ -93,7 +93,7 @@ test('live stage renders no synthetic level meter or waveform and binds device s
   const model = fs.readFileSync(path.join(UI, 'night', 'level-model.ts'), 'utf8');
   assert.doesNotMatch(model, /from 'react'|__TAURI__|invoke\(/);
   const session = fs.readFileSync(path.join(UI, 'night', 'session.tsx'), 'utf8');
-  assert.match(session, /'v561_live_status'/);
+  assert.match(session, /'live_status'/);
   const css = fs.readFileSync(path.join(UI, 'v561-voice.css'), 'utf8');
   for (const selector of ['.levelTag', '.deviceLine', '.sampleTrack', '.levelMeter']) assert.ok(css.includes(selector), selector);
   assert.doesNotMatch(css, /\.levelTag[^}]*animation/);

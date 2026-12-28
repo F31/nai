@@ -107,7 +107,7 @@ fn live_action(
 }
 
 #[tauri::command]
-fn v561_trial_enter(live: tauri::State<Live>) -> Result<u32, String> {
+fn trial_enter(live: tauri::State<Live>) -> Result<u32, String> {
     let mut trial = live.trial.try_lock().map_err(|_| "BUSY")?;
     if controller(&live).is_ok_and(|controller| controller.status().busy) {
         return Err("BUSY".into());
@@ -123,7 +123,7 @@ fn v561_trial_enter(live: tauri::State<Live>) -> Result<u32, String> {
 }
 
 #[tauri::command]
-fn v561_trial_status(live: tauri::State<Live>, epoch: u32) -> Result<Vec<u8>, String> {
+fn trial_status(live: tauri::State<Live>, epoch: u32) -> Result<Vec<u8>, String> {
     use nai_contracts::studio_audition::{Event, Kind};
     let mut trial = live.trial.try_lock().map_err(|_| "BUSY")?;
     trial.check(epoch)?;
@@ -204,7 +204,7 @@ impl LibraryStore for SqliteLibraryStore<'_> {
     }
 }
 
-fn narrative_library(
+fn open_narrative_library(
     data: &V561DataRoot,
 ) -> std::result::Result<NarrativeLibrary<SqliteLibraryStore<'_>>, String> {
     NarrativeLibrary::open(SqliteLibraryStore { data }).map_err(|code| code.to_owned())
@@ -271,7 +271,7 @@ fn save_playback_checkpoint(
     Ok(())
 }
 
-fn unattended_safety(data: &V561DataRoot) -> std::result::Result<UnattendedSafety, String> {
+fn open_unattended_safety(data: &V561DataRoot) -> std::result::Result<UnattendedSafety, String> {
     let stored = data
         .workbench_setting(V561WorkbenchSetting::UnattendedSafety)
         .map_err(|_| "SAFETY_IO".to_owned())?;
@@ -299,7 +299,7 @@ fn save_unattended_safety(
     Ok(())
 }
 
-fn session_evidence(data: &V561DataRoot) -> std::result::Result<SessionEvidence, String> {
+fn open_session_evidence(data: &V561DataRoot) -> std::result::Result<SessionEvidence, String> {
     let stored = data
         .workbench_setting(V561WorkbenchSetting::SessionEvidence)
         .map_err(|_| "EVIDENCE_IO".to_owned())?;
@@ -433,7 +433,7 @@ impl StoryGenerator for ConfiguredStoryGenerator<'_> {
     }
 }
 
-fn story_skill(
+fn open_story_skill(
     data: &V561DataRoot,
 ) -> std::result::Result<StorySkill<ConfiguredStoryGenerator<'_>, SqliteStoryStore<'_>>, String> {
     StorySkill::open(
@@ -484,7 +484,7 @@ fn active_text_model(
 }
 
 #[tauri::command]
-async fn v561_tts_settings(
+async fn tts_settings(
     live: tauri::State<'_, Live>,
     request: v561_tts_settings::Action,
 ) -> Result<v561_tts_settings::Catalog, String> {
@@ -533,7 +533,7 @@ async fn v561_tts_settings(
 }
 
 #[tauri::command]
-async fn v561_tts_voices(request: v561_tts_settings::Draft) -> Result<Vec<String>, String> {
+async fn tts_voices(request: v561_tts_settings::Draft) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || request.list_voices())
         .await
         .map_err(|_| "TTS_CONFIG_IO")?
@@ -541,7 +541,7 @@ async fn v561_tts_voices(request: v561_tts_settings::Draft) -> Result<Vec<String
 }
 
 #[tauri::command]
-async fn v561_voice_library(
+async fn voice_library(
     live: tauri::State<'_, Live>,
     request: v561_voice_library::Request,
 ) -> Result<v561_voice_library::LibraryView, String> {
@@ -577,7 +577,7 @@ enum VoiceRecordAction {
 /// staged under the data root). Recording never auto-starts and never runs
 /// alongside a live or trial session.
 #[tauri::command]
-fn v561_voice_record(
+fn voice_record(
     live: tauri::State<'_, Live>,
     action: VoiceRecordAction,
 ) -> Result<serde_json::Value, String> {
@@ -635,7 +635,7 @@ fn v561_voice_record(
 }
 
 #[tauri::command]
-async fn v561_semantic_settings(
+async fn semantic_settings(
     live: tauri::State<'_, Live>,
     request: confirmed_faq::semantic::Settings,
 ) -> Result<Option<serde_json::Value>, String> {
@@ -711,7 +711,7 @@ fn trial_semantic_config(
 }
 
 #[tauri::command]
-async fn v561_trial_semantic(
+async fn trial_semantic(
     live: tauri::State<'_, Live>,
     epoch: u32,
     question: String,
@@ -869,7 +869,7 @@ async fn preview_bridge_reply(live: &Live, epoch: u32, request: u32) -> Result<S
 }
 
 #[tauri::command]
-async fn v561_trial_control(
+async fn trial_control(
     live: tauri::State<'_, Live>,
     epoch: u32,
     action: String,
@@ -1039,7 +1039,7 @@ fn controller(live: &Live) -> Result<Arc<Controller>, String> {
         })
 }
 #[tauri::command]
-fn v561_live_status(live: tauri::State<Live>) -> Vec<u8> {
+fn live_status(live: tauri::State<Live>) -> Vec<u8> {
     controller(&live)
         .map(|c| c.status())
         .unwrap_or_else(|code| Event {
@@ -1051,16 +1051,16 @@ fn v561_live_status(live: tauri::State<Live>) -> Vec<u8> {
         .encode_to_vec()
 }
 #[tauri::command]
-fn v561_live_prepare(live: tauri::State<Live>) -> Result<(), String> {
+fn live_prepare(live: tauri::State<Live>) -> Result<(), String> {
     live_action(&live, Controller::prepare)
 }
 #[tauri::command]
-fn v561_live_begin_local(text: String, live: tauri::State<Live>) -> Result<(), String> {
+fn live_begin_local(text: String, live: tauri::State<Live>) -> Result<(), String> {
     live_action(&live, |controller| controller.begin_local(text))
 }
 
 #[tauri::command]
-fn v561_local_scene(
+fn local_scene(
     request: v561_scene::Action,
     live: tauri::State<Live>,
 ) -> Result<v561_scene::Response, String> {
@@ -1131,15 +1131,15 @@ fn v561_local_scene(
     Ok(result)
 }
 #[tauri::command]
-fn v561_live_start(text: String, live: tauri::State<Live>) -> Result<(), String> {
+fn live_start(text: String, live: tauri::State<Live>) -> Result<(), String> {
     live_action(&live, |controller| controller.start(text))
 }
 #[tauri::command]
-fn v561_live_prepare_content(text: String, live: tauri::State<Live>) -> Result<(), String> {
+fn live_prepare_content(text: String, live: tauri::State<Live>) -> Result<(), String> {
     live_action(&live, |controller| controller.prepare_content(text))
 }
 #[tauri::command]
-fn v561_live_play_prepared(
+fn live_play_prepared(
     text: String,
     obs: Option<bool>,
     live: tauri::State<Live>,
@@ -1153,7 +1153,7 @@ fn v561_live_play_prepared(
     })
 }
 #[tauri::command]
-fn v561_faq_preview(
+fn faq_preview(
     question: String,
     participant: Option<String>,
     live: tauri::State<Live>,
@@ -1184,7 +1184,7 @@ fn preview_faq(
 }
 
 #[tauri::command]
-fn v561_chat_config(
+fn chat_config(
     request: v561_chat::Action,
     live: tauri::State<Live>,
 ) -> Result<Option<v561_chat::Draft>, String> {
@@ -1209,7 +1209,7 @@ fn v561_chat_config(
 }
 
 #[tauri::command]
-fn v561_confirmed_faq_catalog(
+fn confirmed_faq_catalog(
     request: v561_faq_catalog::Action,
     live: tauri::State<Live>,
 ) -> Result<v561_faq_catalog::View, String> {
@@ -1236,7 +1236,7 @@ fn v561_confirmed_faq_catalog(
 }
 
 #[tauri::command]
-fn v561_faq_replay(
+fn faq_replay(
     raw: String,
     live: tauri::State<Live>,
 ) -> Result<Vec<confirmed_faq::fixture::Outcome>, String> {
@@ -1247,7 +1247,7 @@ fn v561_faq_replay(
 }
 
 #[tauri::command]
-fn v561_faq_drill(
+fn faq_drill(
     request: confirmed_faq::drill::Action,
     live: tauri::State<Live>,
 ) -> Result<confirmed_faq::drill::Status, String> {
@@ -1311,7 +1311,7 @@ fn faq_playing(view: &Event) -> bool {
 }
 
 #[tauri::command]
-fn v561_live_ask(
+fn live_ask(
     question: String,
     confirmed_faq: Option<bool>,
     participant: Option<String>,
@@ -1563,7 +1563,7 @@ fn wall_clock_ms() -> u64 {
 fn next_program_candidate(
     data: &V561DataRoot,
 ) -> Result<v561_narrative_library::Candidate, String> {
-    let mut library = narrative_library(data)?;
+    let mut library = open_narrative_library(data)?;
     let now = wall_clock_ms();
     library.refresh(now).map_err(|code| code.to_owned())?;
     let seed = now ^ u64::from(library.catalog(now).round);
@@ -1588,7 +1588,7 @@ fn mark_program_pending(
         .as_ref()
         .is_some_and(|narration| matches!(narration.source, NarrationSource::Program(_)));
     let marked = match (&inbox.pending_candidate, data) {
-        (Some(candidate), Some(data)) => narrative_library(data)
+        (Some(candidate), Some(data)) => open_narrative_library(data)
             .and_then(|mut library| {
                 library
                     .mark_pending(candidate, index)
@@ -1611,7 +1611,7 @@ fn commit_program_receipt(live: &Live, inbox: &mut LiveInbox) -> Result<(), Stri
     let Ok(data) = live.data.as_ref() else {
         return Ok(());
     };
-    let mut library = narrative_library(data)?;
+    let mut library = open_narrative_library(data)?;
     let outcome = match state {
         PlaybackState::Complete => library.commit_sentence(wall_clock_ms()),
         PlaybackState::Partial | PlaybackState::Unknown => Err("NARRATIVE_UNKNOWN_POSITION"),
@@ -1661,7 +1661,7 @@ fn commit_story_receipt(live: &Live, inbox: &mut LiveInbox) -> Result<(), String
         }
         PlaybackState::Playing | PlaybackState::Submitted => return Ok(()),
     }
-    let committed = story_skill(data).and_then(|mut story| {
+    let committed = open_story_skill(data).and_then(|mut story| {
         story
             .commit_played(
                 &cursor.branch_id,
@@ -2802,7 +2802,7 @@ fn run_inbox_clock(app: tauri::AppHandle) {
 // optional policy fields stay as flat arguments instead of a wrapper object.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-async fn v561_live_inbox(
+async fn live_inbox(
     clock: tauri::State<'_, InboxClock>,
     live: tauri::State<'_, Live>,
     action: LiveInboxAction,
@@ -5108,23 +5108,23 @@ fn begin_narration(
 }
 
 #[tauri::command]
-fn v561_live_begin_audio(text: String, live: tauri::State<Live>) -> Result<(), String> {
+fn live_begin_audio(text: String, live: tauri::State<Live>) -> Result<(), String> {
     begin_audio_live(&live, text)
 }
 
 #[tauri::command]
-fn v561_live_begin_library(live: tauri::State<Live>) -> Result<(), String> {
+fn live_begin_library(live: tauri::State<Live>) -> Result<(), String> {
     begin_program_live(&live)
 }
 
 #[tauri::command]
-fn v561_narrative_library(
+fn narrative_library(
     request: LibraryRequest,
     live: tauri::State<Live>,
 ) -> Result<CatalogView, String> {
     let data = live.data.as_ref().map_err(|error| error.clone())?;
     let now = wall_clock_ms();
-    let mut library = narrative_library(data)?;
+    let mut library = open_narrative_library(data)?;
     let view = match request {
         LibraryRequest::List => library.catalog(now),
         LibraryRequest::SetConfig { config } => library.set_config(config)?,
@@ -5187,13 +5187,13 @@ struct StoryResponse {
 }
 
 #[tauri::command]
-fn v561_story_skill(
+fn story_skill(
     request: StoryRequest,
     live: tauri::State<Live>,
 ) -> Result<StoryResponse, String> {
     let data = live.data.as_ref().map_err(|error| error.clone())?;
     let now = wall_clock_ms();
-    let mut story = story_skill(data)?;
+    let mut story = open_story_skill(data)?;
     let mut outcome = None;
     let mut sentences = None;
     match request {
@@ -5391,7 +5391,7 @@ struct MemoryResponse {
 }
 
 #[tauri::command]
-fn v561_memory(request: MemoryRequest, live: tauri::State<Live>) -> Result<MemoryResponse, String> {
+fn memory(request: MemoryRequest, live: tauri::State<Live>) -> Result<MemoryResponse, String> {
     let data = live.data.as_ref().map_err(|error| error.clone())?;
     let now = wall_clock_ms();
     let mut memory = seven_domain_memory(data)?;
@@ -5617,7 +5617,7 @@ struct CheckpointResponse {
 }
 
 #[tauri::command]
-fn v561_playback_checkpoint_command(
+fn playback_checkpoint_command(
     request: CheckpointRequest,
     live: tauri::State<Live>,
 ) -> Result<CheckpointResponse, String> {
@@ -5763,13 +5763,13 @@ struct SafetyResponse {
 }
 
 #[tauri::command]
-fn v561_unattended_safety(
+fn unattended_safety(
     request: SafetyRequest,
     live: tauri::State<Live>,
 ) -> Result<SafetyResponse, String> {
     let data = live.data.as_ref().map_err(|error| error.clone())?;
     let now = wall_clock_ms();
-    let mut safety = unattended_safety(data)?;
+    let mut safety = open_unattended_safety(data)?;
     let result = (|| -> std::result::Result<Option<u64>, String> {
         Ok(match request {
             SafetyRequest::Status => None,
@@ -5954,13 +5954,13 @@ struct EvidenceResponse {
 }
 
 #[tauri::command]
-fn v561_session_evidence(
+fn session_evidence(
     request: EvidenceRequest,
     live: tauri::State<Live>,
 ) -> Result<EvidenceResponse, String> {
     let data = live.data.as_ref().map_err(|error| error.clone())?;
     let now = wall_clock_ms();
-    let mut evidence = session_evidence(data)?;
+    let mut evidence = open_session_evidence(data)?;
     let result = (|| -> std::result::Result<(Option<serde_json::Value>, Option<serde_json::Value>), String> {
         let mut trace = None;
         let mut export = None;
@@ -6040,7 +6040,7 @@ fn v561_session_evidence(
 }
 
 #[tauri::command]
-fn v561_live_safety(
+fn live_safety(
     live: tauri::State<Live>,
     action: LiveSafetyAction,
 ) -> Result<LiveSafetyReceipt, String> {
@@ -6055,7 +6055,7 @@ fn v561_live_safety(
 }
 
 #[tauri::command]
-fn v561_live_stop(live: tauri::State<Live>) {
+fn live_stop(live: tauri::State<Live>) {
     if let Ok(mut inbox) = live.live_inbox.lock() {
         inbox.director.terminate();
     }
@@ -6246,7 +6246,7 @@ fn setup_checks(profile: &Path, check_video: bool) -> Vec<&'static str> {
 }
 
 #[tauri::command]
-async fn v561_live_setup_checks(live: tauri::State<'_, Live>) -> Result<Vec<&'static str>, String> {
+async fn live_setup_checks(live: tauri::State<'_, Live>) -> Result<Vec<&'static str>, String> {
     let profile = live
         .controller
         .lock()
@@ -6528,7 +6528,7 @@ fn default_config_for_portrait(
     Ok(profile)
 }
 #[tauri::command]
-async fn v561_live_default_config(
+async fn live_default_config(
     app: tauri::AppHandle,
     request: v561_visual_settings::Request,
 ) -> Result<v561_visual_settings::VisualView, String> {
@@ -6556,7 +6556,7 @@ async fn v561_live_default_config(
 }
 
 #[tauri::command]
-async fn v561_live_config(
+async fn live_config(
     live: tauri::State<'_, Live>,
     export_examples: Option<bool>,
 ) -> Result<Option<PathBuf>, String> {
@@ -6652,7 +6652,7 @@ mod live_example_tests {
 }
 
 #[tauri::command]
-async fn v561_video_catalog(
+async fn video_catalog(
     request: v561_video_library::Request,
     live: tauri::State<'_, Live>,
 ) -> Result<v561_video_library::Catalog, String> {
@@ -6692,7 +6692,7 @@ async fn v561_video_catalog(
     .map_err(|_| "STATE_FAILED")?
 }
 #[tauri::command]
-async fn v561_live_import_knowledge(
+async fn live_import_knowledge(
     source: String,
     authorized: bool,
     live: tauri::State<'_, Live>,
@@ -6928,44 +6928,44 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            v561_live_status,
-            v561_trial_enter,
-            v561_trial_control,
-            v561_trial_semantic,
-            v561_semantic_settings,
-            v561_tts_settings,
-            v561_tts_voices,
-            v561_voice_library,
-            v561_voice_record,
-            v561_trial_status,
-            v561_live_prepare,
-            v561_live_begin_local,
-            v561_live_begin_audio,
-            v561_live_begin_library,
-            v561_narrative_library,
-            v561_story_skill,
-            v561_memory,
-            v561_playback_checkpoint_command,
-            v561_unattended_safety,
-            v561_session_evidence,
-            v561_local_scene,
-            v561_live_start,
-            v561_live_prepare_content,
-            v561_live_play_prepared,
-            v561_live_ask,
-            v561_faq_preview,
-            v561_faq_drill,
-            v561_faq_replay,
-            v561_chat_config,
-            v561_confirmed_faq_catalog,
-            v561_live_inbox,
-            v561_live_safety,
-            v561_live_stop,
-            v561_live_config,
-            v561_live_default_config,
-            v561_live_setup_checks,
-            v561_video_catalog,
-            v561_live_import_knowledge
+            live_status,
+            trial_enter,
+            trial_control,
+            trial_semantic,
+            semantic_settings,
+            tts_settings,
+            tts_voices,
+            voice_library,
+            voice_record,
+            trial_status,
+            live_prepare,
+            live_begin_local,
+            live_begin_audio,
+            live_begin_library,
+            narrative_library,
+            story_skill,
+            memory,
+            playback_checkpoint_command,
+            unattended_safety,
+            session_evidence,
+            local_scene,
+            live_start,
+            live_prepare_content,
+            live_play_prepared,
+            live_ask,
+            faq_preview,
+            faq_drill,
+            faq_replay,
+            chat_config,
+            confirmed_faq_catalog,
+            live_inbox,
+            live_safety,
+            live_stop,
+            live_config,
+            live_default_config,
+            live_setup_checks,
+            video_catalog,
+            live_import_knowledge
         ])
         .build(context)
         .expect("AV workbench initialization")
@@ -6994,7 +6994,7 @@ mod narrative_library_store_tests {
         let library = tempfile::tempdir().unwrap();
         fs::write(library.path().join("a.txt"), "第一句。第二句！").unwrap();
         let data = V561DataRoot::open(root.path()).unwrap();
-        let mut opened = narrative_library(&data).unwrap();
+        let mut opened = open_narrative_library(&data).unwrap();
         opened
             .add_reference(library.path().to_owned(), None, 10)
             .unwrap();
@@ -7002,7 +7002,7 @@ mod narrative_library_store_tests {
         opened.mark_pending(&candidate, 0).unwrap();
         assert_eq!(opened.commit_sentence(12), Ok(None));
         let reopened = V561DataRoot::open(root.path()).unwrap();
-        let mut after = narrative_library(&reopened).unwrap();
+        let mut after = open_narrative_library(&reopened).unwrap();
         let view = after.catalog(13);
         assert_eq!(view.history, 1);
         assert_eq!(view.round, 1);
@@ -7039,7 +7039,7 @@ mod program_checkpoint_tests {
         fs::write(library.path().join("a.txt"), "第一句。第二句！").unwrap();
         fs::write(library.path().join("b.txt"), "第三句。第四句！").unwrap();
         let data = V561DataRoot::open(root.path()).unwrap();
-        let mut opened = narrative_library(&data).unwrap();
+        let mut opened = open_narrative_library(&data).unwrap();
         opened
             .add_reference(library.path().to_owned(), None, 10)
             .unwrap();
@@ -7065,7 +7065,7 @@ mod program_checkpoint_tests {
         inbox.program_receipt = Some(PlaybackState::Complete);
         commit_program_receipt(&live, &mut inbox).unwrap();
         let data = live.data.as_ref().unwrap();
-        let first = narrative_library(data).unwrap().catalog(20);
+        let first = open_narrative_library(data).unwrap().catalog(20);
         assert_eq!(first.history, 1);
         let checkpoint = first.checkpoint.unwrap();
         assert_eq!(checkpoint.sentence_index, 1);
@@ -7076,7 +7076,7 @@ mod program_checkpoint_tests {
         );
         mark_program_pending(&mut inbox, Some(data), 1).unwrap();
         assert!(
-            narrative_library(data)
+            open_narrative_library(data)
                 .unwrap()
                 .catalog(21)
                 .checkpoint
@@ -7085,7 +7085,7 @@ mod program_checkpoint_tests {
         );
         inbox.program_receipt = Some(PlaybackState::Complete);
         commit_program_receipt(&live, &mut inbox).unwrap();
-        let second = narrative_library(data).unwrap().catalog(22);
+        let second = open_narrative_library(data).unwrap().catalog(22);
         assert_eq!(second.history, 2);
         let narration = inbox.narration.as_ref().unwrap();
         assert_eq!(narration.sentences.len(), 2);
@@ -7424,7 +7424,7 @@ mod story_playback_tests {
     }
 
     fn history_len(live: &Live) -> usize {
-        story_skill(live.data.as_ref().unwrap())
+        open_story_skill(live.data.as_ref().unwrap())
             .unwrap()
             .view()
             .history_len

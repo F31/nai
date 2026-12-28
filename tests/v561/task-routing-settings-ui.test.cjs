@@ -115,8 +115,8 @@ test('models task tab and system settings render the read-only blocks without ne
   assert.match(ops, /aria-label="任务分配总览"/);
   assert.match(ops, /buildTaskRouting\(\{/);
   assert.match(ops, /tts, llm, visual: s\.visual \?\? null, visualPrepared: s\.view\.visualPrepared/);
-  assert.match(ops, /read<TtsCatalog>\('v561_tts_settings'\)/);
-  assert.match(ops, /read<LlmCatalog>\('v561_semantic_settings'\)/);
+  assert.match(ops, /read<TtsCatalog>\('tts_settings'\)/);
+  assert.match(ops, /read<LlmCatalog>\('semantic_settings'\)/);
   assert.match(ops, /String\(reason\) !== 'BUSY'/);
   assert.match(ops, /\{request: \{action: 'read'\}\}/);
   assert.doesNotMatch(ops, /Promise\.allSettled/);
@@ -130,8 +130,9 @@ test('models task tab and system settings render the read-only blocks without ne
   assert.match(ops, /\{DATA_ROOT_NOTES\.map\(/);
   assert.match(ui, /ariaLabel\?: string/);
 
-  const commands = [...ops.matchAll(/v561_[a-z_]+/g)].map(m => m[0]);
-  assert.deepEqual([...new Set(commands)], ['v561_tts_settings', 'v561_semantic_settings']);
+  const known = new Set(JSON.parse(fs.readFileSync('schemas/workbench/commands.json', 'utf8')).commands.map(c => c.name));
+  const commands = [...ops.matchAll(/'([a-z][a-z0-9_]*)'/g)].map(m => m[1]).filter(name => known.has(name));
+  assert.deepEqual([...new Set(commands)], ['tts_settings', 'semantic_settings']);
   assert.doesNotMatch(ops, /action: 'save'|action: 'activate'|action: 'configure/);
 
   assert.doesNotMatch(taskModel.replace(/\/\/.*$/gm, ''), /__TAURI__|v561_|fetch\(|invoke\(|from 'react'/);

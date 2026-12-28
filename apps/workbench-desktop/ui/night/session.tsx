@@ -182,7 +182,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         setCheckingSetup(true);
         setSetupIssues(null);
         try {
-            const issues = await native.core.invoke<string[]>('v561_live_setup_checks');
+            const issues = await native.core.invoke<string[]>('live_setup_checks');
             if (alive.current) setSetupIssues(issues);
         } catch (code) {
             if (alive.current) setSetupIssues([String(code)]);
@@ -196,7 +196,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         polling.current = true;
         const own = ticket.current;
         try {
-            const bytes = await native.core.invoke<number[]>('v561_live_status');
+            const bytes = await native.core.invoke<number[]>('live_status');
             const next = Event.decode(Uint8Array.from(bytes));
             if (next.version !== 1 || next.kind < 1 || next.kind > 10 || next.code.length > 64) throw Error('PROTOCOL');
             if (alive.current && own === ticket.current) {
@@ -206,7 +206,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
                         oneClickRef.current = false;
                         setError('');
                         setAudioFallback(`画面准备失败（${message(next.code)}），已切换纯语音直播（无画面）。讲稿播报与弹幕互动见「实时互动」区。`);
-                        void act('v561_live_begin_audio', { text: oneClickText.current });
+                        void act('live_begin_audio', { text: oneClickText.current });
                     } else if (next.kind !== Kind.KIND_PREPARING && next.kind !== Kind.KIND_UNPREPARED) {
                         oneClickRef.current = false;
                     }
@@ -217,7 +217,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
                 else if (current && decision === 'play') {
                     current.after = BigInt(next.requestSequence);
                     setRounds(count => count + 1);
-                    void act('v561_live_play_prepared', { text: current.text });
+                    void act('live_play_prepared', { text: current.text });
                 }
             }
         } catch (reason) {
@@ -239,7 +239,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         return () => {
             alive.current = false;
             clearInterval(timer);
-            void native?.core.invoke('v561_live_stop').catch(() => {});
+            void native?.core.invoke('live_stop').catch(() => {});
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
@@ -258,7 +258,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
 
     async function act(name: string, args?: Record<string, unknown>) {
         if (!native) return;
-        if (name !== 'v561_live_play_prepared' && name !== 'v561_live_ask') endLoop();
+        if (name !== 'live_play_prepared' && name !== 'live_ask') endLoop();
         const own = ++ticket.current;
         setError('');
         try {
@@ -267,7 +267,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         } catch (reason) {
             pushLog(name + ' · 失败', message(reason));
             if (alive.current && own === ticket.current) {
-                if (name !== 'v561_live_ask' || args?.confirmedFaq !== true) endLoop();
+                if (name !== 'live_ask' || args?.confirmedFaq !== true) endLoop();
                 setError(message(reason));
             }
         } finally {
@@ -278,7 +278,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
     async function enterTrial() {
         if (!native) { toast('网页预览不会调用模型，请使用原生工作台。'); return; }
         try {
-            const epoch = await native.core.invoke<number>('v561_trial_enter');
+            const epoch = await native.core.invoke<number>('trial_enter');
             endLoop();
             setTrialResult(undefined);
             setTrial(epoch);
@@ -302,7 +302,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         }
         setSafetyState(prev => ({ ...prev, busy: true, alert: false, notice: `正在执行${label}…` }));
         try {
-            const receipt = await safetyInvoke(native.core.invoke<{ muted: boolean; takeover: boolean }>('v561_live_safety', { action }));
+            const receipt = await safetyInvoke(native.core.invoke<{ muted: boolean; takeover: boolean }>('live_safety', { action }));
             setSafetyState({
                 muted: receipt.muted, takeover: receipt.takeover, busy: false, alert: false,
                 notice: action === 'mute'
@@ -329,7 +329,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         }
         setSafetyState(prev => ({ ...prev, busy: true, alert: false, notice: '正在结束…' }));
         try {
-            await safetyInvoke(native.core.invoke('v561_live_stop'));
+            await safetyInvoke(native.core.invoke('live_stop'));
             setSafetyState(prev => ({ ...prev, busy: false, alert: false, notice: '已结束本场输出与接收。' }));
             pushLog('结束本场', '已停止输出与接收');
             await refresh();
@@ -350,7 +350,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         setVisualNotice('');
         setVisualError(false);
         try {
-            const result = await native.core.invoke<VisualView>('v561_live_default_config', { request });
+            const result = await native.core.invoke<VisualView>('live_default_config', { request });
             setVisual(result);
             setCrop(result.face_ratio);
             if (request.action === 'import_portrait') setAuthorizedPortrait(false);
@@ -384,7 +384,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         setAudioFallback('');
         setPreparedText(playText);
         pushLog('一键开播', playText.slice(0, 48));
-        void act('v561_live_begin_local', { text: playText });
+        void act('live_begin_local', { text: playText });
     }
 
     function playPrepared(playText: string) {
@@ -394,7 +394,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
             setLooping(true);
             setRounds(0);
         }
-        void act('v561_live_play_prepared', { text: playText, obs: obs && view.obsPort !== undefined });
+        void act('live_play_prepared', { text: playText, obs: obs && view.obsPort !== undefined });
     }
 
     const canAsk = view.busy && ['PLAYING_PREPARED', 'REPLY_ANSWER_PLAYED'].includes(view.code);

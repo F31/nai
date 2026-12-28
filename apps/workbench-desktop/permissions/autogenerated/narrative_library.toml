@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-narrative-library"
+description = "Enables the narrative_library command without any pre-configured scope."
+commands.allow = ["narrative_library"]
+
+[[permission]]
+identifier = "deny-narrative-library"
+description = "Denies the narrative_library command without any pre-configured scope."
+commands.deny = ["narrative_library"]

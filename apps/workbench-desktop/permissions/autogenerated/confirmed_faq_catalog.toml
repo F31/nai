@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-confirmed-faq-catalog"
+description = "Enables the confirmed_faq_catalog command without any pre-configured scope."
+commands.allow = ["confirmed_faq_catalog"]
+
+[[permission]]
+identifier = "deny-confirmed-faq-catalog"
+description = "Denies the confirmed_faq_catalog command without any pre-configured scope."
+commands.deny = ["confirmed_faq_catalog"]

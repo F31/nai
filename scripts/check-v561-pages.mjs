@@ -479,7 +479,7 @@ async function runPolicyTrialScenario(cdp) {
         && appliedText.includes('已发布修订 1 · 1 条') && appliedText.includes('未配置（未激活模型）');
       const bench = () => cardByTitle('策略试验台');
       const verdict = () => bench()?.querySelector('[aria-label="策略试算结果"]');
-      const inboxBefore = await window.__TAURI__.core.invoke('v561_live_inbox', {action: 'status'});
+      const inboxBefore = await window.__TAURI__.core.invoke('live_inbox', {action: 'status'});
 
       // 3. Hit: the published FAQ is an exact answer.
       setTextarea(document.querySelector('#policy-trial-query'), '这款商品多少钱？');
@@ -503,7 +503,7 @@ async function runPolicyTrialScenario(cdp) {
       const missOk = missText.includes('无已确认 FAQ 匹配')
         && missText.includes('混合模式：未命中 FAQ 时交由文本模型；当前文本模型未配置，不会生成回复。')
         && !missText.includes('候选答案');
-      const inboxAfter = await window.__TAURI__.core.invoke('v561_live_inbox', {action: 'status'});
+      const inboxAfter = await window.__TAURI__.core.invoke('live_inbox', {action: 'status'});
       const noTaskSubmitted = (inboxBefore.review ?? null) === null && (inboxAfter.review ?? null) === null
         && (inboxAfter.comments || []).length === 0 && (inboxBefore.queued_reviews ?? 0) === 0
         && (inboxAfter.queued_reviews ?? 0) === 0;
@@ -529,7 +529,7 @@ async function runPolicyTrialScenario(cdp) {
       // 6. Revisioned apply: save through the UI, reject stale and unversioned writes, then restore.
       const invoke = (command, args) => window.__TAURI__.core.invoke(command, args);
       const giftCard = () => [...document.querySelectorAll('.panel section')].find(s => (s.querySelector('h2')?.textContent || '').trim() === '互动致谢');
-      const before = await invoke('v561_live_inbox', {action: 'status'});
+      const before = await invoke('live_inbox', {action: 'status'});
       const startRevision = before.gift_revision;
       setInput(document.querySelector('#gift-ordinary-text'), originalOrdinary + '！');
       await sleep(250);
@@ -541,7 +541,7 @@ async function runPolicyTrialScenario(cdp) {
       giftTrialRun.click();
       await sleep(250);
       const giftTrialText = (giftCard()?.querySelector('[aria-label="致谢试算结果"]')?.textContent || '').replace(/\\s+/g, ' ').trim();
-      const afterGiftTrial = await invoke('v561_live_inbox', {action: 'status'});
+      const afterGiftTrial = await invoke('live_inbox', {action: 'status'});
       const giftTrialShown = giftTrialLabel === '试算草稿'
         && giftTrialText.includes('命中规则：普通礼物话术（未命中重点礼物名称 未指定）')
         && giftTrialText.includes('试算输出：' + expectedTrial)
@@ -554,7 +554,7 @@ async function runPolicyTrialScenario(cdp) {
       let savedStatus = before;
       while (Date.now() < wait && savedStatus.gift_revision !== startRevision + 1) {
         await sleep(150);
-        savedStatus = await invoke('v561_live_inbox', {action: 'status'});
+        savedStatus = await invoke('live_inbox', {action: 'status'});
       }
       const savedRevision = savedStatus.gift_revision === startRevision + 1;
       const savedValue = savedStatus.gift_policy?.ordinary === originalOrdinary + '！';
@@ -564,19 +564,19 @@ async function runPolicyTrialScenario(cdp) {
         && !giftCard()?.querySelector('[aria-label="待应用修改"]');
       let staleError = '';
       try {
-        await invoke('v561_live_inbox', {
+        await invoke('live_inbox', {
           action: 'configure_gifts',
           giftPolicy: {...savedStatus.gift_policy, ordinary: '不应写入{礼物}'},
           expectedRevision: startRevision,
         });
       } catch (error) { staleError = String(error); }
-      const afterStale = await invoke('v561_live_inbox', {action: 'status'});
+      const afterStale = await invoke('live_inbox', {action: 'status'});
       const staleRejected = staleError === 'POLICY_REVISION_STALE'
         && afterStale.gift_revision === savedStatus.gift_revision
         && afterStale.gift_policy?.ordinary === originalOrdinary + '！';
       let missingError = '';
       try {
-        await invoke('v561_live_inbox', {action: 'configure_conversation', conversationPreferences: afterStale.conversation_preferences});
+        await invoke('live_inbox', {action: 'configure_conversation', conversationPreferences: afterStale.conversation_preferences});
       } catch (error) { missingError = String(error); }
       const unversionedRejected = missingError === 'POLICY_REVISION_REQUIRED';
       setInput(document.querySelector('#gift-ordinary-text'), originalOrdinary);
@@ -586,7 +586,7 @@ async function runPolicyTrialScenario(cdp) {
       let restoredStatus = afterStale;
       while (Date.now() < wait && restoredStatus.gift_revision !== startRevision + 2) {
         await sleep(150);
-        restoredStatus = await invoke('v561_live_inbox', {action: 'status'});
+        restoredStatus = await invoke('live_inbox', {action: 'status'});
       }
       const restoredRevision = restoredStatus.gift_revision === startRevision + 2;
       const restoredText = restoredStatus.gift_policy?.ordinary === originalOrdinary;
@@ -604,7 +604,7 @@ async function runPolicyTrialScenario(cdp) {
       await sleep(250);
       const giftValidationCleared = !giftCard()?.querySelector('[aria-label="致谢草稿校验"]')
         && document.querySelector('#gift-trial-run')?.disabled === false;
-      const afterValidation = await invoke('v561_live_inbox', {action: 'status'});
+      const afterValidation = await invoke('live_inbox', {action: 'status'});
       const giftValidationOk = giftValidationShown && giftValidationCleared
         && afterValidation.gift_revision === restoredStatus.gift_revision
         && afterValidation.gift_policy?.ordinary === originalOrdinary;
@@ -635,7 +635,7 @@ async function runPolicyTrialScenario(cdp) {
         && draftText.includes('业务问答模式只回答已发布 FAQ；未命中不会回答。')
         && draftText.includes('草稿尚未生效')
         && !draftText.includes('候选答案');
-      const afterDraftTrial = await invoke('v561_live_inbox', {action: 'status'});
+      const afterDraftTrial = await invoke('live_inbox', {action: 'status'});
       const draftNotApplied = afterDraftTrial.conversation_revision === convStart
         && afterDraftTrial.conversation_preferences?.mode === 'mixed';
       const applyBtn = document.querySelector('#policy-trial-apply-draft');
@@ -645,7 +645,7 @@ async function runPolicyTrialScenario(cdp) {
       let afterDraftApply = afterDraftTrial;
       while (Date.now() < wait && !(afterDraftApply.conversation_revision === convStart + 1 && afterDraftApply.conversation_preferences?.mode === 'business')) {
         await sleep(150);
-        afterDraftApply = await invoke('v561_live_inbox', {action: 'status'});
+        afterDraftApply = await invoke('live_inbox', {action: 'status'});
       }
       await sleep(250);
       const firstApplyText = applyResultText();
@@ -664,7 +664,7 @@ async function runPolicyTrialScenario(cdp) {
       let afterDraftRestore = afterDraftApply;
       while (Date.now() < wait && !(afterDraftRestore.conversation_revision === convStart + 2 && afterDraftRestore.conversation_preferences?.mode === 'mixed')) {
         await sleep(150);
-        afterDraftRestore = await invoke('v561_live_inbox', {action: 'status'});
+        afterDraftRestore = await invoke('live_inbox', {action: 'status'});
       }
       const draftRestored = afterDraftRestore.conversation_revision === convStart + 2
         && afterDraftRestore.conversation_preferences?.mode === 'mixed'
@@ -718,7 +718,7 @@ async function runPersonaTrialScenario(cdp) {
       wait = Date.now() + 8000;
       while (Date.now() < wait && !(document.querySelector('#persona-trial-run')
         && document.querySelector('#conversation-rules') && !document.querySelector('#conversation-rules').disabled)) await sleep(150);
-      const before = await invoke('v561_live_inbox', {action: 'status'});
+      const before = await invoke('live_inbox', {action: 'status'});
       const startRevision = before.conversation_revision;
       const original = before.conversation_preferences || {};
       const originalRules = original.rules || '';
@@ -741,7 +741,7 @@ async function runPersonaTrialScenario(cdp) {
         && commentText.includes('评论命中屏蔽词：「加微信」')
         && commentText.includes('不进入「' + modeLabel + '」分流')
         && commentText.includes('草稿尚未生效：仅为试读，不保存、不播报、不修改已应用修订 ' + startRevision);
-      const afterTrial = await invoke('v561_live_inbox', {action: 'status'});
+      const afterTrial = await invoke('live_inbox', {action: 'status'});
       const draftNotSaved = afterTrial.conversation_revision === startRevision
         && JSON.stringify(afterTrial.conversation_preferences?.blocked_words || []) === JSON.stringify(original.blocked_words || []);
 
@@ -776,7 +776,7 @@ async function runPersonaTrialScenario(cdp) {
       await sleep(250);
       const validationCleared = !problemText()
         && document.querySelector('#persona-trial-run')?.disabled === false;
-      const stillNotSaved = (await invoke('v561_live_inbox', {action: 'status'})).conversation_revision === startRevision;
+      const stillNotSaved = (await invoke('live_inbox', {action: 'status'})).conversation_revision === startRevision;
 
       // 5. Explicit save persists rules + blocked words as the next revision; restore.
       setTextarea(document.querySelector('#conversation-rules'), '不比较竞对价格，不承诺时效。');
@@ -793,7 +793,7 @@ async function runPersonaTrialScenario(cdp) {
       let savedStatus = afterTrial;
       while (Date.now() < wait && savedStatus.conversation_revision !== startRevision + 1) {
         await sleep(150);
-        savedStatus = await invoke('v561_live_inbox', {action: 'status'});
+        savedStatus = await invoke('live_inbox', {action: 'status'});
       }
       const saved = savedStatus.conversation_revision === startRevision + 1
         && (savedStatus.conversation_preferences?.rules || '') === '不比较竞对价格，不承诺时效。'
@@ -808,7 +808,7 @@ async function runPersonaTrialScenario(cdp) {
       let restoredStatus = savedStatus;
       while (Date.now() < wait && restoredStatus.conversation_revision !== startRevision + 2) {
         await sleep(150);
-        restoredStatus = await invoke('v561_live_inbox', {action: 'status'});
+        restoredStatus = await invoke('live_inbox', {action: 'status'});
       }
       const restored = restoredStatus.conversation_revision === startRevision + 2
         && (restoredStatus.conversation_preferences?.rules || '') === originalRules

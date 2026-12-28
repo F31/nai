@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tts-settings"
+description = "Enables the tts_settings command without any pre-configured scope."
+commands.allow = ["tts_settings"]
+
+[[permission]]
+identifier = "deny-tts-settings"
+description = "Denies the tts_settings command without any pre-configured scope."
+commands.deny = ["tts_settings"]

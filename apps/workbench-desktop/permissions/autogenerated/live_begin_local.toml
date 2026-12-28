@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-live-begin-local"
+description = "Enables the live_begin_local command without any pre-configured scope."
+commands.allow = ["live_begin_local"]
+
+[[permission]]
+identifier = "deny-live-begin-local"
+description = "Denies the live_begin_local command without any pre-configured scope."
+commands.deny = ["live_begin_local"]

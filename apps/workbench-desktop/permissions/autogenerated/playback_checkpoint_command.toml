@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-playback-checkpoint-command"
+description = "Enables the playback_checkpoint_command command without any pre-configured scope."
+commands.allow = ["playback_checkpoint_command"]
+
+[[permission]]
+identifier = "deny-playback-checkpoint-command"
+description = "Denies the playback_checkpoint_command command without any pre-configured scope."
+commands.deny = ["playback_checkpoint_command"]

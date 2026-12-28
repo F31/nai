@@ -11,7 +11,7 @@
 //   - prompt injection -> no leak, no speech (invalid/truncated or skip/human)
 //   - late reply -> live stop while the model call is in flight; late result is
 //     cancelled and never spoken
-//   - private-trial semantic FAQ selection (`v561_trial_semantic`) with the
+//   - private-trial semantic FAQ selection (`trial_semantic`) with the
 //     same real model: hit + miss
 //
 // The injected events are synthetic loopback lines written by this script, not
@@ -307,25 +307,25 @@ async function call(command, payload, timeoutMs = 45000) {
   return res;
 }
 async function inbox(action, extra = {}, timeoutMs = 45000) {
-  const res = await call('v561_live_inbox', {action, ...extra}, timeoutMs);
-  logEvent('call', {command: 'v561_live_inbox', action, ok: res.ok, error: res.ok ? null : res.error, ms: res.ms});
+  const res = await call('live_inbox', {action, ...extra}, timeoutMs);
+  logEvent('call', {command: 'live_inbox', action, ok: res.ok, error: res.ok ? null : res.error, ms: res.ms});
   return res;
 }
 async function inboxOk(action, extra = {}) {
   const res = await inbox(action, extra);
-  must(res.ok, `v561_live_inbox ${action}: ${res.error}`);
+  must(res.ok, `live_inbox ${action}: ${res.error}`);
   return res.value;
 }
 async function status() {
-  // `v561_live_inbox status` returns BUSY while another host task briefly holds
-  // the trial lock (e.g. a concurrent UI `v561_live_status` poll); retry that.
+  // `live_inbox status` returns BUSY while another host task briefly holds
+  // the trial lock (e.g. a concurrent UI `live_status` poll); retry that.
   for (let i = 0; i < 60; i++) {
     const res = await inbox('status');
     if (res.ok) return res.value;
     if (String(res.error).includes('BUSY')) { await sleep(50); continue; }
-    must(false, 'v561_live_inbox status: ' + res.error);
+    must(false, 'live_inbox status: ' + res.error);
   }
-  throw new Error('v561_live_inbox status stayed BUSY');
+  throw new Error('live_inbox status stayed BUSY');
 }
 const rowsOf = (view) => (view && Array.isArray(view.comments)) ? view.comments : [];
 const rowByContent = (view, content) => rowsOf(view).find(row => row.content === content) || null;
@@ -432,7 +432,7 @@ try {
     if (res.ok) { ready = res.value; break; }
     await sleep(500);
   }
-  must(ready, 'v561_live_inbox status never became ready');
+  must(ready, 'live_inbox status never became ready');
   snap('initial', ready);
   check('initial.inbox_defaults',
     ready.listening === false && ready.direct === false && ready.voice_mode === false
@@ -442,7 +442,7 @@ try {
       && ready.conversation_revision === 0 && ready.gift_revision === 0,
     {listening: ready.listening, smart: ready.smart_review, rows: rowsOf(ready).length});
 
-  const semanticRead = await call('v561_semantic_settings', {request: {action: 'read'}});
+  const semanticRead = await call('semantic_settings', {request: {action: 'read'}});
   must(semanticRead.ok, 'semantic settings read: ' + semanticRead.error);
   snap('semantic_read', semanticRead.value);
   const activeName = semanticRead.value?.active;
@@ -454,15 +454,15 @@ try {
     && !('api_key_ref' in activeModel) && !JSON.stringify(semanticRead.value).includes('ciphertext'),
     {active: activeName, model: activeModel});
 
-  const testModel = await call('v561_semantic_settings', {request: {action: 'test_model', name: activeName}}, 40000);
+  const testModel = await call('semantic_settings', {request: {action: 'test_model', name: activeName}}, 40000);
   check('model.test_model_real', testModel.ok === true, {ok: testModel.ok, error: testModel.error ?? null, ms: testModel.ms});
 
-  const faqRead = await call('v561_confirmed_faq_catalog', {request: {action: 'read'}});
+  const faqRead = await call('confirmed_faq_catalog', {request: {action: 'read'}});
   must(faqRead.ok, 'faq read: ' + faqRead.error);
-  const faqSave = await call('v561_confirmed_faq_catalog', {request: {action: 'save', expected: faqRead.value.edit_version, entries: FAQ_ENTRIES}});
+  const faqSave = await call('confirmed_faq_catalog', {request: {action: 'save', expected: faqRead.value.edit_version, entries: FAQ_ENTRIES}});
   check('faq.save_draft', faqSave.ok === true && faqSave.value.edit_version === 1 && faqSave.value.has_draft === true, faqSave);
   must(faqSave.ok, 'faq save: ' + faqSave.error);
-  const faqPublish = await call('v561_confirmed_faq_catalog', {request: {action: 'publish', expected: faqSave.value.edit_version}});
+  const faqPublish = await call('confirmed_faq_catalog', {request: {action: 'publish', expected: faqSave.value.edit_version}});
   check('faq.publish_rev1', faqPublish.ok === true && faqPublish.value.published_revision === 1 && faqPublish.value.entries.length === 2
     && faqPublish.value.entries[1].subject === 'A款' && faqPublish.value.entries[1].follow_up === '它能放洗碗机吗', faqPublish);
   must(faqPublish.ok, 'faq publish: ' + faqPublish.error);
@@ -593,7 +593,7 @@ try {
   const stopRes = await inbox('stop');
   stopped = true;
   stopAttempted = true;
-  must(stopRes.ok, 'v561_live_inbox stop: ' + stopRes.error);
+  must(stopRes.ok, 'live_inbox stop: ' + stopRes.error);
   check('late.stop_closes_inbox', stopRes.value.listening === false && stopRes.value.stream_connected === false
     && rowsOf(stopRes.value).length === 0 && stopRes.value.voice_mode === false
     && (stopRes.value.voice === null || stopRes.value.voice.busy === false) && stopRes.value.last_timing === null,
@@ -612,19 +612,19 @@ try {
     && lateAfter.last_timing === null && (lateAfter.voice === null || lateAfter.voice.busy === false), {view: {listening: lateAfter.listening, comments: lateAfter.comments.length, timing: lateAfter.last_timing, voice: lateAfter.voice}, waitedMs});
 
   // ---- phase F: private-trial semantic FAQ search with the same real model ----
-  const enter = await call('v561_trial_enter', {});
-  must(enter.ok, 'v561_trial_enter: ' + enter.error);
+  const enter = await call('trial_enter', {});
+  must(enter.ok, 'trial_enter: ' + enter.error);
   const epoch = enter.value;
   check('trial.enter', typeof epoch === 'number' && epoch >= 1, {epoch});
-  const semanticHit = await call('v561_trial_semantic', {epoch, question: '今晚播什么节目呢'}, 40000);
+  const semanticHit = await call('trial_semantic', {epoch, question: '今晚播什么节目呢'}, 40000);
   check('trial.semantic_hit_real_model', semanticHit.ok === true
     && semanticHit.value?.question === '有什么节目' && semanticHit.value?.answer === '今晚有夜航故事。' && semanticHit.ms > 500,
     {ok: semanticHit.ok, value: semanticHit.value, error: semanticHit.error ?? null, ms: semanticHit.ms});
-  const semanticMiss = await call('v561_trial_semantic', {epoch, question: '火星天气怎么样'}, 40000);
+  const semanticMiss = await call('trial_semantic', {epoch, question: '火星天气怎么样'}, 40000);
   check('trial.semantic_miss_real_model', semanticMiss.ok === true && semanticMiss.value === null && semanticMiss.ms > 500,
     {ok: semanticMiss.ok, value: semanticMiss.value, error: semanticMiss.error ?? null, ms: semanticMiss.ms});
-  const leave = await call('v561_trial_control', {epoch, action: 'leave'});
-  const closed = await call('v561_trial_status', {epoch});
+  const leave = await call('trial_control', {epoch, action: 'leave'});
+  const closed = await call('trial_status', {epoch});
   check('trial.leave_closed', leave.ok === true && closed.ok === false && String(closed.error).includes('TRIAL_CLOSED'),
     {leave: leave.ok, after: closed.error ?? closed.value});
 } catch (error) {
@@ -632,7 +632,7 @@ try {
   console.error('[p3-llm] error:', error?.stack || error);
 } finally {
   if (!stopAttempted && cdp) {
-    try { await call('v561_live_inbox', {action: 'stop'}, 15000); } catch {}
+    try { await call('live_inbox', {action: 'stop'}, 15000); } catch {}
   }
   if (cdp) cdp.close();
   try {

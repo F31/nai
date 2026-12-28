@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-trial-control"
+description = "Enables the trial_control command without any pre-configured scope."
+commands.allow = ["trial_control"]
+
+[[permission]]
+identifier = "deny-trial-control"
+description = "Denies the trial_control command without any pre-configured scope."
+commands.deny = ["trial_control"]

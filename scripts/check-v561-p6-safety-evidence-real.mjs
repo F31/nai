@@ -2,7 +2,7 @@
 // the real desktop host with an isolated data root.
 //
 // Launches the real `nai-v561-voice-workbench.exe` (WebView2 + Tauri invoke),
-// drives `v561_unattended_safety`, `v561_session_evidence` and the memory
+// drives `unattended_safety`, `session_evidence` and the memory
 // `rollback` drill through CDP with the host wall clock, and physically
 // kills/restarts the host between stages to verify persisted state.
 //
@@ -188,9 +188,9 @@ async function invoke(session, command, payload) {
   return await session.cdp.evaluate(expression, 20000);
 }
 
-const safety = (session, request) => invoke(session, 'v561_unattended_safety', {request});
-const evidence = (session, request) => invoke(session, 'v561_session_evidence', {request});
-const memory = (session, request) => invoke(session, 'v561_memory', {request});
+const safety = (session, request) => invoke(session, 'unattended_safety', {request});
+const evidence = (session, request) => invoke(session, 'session_evidence', {request});
+const memory = (session, request) => invoke(session, 'memory', {request});
 
 const readSafety = async session => expectOk(await safety(session, {action: 'status'}), 'safety status');
 const readEvidence = async session => expectOk(await evidence(session, {action: 'status'}), 'evidence status');

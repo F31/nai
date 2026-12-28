@@ -8,7 +8,7 @@
 // contract danmaku uses). Everything else is the real host path: real
 // `v561_danmaku_bridge` subscription adapter over TCP, real inbox filtering and
 // queue limits, real `v561_gift_thanks` policy, real director permit gate, real
-// TTS device playback and real `v561_live_safety` / `v561_live_stop` commands.
+// TTS device playback and real `live_safety` / `live_stop` commands.
 //
 // The injected events are synthetic test lines, not comments from a real live
 // room. This script never claims real-platform audience evidence.
@@ -326,14 +326,14 @@ async function call(command, payload, timeoutMs = 45000) {
 }
 
 async function inboxRaw(action, extra = {}, timeoutMs = 45000) {
-  const res = await call('v561_live_inbox', {action, ...extra}, timeoutMs);
-  logEvent('call', {command: 'v561_live_inbox', action, ok: res.ok, error: res.ok ? null : res.error});
+  const res = await call('live_inbox', {action, ...extra}, timeoutMs);
+  logEvent('call', {command: 'live_inbox', action, ok: res.ok, error: res.ok ? null : res.error});
   return res;
 }
 
 async function inboxOk(action, extra = {}) {
   const res = await inboxRaw(action, extra);
-  must(res.ok, `v561_live_inbox ${action}: ${res.error}`);
+  must(res.ok, `live_inbox ${action}: ${res.error}`);
   return res.value;
 }
 
@@ -355,7 +355,7 @@ async function waitInbox(label, predSrc, opts = {}) {
     let last = null, lastError = null, polls = 0;
     while (Date.now() < deadline) {
       try {
-        last = await invoke('v561_live_inbox', {action: 'status'});
+        last = await invoke('live_inbox', {action: 'status'});
         if (sample) {
           const value = sample(last);
           const key = JSON.stringify(value);
@@ -452,10 +452,10 @@ async function main() {
     check('initial.conversation_prefs_defaults', same(v0.conversation_preferences, DEFAULT_PREFS), {prefs: v0.conversation_preferences});
     check('initial.revisions_zero', v0.gift_revision === 0 && v0.conversation_revision === 0, {gift: v0.gift_revision, conversation: v0.conversation_revision});
 
-    const faqRead = await call('v561_confirmed_faq_catalog', {request: {action: 'read'}});
+    const faqRead = await call('confirmed_faq_catalog', {request: {action: 'read'}});
     must(faqRead.ok, 'faq read: ' + faqRead.error);
     check('faq.read_empty', faqRead.value.edit_version === 0 && faqRead.value.published_revision === null, faqRead.value);
-    const faqSave = await call('v561_confirmed_faq_catalog', {
+    const faqSave = await call('confirmed_faq_catalog', {
       request: {
         action: 'save',
         expected: 0,
@@ -464,7 +464,7 @@ async function main() {
     });
     must(faqSave.ok, 'faq save: ' + faqSave.error);
     check('faq.save_draft', faqSave.value.edit_version === 1 && faqSave.value.has_draft === true && faqSave.value.published_revision === null, faqSave.value);
-    const faqPublish = await call('v561_confirmed_faq_catalog', {request: {action: 'publish', expected: 1}});
+    const faqPublish = await call('confirmed_faq_catalog', {request: {action: 'publish', expected: 1}});
     must(faqPublish.ok, 'faq publish: ' + faqPublish.error);
     check('faq.publish_rev1', faqPublish.value.edit_version === 2 && faqPublish.value.published_revision === 1 && faqPublish.value.has_draft === false, faqPublish.value);
 
@@ -486,7 +486,7 @@ async function main() {
     check('bridge.safety_clear', sA.muted === false && sA.takeover === false, {muted: sA.muted, takeover: sA.takeover});
     check('bridge.no_rows', sA.comments.length === 0 && sA.review === null && sA.voice === null, {rows: sA.comments.length});
 
-    const publishActive = await call('v561_confirmed_faq_catalog', {request: {action: 'publish', expected: 2}});
+    const publishActive = await call('confirmed_faq_catalog', {request: {action: 'publish', expected: 2}});
     check('faq.publish_blocked_while_live', publishActive.ok === false && publishActive.error === 'FAQ_PUBLISH_ACTIVE', publishActive);
 
     // ---------------------------------------------------------------- phase B
@@ -844,7 +844,7 @@ async function main() {
     const muteConfirm = await inboxRaw('confirm', {id: mutePreview.value.review.id});
     must(muteConfirm.ok, 'confirm (mute): ' + muteConfirm.error);
     check('mute.confirm_busy', muteConfirm.value.voice?.busy === true, muteConfirm.value.voice);
-    const muteReceipt = await call('v561_live_safety', {action: 'mute'});
+    const muteReceipt = await call('live_safety', {action: 'mute'});
     must(muteReceipt.ok, 'safety mute: ' + muteReceipt.error);
     snap('mute_receipt', muteReceipt.value);
     check('mute.receipt', muteReceipt.value.muted === true && muteReceipt.value.takeover === false, muteReceipt.value);
@@ -960,7 +960,7 @@ async function main() {
     const takeConfirm = await inboxRaw('confirm', {id: takePreview.value.review.id});
     must(takeConfirm.ok, 'confirm (takeover): ' + takeConfirm.error);
     check('takeover.confirm_busy', takeConfirm.value.voice?.busy === true, takeConfirm.value.voice);
-    const takeReceipt = await call('v561_live_safety', {action: 'takeover'});
+    const takeReceipt = await call('live_safety', {action: 'takeover'});
     must(takeReceipt.ok, 'safety takeover: ' + takeReceipt.error);
     snap('takeover_receipt', takeReceipt.value);
     check('takeover.receipt', takeReceipt.value.takeover === true && takeReceipt.value.muted === false, takeReceipt.value);
@@ -1022,15 +1022,15 @@ async function main() {
     // Stop: the bridge is closed, rows/review cleared and the director epoch is
     // invalidated; the bridge log records the final disconnect.
     const epochBeforeStop = takeReceipt.value.epoch;
-    const stopCall = await call('v561_live_stop', {});
-    must(stopCall.ok, 'v561_live_stop: ' + stopCall.error);
+    const stopCall = await call('live_stop', {});
+    must(stopCall.ok, 'live_stop: ' + stopCall.error);
     await sleep(700);
     const vS = await status();
     snap('stopped', vS);
     check('stop.not_listening', vS.listening === false && vS.direct === false && vS.stream_connected === false && vS.stream_reconnecting === false && vS.stream_port === null, {listening: vS.listening, direct: vS.direct, connected: vS.stream_connected, port: vS.stream_port});
     check('stop.cleared', vS.comments.length === 0 && vS.review === null && vS.narration === null && vS.voice_mode === false, {rows: vS.comments.length, review: vS.review, voice_mode: vS.voice_mode});
     check('stop.flags_cleared', vS.smart_review === false && vS.auto_speak === false && vS.auto_gifts === false && vS.auto_welcome === false && vS.auto_follow === false && vS.auto_like === false, {smart: vS.smart_review});
-    const postStopSafety = await call('v561_live_safety', {action: 'mute'});
+    const postStopSafety = await call('live_safety', {action: 'mute'});
     must(postStopSafety.ok, 'safety after stop: ' + postStopSafety.error);
     check('stop.epoch_bumped', postStopSafety.value.epoch === epochBeforeStop + 1, {before: epochBeforeStop, after: postStopSafety.value.epoch});
     const closeWait = await (async () => {
