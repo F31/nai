@@ -9,6 +9,7 @@ import { Icon, Line, Modal, Tag } from './ui';
 import { DouyinReplay, FaqDrill, FaqPreview, LiveInbox } from './panels';
 import { deviceLevel, deviceSamples } from './level-model';
 import { libraryBeginState, type NarrativeCatalog } from './studio-model';
+import { TIMING } from './timing';
 
 function useBusySeconds(active: boolean) {
     const [started, setStarted] = useState<number | null>(null);
@@ -20,7 +21,7 @@ function useBusySeconds(active: boolean) {
     }, [active]);
     useEffect(() => {
         if (started === null) return;
-        const timer = setInterval(() => setSeconds(Math.floor((monotonicNow() - started) / 1000)), 500);
+        const timer = setInterval(() => setSeconds(Math.floor((monotonicNow() - started) / 1000)), TIMING.clockTick);
         return () => clearInterval(timer);
     }, [started]);
     return seconds;

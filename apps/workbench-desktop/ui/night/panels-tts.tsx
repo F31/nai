@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { invoke } from './api';
 import { native, message } from './core';
 import { useDraftGuard } from './guard';
+import { TIMING } from './timing';
 
 
 
@@ -291,7 +292,7 @@ export function VoiceLibrary({onChanged}: {onChanged?: (id?: string) => void}) {
             await invoke('voice_record', {action: 'start'});
             setRecorded(null);
             setRecording(true);
-            recordTimer.current = setTimeout(() => void recordStop(), 60000);
+            recordTimer.current = setTimeout(() => void recordStop(), TIMING.voiceRecordLimit);
         } catch (error) {
             setFeedback({text: errorText(error), failed: true});
         }

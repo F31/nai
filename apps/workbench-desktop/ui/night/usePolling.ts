@@ -1,6 +1,7 @@
 // Shared polling hook: visibility pause, overlap guard, error backoff and cleanup.
 // Used by live-status and panel status readers so polling behaviour is defined once.
 import { useEffect, useRef } from 'react';
+import { TIMING } from './timing';
 
 export type PollingOptions = {
     intervalMs: number;
@@ -10,7 +11,7 @@ export type PollingOptions = {
 };
 
 export function usePolling(task: () => void | Promise<unknown>, options: PollingOptions): void {
-    const { intervalMs, enabled = true, pauseWhenHidden = true, maxBackoffMs = 8000 } = options;
+    const { intervalMs, enabled = true, pauseWhenHidden = true, maxBackoffMs = TIMING.pollMaxBackoff } = options;
     const taskRef = useRef(task);
     taskRef.current = task;
 

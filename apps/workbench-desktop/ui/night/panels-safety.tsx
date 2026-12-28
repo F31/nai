@@ -10,6 +10,7 @@ import { usePolling } from './usePolling';
 
 
 import { formatDateTime, pendingExceptionRemaining } from './studio-model';
+import { TIMING } from './timing';
 
 interface SafetyView {
     schema_version?: number;
@@ -110,7 +111,7 @@ export function UnattendedSafetyPanel() {
         if (aliveRef.current) {
             setSafety(previous => ({view: result.view, call_id: result.call_id ?? previous?.call_id}));
         }
-    }, { intervalMs: 1000 });
+    }, { intervalMs: TIMING.safetyStatus });
     const view = safety?.view;
     const exceptionLeft = pendingExceptionRemaining(view?.pending_exception?.deadline_at_ms, now);
     const preflight = {clock_valid: clockValid, route_ready: routeReady, authorized,

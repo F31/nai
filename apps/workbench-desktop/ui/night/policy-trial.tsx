@@ -10,13 +10,14 @@ import { MODE_LABELS, appliedRows, buildSnapshot, draftChanged, draftPrefs, draf
 import type { ConversationMode, FaqPreview, TrialSnapshot } from './policy-trial-model';
 import { Card, Line, Note } from './ui';
 import { invoke, type CommandName } from './api';
+import { TIMING } from './timing';
 
 type InboxStatus = Record<string, unknown>;
 type ModelCatalog = {active?: string | null; models?: Record<string, unknown>};
 type FaqCatalog = {published_revision?: number | null; has_draft?: boolean; entries?: unknown[]};
 type ApplyResult = {conversation_preferences?: unknown; conversation_revision?: number};
 
-const READ_TIMEOUT = 8000;
+const READ_TIMEOUT = TIMING.policyRead;
 const READ_TIMEOUT_ERROR = 'POLICY_TRIAL_READ_TIMEOUT';
 const READ_TIMEOUT_TEXT = '读取已应用规则超时，请点击刷新重试。';
 const MODES: ConversationMode[] = ['business', 'chat', 'mixed'];
@@ -38,7 +39,7 @@ async function readOne<T>(name: CommandName, args: Record<string, unknown>): Pro
         return await withTimeout(invoke<T>(name, args));
     } catch (reason) {
         if (reason !== READ_TIMEOUT_ERROR && reason !== 'BUSY') throw reason;
-        await new Promise(resolve => setTimeout(resolve, 400));
+        await new Promise(resolve => setTimeout(resolve, TIMING.policyRetry));
         return await withTimeout(invoke<T>(name, args));
     }
 }

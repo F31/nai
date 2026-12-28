@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from './api';
 import { native, message } from './core';
+import { TIMING } from './timing';
 
 
 
@@ -153,7 +154,7 @@ export function LiveInbox({canAsk}: {canAsk: boolean}) {
             reading = true;
             const watchdog = window.setTimeout(() => {
                 if (!disposed) setSyncError(true);
-            }, 4000);
+            }, TIMING.inboxWatchdog);
             try {
                 await read('tick');
             } finally {
@@ -174,7 +175,7 @@ export function LiveInbox({canAsk}: {canAsk: boolean}) {
         window.addEventListener('focus', refresh);
         document.addEventListener('visibilitychange', refresh);
         void refresh();
-        const timer = window.setInterval(refresh, 3000);
+        const timer = window.setInterval(refresh, TIMING.inboxFallback);
         return () => {
             disposed = true;
             request.current++;

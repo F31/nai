@@ -6,6 +6,7 @@ import { invoke } from './api';
 import { native, message } from './core';
 import { usePolling } from './usePolling';
 import { useDraftGuard } from './guard';
+import { TIMING } from './timing';
 
 
 
@@ -279,7 +280,7 @@ export function FaqDrill({question, participant, canPlay}: {question: string; pa
         }
     }
     useEffect(() => { if (native && !busy) void refresh(); }, [busy]);
-    usePolling(refresh, { intervalMs: 1000, enabled: Boolean(native) && !busy && Boolean(state?.enabled) });
+    usePolling(refresh, { intervalMs: TIMING.faqStatus, enabled: Boolean(native) && !busy && Boolean(state?.enabled) });
 
     async function control(action: 'enable' | 'enable_playback' | 'disable' | 'event') {
         if (!native || busy) return;

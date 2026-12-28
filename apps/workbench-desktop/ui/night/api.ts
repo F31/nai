@@ -2,6 +2,7 @@
 // Command names are frozen against schemas/workbench/commands.json by the architecture guard.
 import { Event as LiveEvent, Kind as LiveKind } from '@nai/contracts/studio/live_session';
 import { Event as AuditionEvent, Kind as AuditionKind } from '@nai/contracts/studio/audition_control';
+import { TIMING } from './timing';
 
 export { LiveEvent, LiveKind, AuditionEvent, AuditionKind };
 
@@ -113,7 +114,7 @@ errors.SAFETY_NO_RECEIPT = '安全指令未收到回执，状态未知，请重�
 errors.STORY_PLAYBACK_INCOMPLETE = '设备未完整播完本句，未记入已播历史。';
 errors.STORY_STALE_BRANCH = '分支版本已变更，旧预取与在途结果已作废。';
 export function message(value: unknown) { return errors[String(value)] ?? '操作未完成，请检查本机服务和音画配置。'; }
-export function safetyInvoke<T>(promise: Promise<T>, timeoutMs = 2500): Promise<T> {
+export function safetyInvoke<T>(promise: Promise<T>, timeoutMs = TIMING.safetyReceipt): Promise<T> {
     return new Promise<T>((resolve, reject) => {
         const timer = setTimeout(() => reject('SAFETY_NO_RECEIPT'), timeoutMs);
         promise.then(

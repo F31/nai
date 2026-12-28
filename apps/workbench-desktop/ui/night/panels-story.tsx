@@ -10,6 +10,7 @@ import { native, message } from './core';
 
 
 import { datetimeLocalToMs, formatDateTime, msToDatetimeLocal, storyGates } from './studio-model';
+import { TIMING } from './timing';
 
 type StoryBranch = {
     id: string; version: number; origin: string; outline: string[];
@@ -79,7 +80,7 @@ export function StorySkillPanel() {
 
     useEffect(() => { void apply({action: 'status'}); }, []);
     useEffect(() => {
-        const timer = setInterval(() => setNow(Date.now()), 1000);
+        const timer = setInterval(() => setNow(Date.now()), TIMING.storyClock);
         return () => clearInterval(timer);
     }, []);
     const view = response?.view;

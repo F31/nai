@@ -2,6 +2,7 @@
 // The native bridge, error catalog and command surface live in ./api.
 import { useEffect, useRef, useState } from 'react';
 import { LiveEvent as Event, LiveKind as Kind } from './api';
+import { TIMING } from './timing';
 export { native, invoke, errors, message, safetyInvoke, AUDIO_LIVE_FALLBACK } from './api';
 export { COMMANDS } from './api';
 export type { Native, CommandName } from './api';
@@ -32,7 +33,7 @@ export function LocalElapsed({ now = monotonicNow }: { now?: () => number }) {
     if (started.current === null) started.current = now();
     const [seconds, setSeconds] = useState(0);
     useEffect(() => {
-        const timer = setInterval(() => setSeconds(elapsedSeconds(started.current!, now())), 500);
+        const timer = setInterval(() => setSeconds(elapsedSeconds(started.current!, now())), TIMING.clockTick);
         return () => clearInterval(timer);
     }, [now]);
     return <p aria-live="off">本次已用 {seconds} 秒（含生成与播放），不是剩余时间。需要结束可随时点击停止。</p>;

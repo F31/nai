@@ -9,6 +9,7 @@ import {
 } from './core';
 import { elapsedSeconds } from './core';
 import { usePolling } from './usePolling';
+import { TIMING } from './timing';
 
 export type VisualView = {
     model_dir: string | null;
@@ -172,7 +173,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
     const toast = useCallback((text: string) => {
         setToastText(text);
         if (toastTimer.current) clearTimeout(toastTimer.current);
-        toastTimer.current = setTimeout(() => setToastText(''), 3000);
+        toastTimer.current = setTimeout(() => setToastText(''), TIMING.toast);
     }, []);
     useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
 
@@ -228,7 +229,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         }
     }
 
-    usePolling(refresh, { intervalMs: 200 });
+    usePolling(refresh, { intervalMs: TIMING.liveStatus });
     useEffect(() => {
         alive.current = true;
         void updateVisual({ action: 'read' });
@@ -425,7 +426,7 @@ export function ElapsedClock({ active }: { active: boolean }) {
     }, [active]);
     useEffect(() => {
         if (started === null) return;
-        const timer = setInterval(() => setSeconds(elapsedSeconds(started, monotonicNow())), 500);
+        const timer = setInterval(() => setSeconds(elapsedSeconds(started, monotonicNow())), TIMING.clockTick);
         return () => clearInterval(timer);
     }, [started]);
     return <span aria-live="off">{formatClock(seconds)}</span>;

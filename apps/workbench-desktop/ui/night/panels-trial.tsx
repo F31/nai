@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_BRIDGE_ADDRESS, invoke, AuditionEvent, AuditionKind } from './api';
 import { message, monotonicNow } from './core';
 import { usePolling } from './usePolling';
+import { TIMING } from './timing';
 
 
 
@@ -67,7 +68,7 @@ export function PrivateTrial({epoch, close, draft, onResult}: {
             }
         }
         if (event.kind !== AuditionKind.KIND_IDLE) setStarting(false);
-    }, { intervalMs: 250 });
+    }, { intervalMs: TIMING.trialStatus });
     useEffect(() => {
         if (!answer) return;
         void control('displayed', {request: answer.id})
@@ -91,7 +92,7 @@ export function PrivateTrial({epoch, close, draft, onResult}: {
     usePolling(async () => {
         const raw = await control('bridge_status');
         setBridge(JSON.parse(raw));
-    }, { intervalMs: 400, enabled: bridge.running });
+    }, { intervalMs: TIMING.bridgeStatus, enabled: bridge.running });
 
     async function toggleBridge() {
         setBridgeBusy(true);
