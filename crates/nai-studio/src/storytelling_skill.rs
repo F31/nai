@@ -278,16 +278,12 @@ impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
             }
         };
         state.snapshot.config.normalize()?;
-        let mut skill = Self {
+        Ok(Self {
             generator,
             store,
             expected,
             state,
-        };
-        if skill.expected.is_none() {
-            skill.persist()?;
-        }
-        Ok(skill)
+        })
     }
 
     fn persist(&mut self) -> Result<()> {
@@ -1202,6 +1198,19 @@ mod tests {
         );
         assert_eq!(story.view().branches[0].paragraphs.len(), 0);
         assert_eq!(story.view().history_len, 0);
+    }
+
+    #[test]
+    fn opening_without_saved_state_does_not_write_until_first_action() {
+        let mut story = StorySkill::open(
+            config(),
+            ScriptedGenerator::default(),
+            MemoryStoryStore::default(),
+        )
+        .unwrap();
+        assert!(story.store.value.is_none());
+        story.start_topic("主题", 100).unwrap();
+        assert!(story.store.value.is_some());
     }
 
     #[test]
