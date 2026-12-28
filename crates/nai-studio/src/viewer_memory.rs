@@ -7,13 +7,13 @@ const MAX_VIEWERS: usize = 256;
 
 #[derive(Default, Deserialize, PartialEq, Serialize)]
 #[serde(transparent)]
-pub(super) struct GiftMemory(BTreeMap<String, u64>);
+pub struct GiftMemory(BTreeMap<String, u64>);
 
-pub(super) fn wall_time_ms() -> Option<u64> {
+pub fn wall_time_ms() -> Option<u64> {
     UNIX_EPOCH.elapsed().ok()?.as_millis().try_into().ok()
 }
 
-pub(super) fn viewer_key(room: &str, uid: &str) -> String {
+pub fn viewer_key(room: &str, uid: &str) -> String {
     Sha256::digest(format!("nai:viewer-gift:v1\0douyin\0{room}\0{uid}"))
         .iter().map(|byte| format!("{byte:02x}")).collect()
 }

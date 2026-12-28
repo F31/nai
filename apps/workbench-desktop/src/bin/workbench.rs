@@ -13,56 +13,52 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
-#[path = "v561_faq/mod.rs"]
-mod confirmed_faq;
-mod v561_chat;
-mod v561_avatar_stage;
-mod v561_faq_catalog;
-mod v561_danmaku_bridge;
-mod v561_live_director;
-mod v561_narrative_library;
-mod v561_storytelling_skill;
-mod v561_seven_domain_memory;
-mod v561_playback_checkpoint;
-mod v561_unattended_safety;
-mod v561_session_evidence;
-mod v561_gift_thanks;
-mod v561_viewer_memory;
-#[cfg(test)]
-mod v561_same_room_acceptance;
-mod v561_scene;
-mod v561_trial;
-mod v561_tts_settings;
-mod v561_video_library;
-mod v561_voice_library;
-mod v561_visual_settings;
+use nai_studio::{
+    avatar_stage,
+    avatar_stage::{CropSetting, VisualClock},
+    danmaku_bridge,
+    faq as confirmed_faq,
+    gift_thanks,
+    live_director,
+    live_director::{
+        DirectorError, DirectorRequest, DirectorTask, LiveDirector, PlaybackReceipt, PlaybackState,
+        director_now,
+    },
+    narrative_library,
+    narrative_library::{CatalogView, LibraryStore, NarrativeLibrary, Request as LibraryRequest},
+    playback_checkpoint::{CheckpointState, CrashPoint, PlaybackCheckpoint, UnknownDisposition},
+    scene,
+    session_evidence::{
+        CallStatus as EvidenceCallStatus, EvidenceLayer, EventInput, SessionEvidence, TraceStage,
+    },
+    seven_domain_memory,
+    seven_domain_memory::{
+        MemoryDomain, MemoryScope, MemoryStore as SevenDomainMemoryStore, MemorySubject,
+        SevenDomainMemory,
+    },
+    storytelling_skill,
+    storytelling_skill::{
+        Config as StoryConfig, FallbackDecision, Prefetch as StoryPrefetch, StoryGenerator,
+        StorySkill, StoryStore, VoteOutcome,
+    },
+    trial,
+    unattended_safety::{
+        CallKind as SafetyCallKind, CallStatus as SafetyCallStatus, FallbackAction, FaultKind,
+        PreflightInput, SafetyPolicy, UnattendedSafety,
+    },
+    viewer_memory,
+};
 
-use v561_avatar_stage::{CropSetting, VisualClock};
-use v561_live_director::{
-    DirectorError, DirectorRequest, DirectorTask, LiveDirector, PlaybackReceipt, PlaybackState,
-    director_now,
-};
-use v561_narrative_library::{
-    CatalogView, LibraryStore, NarrativeLibrary, Request as LibraryRequest,
-};
-use v561_playback_checkpoint::{
-    CheckpointState, CrashPoint, PlaybackCheckpoint, UnknownDisposition,
-};
-use v561_seven_domain_memory::{
-    MemoryDomain, MemoryScope, MemoryStore as SevenDomainMemoryStore, MemorySubject,
-    SevenDomainMemory,
-};
-use v561_storytelling_skill::{
-    Config as StoryConfig, FallbackDecision, Prefetch as StoryPrefetch, StoryGenerator, StorySkill,
-    StoryStore, VoteOutcome,
-};
-use v561_unattended_safety::{
-    CallKind as SafetyCallKind, CallStatus as SafetyCallStatus, FallbackAction, FaultKind,
-    PreflightInput, SafetyPolicy, UnattendedSafety,
-};
-use v561_session_evidence::{
-    CallStatus as EvidenceCallStatus, EvidenceLayer, EventInput, SessionEvidence, TraceStage,
-};
+#[path = "faq/semantic.rs"]
+mod semantic;
+mod chat;
+mod faq_catalog;
+#[cfg(test)]
+mod same_room_acceptance;
+mod tts_settings;
+mod video_library;
+mod voice_library;
+mod visual_settings;
 
 fn data_path(data: &V561DataRoot, path: &str) -> Result<PathBuf, String> {
     data.resolve(path)
@@ -80,7 +76,7 @@ struct Live {
     runtime: PathBuf,
     data: Result<V561DataRoot, String>,
     importing: Arc<Mutex<()>>,
-    trial: Mutex<v561_trial::Trial>,
+    trial: Mutex<trial::Trial>,
     recording: Mutex<Option<nai_audio_cpal::recorder::Recorder>>,
     live_inbox: Mutex<LiveInbox>,
     error: Mutex<String>,
@@ -361,7 +357,7 @@ struct ConfiguredStoryGenerator<'a> {
 
 fn story_model(
     data: &V561DataRoot,
-) -> std::result::Result<confirmed_faq::semantic::Config, &'static str> {
+) -> std::result::Result<semantic::Config, &'static str> {
     active_text_model(data)
         .map_err(|_| "STORY_GENERATION_FAILED")?
         .ok_or("STORY_GENERATION_FAILED")
@@ -410,7 +406,7 @@ impl StoryGenerator for ConfiguredStoryGenerator<'_> {
         let config = story_model(self.data)?;
         let system = "你是直播故事电台的大纲编辑。只输出 JSON 对象 {\"items\":[\"...\"]}，给出 3 到 8 个中文段落标题，内容原创、不含未确认业务事实。不要输出其它文字。".to_owned();
         let input = serde_json::json!({"topic": topic, "branch_version": version}).to_string();
-        let raw = confirmed_faq::semantic::story_completion(config, system, input)?;
+        let raw = semantic::story_completion(config, system, input)?;
         parse_story_items(&raw, "items")
     }
 
@@ -428,7 +424,7 @@ impl StoryGenerator for ConfiguredStoryGenerator<'_> {
             "branch_version": version,
         })
         .to_string();
-        let raw = confirmed_faq::semantic::story_completion(config, system, input)?;
+        let raw = semantic::story_completion(config, system, input)?;
         parse_story_items(&raw, "sentences")
     }
 }
@@ -445,7 +441,7 @@ fn open_story_skill(
 }
 
 fn text_model_state(data: &V561DataRoot) -> Result<Option<serde_json::Value>, String> {
-    use confirmed_faq::semantic::{Catalog, Config};
+    use semantic::{Catalog, Config};
     setting_state(data, V561WorkbenchSetting::TextModels, || {
         let Some(config) = Config::load(&data_path(data, "semantic-model.json")?)? else {
             return Ok(None);
@@ -464,7 +460,7 @@ fn speech_model_state(data: &V561DataRoot) -> Result<Option<serde_json::Value>, 
         if !path.is_file() {
             return Ok(None);
         }
-        let catalog = v561_tts_settings::Catalog::from_value(
+        let catalog = tts_settings::Catalog::from_value(
             read_setup_config(&path, 180_000).ok_or("TTS_CONFIG_INVALID")?,
         )?;
         serde_json::to_value(catalog)
@@ -475,9 +471,9 @@ fn speech_model_state(data: &V561DataRoot) -> Result<Option<serde_json::Value>, 
 
 fn active_text_model(
     data: &V561DataRoot,
-) -> Result<Option<confirmed_faq::semantic::Config>, String> {
+) -> Result<Option<semantic::Config>, String> {
     text_model_state(data)?
-        .map(confirmed_faq::semantic::Catalog::from_value)
+        .map(semantic::Catalog::from_value)
         .transpose()
         .map(|catalog| catalog.and_then(|catalog| catalog.active().cloned()))
         .map_err(str::to_owned)
@@ -486,9 +482,9 @@ fn active_text_model(
 #[tauri::command]
 async fn tts_settings(
     live: tauri::State<'_, Live>,
-    request: v561_tts_settings::Action,
-) -> Result<v561_tts_settings::Catalog, String> {
-    use v561_tts_settings::{Action, Catalog};
+    request: tts_settings::Action,
+) -> Result<tts_settings::Catalog, String> {
+    use tts_settings::{Action, Catalog};
     let data = live.data.as_ref().map_err(Clone::clone)?;
     if let Action::Check { draft } = request {
         tauri::async_runtime::spawn_blocking(move || draft.health())
@@ -533,7 +529,7 @@ async fn tts_settings(
 }
 
 #[tauri::command]
-async fn tts_voices(request: v561_tts_settings::Draft) -> Result<Vec<String>, String> {
+async fn tts_voices(request: tts_settings::Draft) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || request.list_voices())
         .await
         .map_err(|_| "TTS_CONFIG_IO")?
@@ -543,9 +539,9 @@ async fn tts_voices(request: v561_tts_settings::Draft) -> Result<Vec<String>, St
 #[tauri::command]
 async fn voice_library(
     live: tauri::State<'_, Live>,
-    request: v561_voice_library::Request,
-) -> Result<v561_voice_library::LibraryView, String> {
-    use v561_voice_library::Request;
+    request: voice_library::Request,
+) -> Result<voice_library::LibraryView, String> {
+    use voice_library::Request;
     let source = if matches!(request, Request::Upload { .. }) {
         rfd::AsyncFileDialog::new()
             .set_title("选择已获授权的参考音频（WAV，2–60 秒）")
@@ -560,7 +556,7 @@ async fn voice_library(
     let data = live.data.as_ref().map_err(Clone::clone)?.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = importing.try_lock().map_err(|_| "BUSY")?;
-        v561_voice_library::handle(&data, request, source).map_err(str::to_owned)
+        voice_library::handle(&data, request, source).map_err(str::to_owned)
     })
     .await
     .map_err(|_| "VOICE_LIBRARY_IO")?
@@ -637,9 +633,9 @@ fn voice_record(
 #[tauri::command]
 async fn semantic_settings(
     live: tauri::State<'_, Live>,
-    request: confirmed_faq::semantic::Settings,
+    request: semantic::Settings,
 ) -> Result<Option<serde_json::Value>, String> {
-    use confirmed_faq::semantic::{Catalog, Settings};
+    use semantic::{Catalog, Settings};
     let data = live.data.as_ref().map_err(Clone::clone)?;
     if let Settings::Check { ref name } | Settings::TestModel { ref name } = request {
         let catalog = text_model_state(data)?
@@ -693,8 +689,8 @@ async fn semantic_settings(
 fn trial_semantic_config(
     live: &Live,
     selected: &SelectedSession,
-) -> Result<confirmed_faq::semantic::Config, String> {
-    use confirmed_faq::semantic;
+) -> Result<semantic::Config, String> {
+    use semantic;
     let data = live.data.as_ref().map_err(Clone::clone)?;
     Ok(match active_text_model(data)? {
         Some(config) => config,
@@ -715,8 +711,8 @@ async fn trial_semantic(
     live: tauri::State<'_, Live>,
     epoch: u32,
     question: String,
-) -> Result<Option<confirmed_faq::semantic::Match>, String> {
-    use confirmed_faq::semantic;
+) -> Result<Option<semantic::Match>, String> {
+    use semantic;
     faq_input(&question, None)?;
     let (config, candidates, op) = {
         let mut trial = live.trial.try_lock().map_err(|_| "BUSY")?;
@@ -748,7 +744,7 @@ async fn trial_semantic(
 }
 
 fn stage_bridge_reply(
-    trial: &mut v561_trial::Trial,
+    trial: &mut trial::Trial,
     revision: u32,
     answer: confirmed_faq::Answer,
     expires: std::time::Instant,
@@ -773,7 +769,7 @@ fn stage_bridge_reply(
 }
 
 async fn preview_bridge_reply(live: &Live, epoch: u32, request: u32) -> Result<String, String> {
-    use confirmed_faq::semantic;
+    use semantic;
     use std::time::Instant;
 
     let (comment, revision, config, candidates, op) = {
@@ -900,11 +896,11 @@ async fn trial_control(
             if !trial
                 .bridge
                 .as_ref()
-                .is_some_and(v561_danmaku_bridge::Bridge::running)
+                .is_some_and(danmaku_bridge::Bridge::running)
             {
                 let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
                 let address = inbox.bridge_address(&live)?;
-                trial.bridge = Some(v561_danmaku_bridge::Bridge::start_with(
+                trial.bridge = Some(danmaku_bridge::Bridge::start_with(
                     address,
                     false,
                     bridge_log(&live),
@@ -973,7 +969,7 @@ async fn trial_control(
                     && !trial
                         .bridge
                         .as_ref()
-                        .is_some_and(v561_danmaku_bridge::Bridge::running)
+                        .is_some_and(danmaku_bridge::Bridge::running)
                 {
                     return Err("BRIDGE_DISABLED".into());
                 }
@@ -1061,10 +1057,10 @@ fn live_begin_local(text: String, live: tauri::State<Live>) -> Result<(), String
 
 #[tauri::command]
 fn local_scene(
-    request: v561_scene::Action,
+    request: scene::Action,
     live: tauri::State<Live>,
-) -> Result<v561_scene::Response, String> {
-    use v561_scene::{Action, Draft, MAX_SCENES, Response, Summary, file_name};
+) -> Result<scene::Response, String> {
+    use scene::{Action, Draft, MAX_SCENES, Response, Summary, file_name};
     let data = live.data.as_ref().map_err(Clone::clone)?;
     let path = |slot| data_path(data, &file_name(slot)?);
     let load = |slot| Draft::load(&path(slot)?).map_err(str::to_owned);
@@ -1185,22 +1181,22 @@ fn preview_faq(
 
 #[tauri::command]
 fn chat_config(
-    request: v561_chat::Action,
+    request: chat::Action,
     live: tauri::State<Live>,
-) -> Result<Option<v561_chat::Draft>, String> {
-    use v561_chat::Action;
+) -> Result<Option<chat::Draft>, String> {
+    use chat::Action;
     match request {
         Action::Check { draft } => {
             draft.check()?;
             Ok(Some(draft))
         }
         Action::Read { platform } => {
-            v561_chat::read(live.data.as_ref().map_err(Clone::clone)?, platform)
+            chat::read(live.data.as_ref().map_err(Clone::clone)?, platform)
         }
         Action::Save { draft } => {
             let data = live.data.as_ref().map_err(Clone::clone)?;
-            let saved = v561_chat::save(data, draft)?;
-            if saved.platform() == v561_chat::Platform::Douyin {
+            let saved = chat::save(data, draft)?;
+            if saved.platform() == chat::Platform::Douyin {
                 close_live_inbox(&live);
             }
             Ok(Some(saved))
@@ -1210,12 +1206,12 @@ fn chat_config(
 
 #[tauri::command]
 fn confirmed_faq_catalog(
-    request: v561_faq_catalog::Action,
+    request: faq_catalog::Action,
     live: tauri::State<Live>,
-) -> Result<v561_faq_catalog::View, String> {
+) -> Result<faq_catalog::View, String> {
     let data = live.data.as_ref().map_err(Clone::clone)?;
-    if !matches!(request, v561_faq_catalog::Action::Publish { .. }) {
-        return v561_faq_catalog::apply(data, request).map(|(view, _)| view);
+    if !matches!(request, faq_catalog::Action::Publish { .. }) {
+        return faq_catalog::apply(data, request).map(|(view, _)| view);
     }
     let trial = live.trial.try_lock().map_err(|_| "BUSY")?;
     let inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
@@ -1227,7 +1223,7 @@ fn confirmed_faq_catalog(
     {
         return Err("FAQ_PUBLISH_ACTIVE".into());
     }
-    let (view, activated) = v561_faq_catalog::apply(data, request)?;
+    let (view, activated) = faq_catalog::apply(data, request)?;
     if let (Some(selected), Some(faq)) = (selected.as_mut(), activated) {
         selected.faq = Ok(faq);
         selected.memory = confirmed_faq::Memory::default();
@@ -1414,13 +1410,13 @@ struct AvatarReply {
 #[derive(Default)]
 struct LiveInbox {
     narration: Option<Narration>,
-    address: Option<v561_danmaku_bridge::Address>,
-    bridge: Option<v561_danmaku_bridge::Bridge>,
+    address: Option<danmaku_bridge::Address>,
+    bridge: Option<danmaku_bridge::Bridge>,
     review: Option<LiveReview>,
     queued_reviews: std::collections::VecDeque<LiveReview>,
     conversation_preferences: Option<ConversationPreferences>,
     policy_revisions: Option<PolicyRevisions>,
-    gift_memory: Option<v561_viewer_memory::GiftMemory>,
+    gift_memory: Option<viewer_memory::GiftMemory>,
     gift_memory_watermark: u32,
     stream_generation: u32,
     active: Option<nai_workbench_host::v561_live::AutomaticReplyTicket>,
@@ -1444,7 +1440,7 @@ struct LiveInbox {
     mixed: bool,
     recent_chat: std::collections::VecDeque<String>,
     spoken_chat: Option<String>,
-    gift_policy: Option<v561_gift_thanks::Policy>,
+    gift_policy: Option<gift_thanks::Policy>,
     spoken_social_members: Vec<u32>,
     auto_gifts: bool,
     auto_welcome: bool,
@@ -1459,7 +1455,7 @@ struct LiveInbox {
     director_request: u64,
     program_receipt: Option<PlaybackState>,
     story_receipt: Option<(StoryCursor, PlaybackState)>,
-    pending_candidate: Option<v561_narrative_library::Candidate>,
+    pending_candidate: Option<narrative_library::Candidate>,
 }
 
 /// 授权内容库当前播报位置的游标，供视图与断点核对使用。
@@ -1495,10 +1491,10 @@ struct Narration {
 }
 
 #[cfg(test)]
-const NARRATION_SENTENCE_LIMIT: usize = v561_narrative_library::NARRATION_SENTENCE_LIMIT;
+const NARRATION_SENTENCE_LIMIT: usize = narrative_library::NARRATION_SENTENCE_LIMIT;
 
 fn split_narration(text: &str) -> Vec<String> {
-    v561_narrative_library::split_sentences(text)
+    narrative_library::split_sentences(text)
 }
 
 fn narration_ready(inbox: &LiveInbox, trial_opened: bool) -> bool {
@@ -1562,7 +1558,7 @@ fn wall_clock_ms() -> u64 {
 
 fn next_program_candidate(
     data: &V561DataRoot,
-) -> Result<v561_narrative_library::Candidate, String> {
+) -> Result<narrative_library::Candidate, String> {
     let mut library = open_narrative_library(data)?;
     let now = wall_clock_ms();
     library.refresh(now).map_err(|code| code.to_owned())?;
@@ -1890,7 +1886,7 @@ impl ConversationPreferences {
 
 impl LiveInbox {
     fn refresh_stream_generation(&mut self) {
-        let Some((_, generation, _, _)) = self.bridge.as_ref().and_then(v561_danmaku_bridge::Bridge::stream_status)
+        let Some((_, generation, _, _)) = self.bridge.as_ref().and_then(danmaku_bridge::Bridge::stream_status)
         else { return };
         if generation != self.stream_generation {
             self.stream_generation = generation;
@@ -2035,7 +2031,7 @@ impl LiveInbox {
     fn apply_gift_policy(
         &mut self,
         live: &Live,
-        policy: v561_gift_thanks::Policy,
+        policy: gift_thanks::Policy,
         expected_revision: Option<u32>,
     ) -> Result<u32, String> {
         let expected = expected_revision.ok_or("POLICY_REVISION_REQUIRED")?;
@@ -2078,11 +2074,11 @@ impl LiveInbox {
         if facts.is_empty() && self.gift_memory.is_some() {
             return Ok(());
         }
-        let now = v561_viewer_memory::wall_time_ms().ok_or("VIEWER_MEMORY_IO")?;
+        let now = viewer_memory::wall_time_ms().ok_or("VIEWER_MEMORY_IO")?;
         let data = live.data.as_ref().map_err(Clone::clone)?;
         let key = V561WorkbenchSetting::ViewerGiftMemory;
         let old = data.workbench_setting(key).map_err(|_| "VIEWER_MEMORY_IO")?;
-        let mut memory: v561_viewer_memory::GiftMemory = old.clone().map(serde_json::from_value)
+        let mut memory: viewer_memory::GiftMemory = old.clone().map(serde_json::from_value)
             .transpose().map_err(|_| "VIEWER_MEMORY_IO")?.unwrap_or_default();
         let latest = facts.iter().map(|(id, _, _)| *id).max().unwrap_or(self.gift_memory_watermark);
         memory.refresh(facts.into_iter().map(|(_, key, at)| (key, at)), now);
@@ -2134,7 +2130,7 @@ impl LiveInbox {
             let data = live.data.as_ref().map_err(Clone::clone)?;
             let saved = data.workbench_setting(V561WorkbenchSetting::GiftThanksPolicy)
                 .map_err(|_| "GIFT_POLICY_IO")?;
-            let policy: v561_gift_thanks::Policy = saved.map(serde_json::from_value)
+            let policy: gift_thanks::Policy = saved.map(serde_json::from_value)
                 .transpose().map_err(|_| "GIFT_POLICY_INVALID")?.unwrap_or_default();
             policy.check()?;
             self.gift_policy = Some(policy);
@@ -2142,7 +2138,7 @@ impl LiveInbox {
         Ok(())
     }
 
-    fn bridge_address(&mut self, live: &Live) -> Result<v561_danmaku_bridge::Address, String> {
+    fn bridge_address(&mut self, live: &Live) -> Result<danmaku_bridge::Address, String> {
         if let Some(address) = self.address {
             return Ok(address);
         }
@@ -2151,7 +2147,7 @@ impl LiveInbox {
             .workbench_setting(V561WorkbenchSetting::DanmakuBridgeAddress)
             .map_err(|_| "BRIDGE_ADDRESS_IO")?;
         let address = value
-            .map(serde_json::from_value::<v561_danmaku_bridge::Address>)
+            .map(serde_json::from_value::<danmaku_bridge::Address>)
             .transpose()
             .map_err(|_| "BRIDGE_ADDRESS_INVALID")?
             .unwrap_or_default()
@@ -2161,7 +2157,7 @@ impl LiveInbox {
     }
 
     fn save_bridge_address(&mut self, live: &Live, raw: &str) -> Result<(), String> {
-        let address = v561_danmaku_bridge::Address::parse(raw)?;
+        let address = danmaku_bridge::Address::parse(raw)?;
         let data = live.data.as_ref().map_err(Clone::clone)?;
         let key = V561WorkbenchSetting::DanmakuBridgeAddress;
         let original = data
@@ -2548,7 +2544,7 @@ struct LiveReview {
     revision: u32,
     answer: String,
     #[serde(skip)]
-    event: v561_danmaku_bridge::Comment,
+    event: danmaku_bridge::Comment,
     #[serde(skip)]
     round: u64,
     #[serde(skip)]
@@ -2644,7 +2640,7 @@ struct LiveInboxView {
     last_stream_event_ms: Option<u64>,
     stream_port: Option<u16>,
     listening: bool,
-    comments: Vec<v561_danmaku_bridge::InboxRow>,
+    comments: Vec<danmaku_bridge::InboxRow>,
     review: Option<LiveReview>,
     voice_mode: bool,
     avatar_auto: bool,
@@ -2661,13 +2657,13 @@ struct LiveInboxView {
     muted: bool,
     takeover: bool,
     conversation_preferences: Option<ConversationPreferences>,
-    gift_policy: Option<v561_gift_thanks::Policy>,
+    gift_policy: Option<gift_thanks::Policy>,
     auto_gifts: bool,
     auto_welcome: bool,
     auto_follow: bool,
     auto_like: bool,
-    stream_caps: Option<v561_danmaku_bridge::StreamCaps>,
-    stream_stats: Option<v561_danmaku_bridge::StreamStats>,
+    stream_caps: Option<danmaku_bridge::StreamCaps>,
+    stream_stats: Option<danmaku_bridge::StreamStats>,
     room_live: Option<bool>,
     room_name: Option<String>,
     conversation_revision: u32,
@@ -2808,7 +2804,7 @@ async fn live_inbox(
     action: LiveInboxAction,
     id: Option<u32>,
     address: Option<String>,
-    gift_policy: Option<v561_gift_thanks::Policy>,
+    gift_policy: Option<gift_thanks::Policy>,
     conversation_preferences: Option<ConversationPreferences>,
     expected_revision: Option<u32>,
 ) -> Result<LiveInboxView, String> {
@@ -2872,7 +2868,7 @@ fn advance_auto_social(live: &Live) -> bool {
             }
         }
         if inbox.auto_welcome {
-            let timestamp = v561_viewer_memory::wall_time_ms();
+            let timestamp = viewer_memory::wall_time_ms();
             let ids = bridge.next_joins(now, policy.welcome_secs, |key| {
                 inbox.gift_memory.as_ref().zip(timestamp)
                     .is_some_and(|(memory, timestamp)| memory.active(key, timestamp))
@@ -2956,7 +2952,7 @@ fn social_group_answer(inbox: &LiveInbox, id: u32, members: &[u32], action: Live
 }
 
 async fn review_live_semantic(live: &Live, event_id: u32, smart_epoch: Option<u64>) -> Result<LiveInboxView, String> {
-    use confirmed_faq::semantic;
+    use semantic;
     use nai_runtime_core::foundation::Operation;
     use std::time::Instant;
 
@@ -3070,13 +3066,13 @@ async fn review_live_semantic(live: &Live, event_id: u32, smart_epoch: Option<u6
 fn trace_voice(event_id: u32, stage: std::fmt::Arguments<'_>) {
     if std::env::var_os("NAI_TRACE_VOICE").as_deref() == Some(std::ffi::OsStr::new("1")) {
         use std::io::Write;
-        let ms = v561_viewer_memory::wall_time_ms().unwrap_or_default();
+        let ms = viewer_memory::wall_time_ms().unwrap_or_default();
         let _ = writeln!(std::io::stderr(), "voice-check {ms} event={event_id} {stage}");
     }
 }
 
 async fn review_live_chat(live: &Live, event_id: u32, epoch: u64) -> Result<(), String> {
-    use confirmed_faq::semantic::{self, ChatDecision};
+    use semantic::{self, ChatDecision};
     use nai_runtime_core::foundation::Operation;
     use std::time::Instant;
     let (event, config, context, persona, rules, prefs, business, operation, sequence) = {
@@ -3404,7 +3400,7 @@ fn live_inbox_action(
     let trial = live.trial.try_lock().map_err(|_| "BUSY")?;
     // 场控启动音画自动回复前先做五项资源预检；任一不足显式阻断，不进入自动回复。
     if matches!(action, LiveInboxAction::EnableAvatar)
-        && let Some(code) = v561_visual_settings::blocker(live)
+        && let Some(code) = visual_settings::blocker(live)
     {
         return Err(code.to_owned());
     }
@@ -3446,11 +3442,11 @@ fn live_inbox_action(
             if !inbox
                 .bridge
                 .as_ref()
-                .is_some_and(v561_danmaku_bridge::Bridge::running)
+                .is_some_and(danmaku_bridge::Bridge::running)
             {
                 inbox.close();
                 let address = inbox.bridge_address(live)?;
-                inbox.bridge = Some(v561_danmaku_bridge::Bridge::start_with(
+                inbox.bridge = Some(danmaku_bridge::Bridge::start_with(
                     address,
                     true,
                     bridge_log(live),
@@ -3615,8 +3611,8 @@ fn live_inbox_action(
 
 fn live_inbox_view(inbox: &LiveInbox, now: std::time::Instant) -> Result<LiveInboxView, String> {
     let active = inbox.bridge.as_ref().filter(|bridge| bridge.running());
-    let stream = active.and_then(v561_danmaku_bridge::Bridge::stream_status);
-    let room = active.map(v561_danmaku_bridge::Bridge::room).unwrap_or_default();
+    let stream = active.and_then(danmaku_bridge::Bridge::stream_status);
+    let room = active.map(danmaku_bridge::Bridge::room).unwrap_or_default();
     let comments = active
         .map(|bridge| bridge.recent(now))
         .transpose()?
@@ -3637,7 +3633,7 @@ fn live_inbox_view(inbox: &LiveInbox, now: std::time::Instant) -> Result<LiveInb
         }),
         address: inbox.address.ok_or("BRIDGE_ADDRESS_IO")?.url(),
         listening: active.is_some(),
-        direct: active.is_some_and(v561_danmaku_bridge::Bridge::direct),
+        direct: active.is_some_and(danmaku_bridge::Bridge::direct),
         stream_connected: stream.is_some_and(|(connected, _, _, _)| connected),
         stream_reconnecting: stream.is_some_and(|(connected, generation, _, _)| !connected && generation > 0),
         last_stream_event_ms: stream.and_then(|(_, _, latest, _)| latest),
@@ -3668,8 +3664,8 @@ fn live_inbox_view(inbox: &LiveInbox, now: std::time::Instant) -> Result<LiveInb
         auto_welcome: inbox.auto_welcome,
         auto_follow: inbox.auto_follow,
         auto_like: inbox.auto_like,
-        stream_caps: active.and_then(v561_danmaku_bridge::Bridge::caps),
-        stream_stats: active.map(v561_danmaku_bridge::Bridge::stats),
+        stream_caps: active.and_then(danmaku_bridge::Bridge::caps),
+        stream_stats: active.map(danmaku_bridge::Bridge::stats),
         room_live: room.live,
         room_name: room.name,
         conversation_revision: inbox.policy_revisions.unwrap_or_default().conversation,
@@ -3929,7 +3925,7 @@ fn review_live_comment(
 
 #[cfg(test)]
 mod live_inbox_tests {
-    use v561_live_director::DirectorPolicy;
+    use live_director::DirectorPolicy;
 
     #[test]
     fn avatar_requires_prepared_round_and_binds_review_to_request() {
@@ -3953,7 +3949,7 @@ mod live_inbox_tests {
             comment_id: 1,
             revision: 1,
             answer: "答复".into(),
-            event: v561_danmaku_bridge::Comment::pending(1),
+            event: danmaku_bridge::Comment::pending(1),
             round: 0,
             epoch: 0,
             request_sequence: 0,
@@ -4061,10 +4057,10 @@ mod live_inbox_tests {
         let data = open_data_root(Some(root.into())).unwrap();
         let config = active_text_model(&data).unwrap().expect("configured model");
         let op = nai_runtime_core::foundation::Operation::model_task(15000).unwrap();
-        let decision = confirmed_faq::semantic::chat(
+        let decision = semantic::chat(
             config, "早安，主播".into(), vec![], String::new(), String::new(), None, op,
         ).unwrap();
-        assert!(matches!(decision, confirmed_faq::semantic::ChatDecision::Reply { .. }));
+        assert!(matches!(decision, semantic::ChatDecision::Reply { .. }));
     }
 
     #[test]
@@ -4074,11 +4070,11 @@ mod live_inbox_tests {
         let data = open_data_root(Some(root.into())).unwrap();
         let config = active_text_model(&data).unwrap().expect("configured model");
         let op = nai_runtime_core::foundation::Operation::model_task(15000).unwrap();
-        let decision = confirmed_faq::semantic::chat(
+        let decision = semantic::chat(
             config, "请问订单发出后怎么查看快递进度？".into(), vec![], String::new(), String::new(),
             Some(vec!["如何选择衣服尺码？".into(), "发货后如何查询订单物流？".into()]), op,
         ).unwrap();
-        assert!(matches!(decision, confirmed_faq::semantic::ChatDecision::Business { id: Some(1) }));
+        assert!(matches!(decision, semantic::ChatDecision::Business { id: Some(1) }));
     }
 
     #[test]
@@ -4300,10 +4296,10 @@ mod live_inbox_tests {
             let stored = data.workbench_setting(V561WorkbenchSetting::ViewerGiftMemory).unwrap().unwrap();
             let body = stored.to_string();
             assert!(!body.contains("same-viewer") && !body.contains("小心心") && !body.contains("room1"));
-            let memory: v561_viewer_memory::GiftMemory = serde_json::from_value(stored).unwrap();
-            let now = v561_viewer_memory::wall_time_ms().unwrap();
-            assert!(memory.active(&v561_viewer_memory::viewer_key("room1", "same-viewer"), now));
-            assert!(!memory.active(&v561_viewer_memory::viewer_key("room2", "same-viewer"), now));
+            let memory: viewer_memory::GiftMemory = serde_json::from_value(stored).unwrap();
+            let now = viewer_memory::wall_time_ms().unwrap();
+            assert!(memory.active(&viewer_memory::viewer_key("room1", "same-viewer"), now));
+            assert!(!memory.active(&viewer_memory::viewer_key("room2", "same-viewer"), now));
         }
         let faq_path = root.path().join("confirmed-faq.json");
         fs::write(&faq_path, r#"{"version":1,"revision":1,"entries":[{"question":"直播页样例","answer":"测试答复","confirmed":true},{"question":"之后的互动","answer":"第二条答复","confirmed":true}]}"#).unwrap();
@@ -4533,7 +4529,7 @@ mod live_inbox_tests {
             comment_id: 1,
             revision: 1,
             answer: "答复".into(),
-            event: v561_danmaku_bridge::Comment::pending(1),
+            event: danmaku_bridge::Comment::pending(1),
             round: 0,
             epoch: 0,
             request_sequence: 0,
@@ -4613,8 +4609,8 @@ mod live_inbox_tests {
 
     #[test]
     fn llm_failure_stages_refusal_candidate_instead_of_needs_human() {
-        let bridge = v561_danmaku_bridge::Bridge::test_bridge(vec![
-            v561_danmaku_bridge::Comment::pending(9),
+        let bridge = danmaku_bridge::Bridge::test_bridge(vec![
+            danmaku_bridge::Comment::pending(9),
         ]);
         let mut inbox = LiveInbox {
             bridge: Some(bridge),
@@ -4736,13 +4732,13 @@ mod live_inbox_tests {
 
         // The gift policy has its own revision so editing one form never
         // invalidates a draft of the other.
-        let policy = v561_gift_thanks::Policy::default();
+        let policy = gift_thanks::Policy::default();
         assert_eq!(
             inbox.apply_gift_policy(&live, policy.clone(), None),
             Err("POLICY_REVISION_REQUIRED".into())
         );
         assert_eq!(inbox.apply_gift_policy(&live, policy.clone(), Some(0)), Ok(0));
-        let changed: v561_gift_thanks::Policy = serde_json::from_value(serde_json::json!({
+        let changed: gift_thanks::Policy = serde_json::from_value(serde_json::json!({
             "priority_gifts": [],
             "ordinary": "谢谢{昵称}送来的{礼物}！！",
             "priority": "{昵称}，谢谢你送来的{礼物}，这份支持我收到了！"
@@ -4826,7 +4822,7 @@ mod live_inbox_tests {
             comment_id: id,
             revision: 0,
             answer: "测试答复".into(),
-            event: v561_danmaku_bridge::Comment::pending(id),
+            event: danmaku_bridge::Comment::pending(id),
             round: 0,
             epoch: 0,
             request_sequence: 0,
@@ -4922,9 +4918,9 @@ mod live_inbox_tests {
         // A gift revision clears a pending social preview (stale wording) but
         // never interrupts in-flight playback or the conversation routing.
         inbox.review = Some(candidate(21, false, true));
-        let policy = v561_gift_thanks::Policy::default();
+        let policy = gift_thanks::Policy::default();
         assert_eq!(inbox.apply_gift_policy(&live, policy.clone(), Some(0)), Ok(0));
-        let changed: v561_gift_thanks::Policy = serde_json::from_value(serde_json::json!({
+        let changed: gift_thanks::Policy = serde_json::from_value(serde_json::json!({
             "priority_gifts": [],
             "ordinary": "谢谢{昵称}送来的{礼物}！！",
             "priority": "{昵称}，谢谢你送来的{礼物}，这份支持我收到了！"
@@ -5056,7 +5052,7 @@ fn begin_narration(
     live: &Live,
     sentences: Vec<String>,
     source: NarrationSource,
-    candidate: Option<v561_narrative_library::Candidate>,
+    candidate: Option<narrative_library::Candidate>,
 ) -> Result<(), String> {
     narration_available(live)?;
     let mode = {
@@ -5435,7 +5431,7 @@ fn memory(request: MemoryRequest, live: tauri::State<Live>) -> Result<MemoryResp
             expires_at_ms,
         } => {
             memory.remember(
-                v561_seven_domain_memory::MemoryWrite {
+                seven_domain_memory::MemoryWrite {
                     domain,
                     subject: MemorySubject {
                         platform,
@@ -5463,7 +5459,7 @@ fn memory(request: MemoryRequest, live: tauri::State<Live>) -> Result<MemoryResp
             expires_at_ms,
         } => {
             memory.correct(
-                v561_seven_domain_memory::MemoryWrite {
+                seven_domain_memory::MemoryWrite {
                     domain,
                     subject: MemorySubject {
                         platform,
@@ -5521,7 +5517,7 @@ fn memory(request: MemoryRequest, live: tauri::State<Live>) -> Result<MemoryResp
             content,
         } => {
             memory.record_played_fact(
-                v561_seven_domain_memory::PlayedFact {
+                seven_domain_memory::PlayedFact {
                     program_id,
                     branch_id,
                     domain,
@@ -5548,7 +5544,7 @@ fn memory(request: MemoryRequest, live: tauri::State<Live>) -> Result<MemoryResp
             source,
         } => {
             memory.commit_resume(
-                v561_seven_domain_memory::ResumeCursor {
+                seven_domain_memory::ResumeCursor {
                     program_id,
                     branch_id,
                     version,
@@ -6089,7 +6085,7 @@ fn load(live: &Live, profile: PathBuf) -> Result<(), String> {
     drop(inbox);
     let data = live.data.as_ref().map_err(Clone::clone)?;
     let logs = data.logs_dir().map_err(|_| "DATA_ROOT_UNAVAILABLE")?;
-    let faq = v561_faq_catalog::published(data).map_err(|_| "FAQ_CONFIG_INVALID");
+    let faq = faq_catalog::published(data).map_err(|_| "FAQ_CONFIG_INVALID");
     if controller(live).is_ok_and(|c| c.status().busy) {
         return Err("BUSY".into());
     }
@@ -6103,10 +6099,10 @@ fn load(live: &Live, profile: PathBuf) -> Result<(), String> {
     let semantic = active_text_model(data)?;
     let cache = data_path(data, "cache")?;
     if let Some(saved) = settings {
-        let catalog = v561_tts_settings::Catalog::from_value(saved)?;
+        let catalog = tts_settings::Catalog::from_value(saved)?;
         let draft = catalog.active().ok_or("TTS_CONFIG_INVALID")?;
         let voice_only = values.get("avatar_config").is_none_or(serde_json::Value::is_null);
-        let speech = v561_tts_settings::staged(&cache, &draft.session_config(voice_only)?)?;
+        let speech = tts_settings::staged(&cache, &draft.session_config(voice_only)?)?;
         let object = values.as_object_mut().ok_or("CONFIG_INVALID")?;
         object.insert("tts_config".into(), serde_json::json!(speech.path()));
         profile_files.push(speech);
@@ -6119,7 +6115,7 @@ fn load(live: &Live, profile: PathBuf) -> Result<(), String> {
             .insert("llm".into(), config.live_value());
     }
     let profile = if !profile_files.is_empty() || has_semantic {
-        let snapshot = v561_tts_settings::staged(&cache, &values)?;
+        let snapshot = tts_settings::staged(&cache, &values)?;
         let path = snapshot.path().to_owned();
         profile_files.push(snapshot);
         path
@@ -6530,10 +6526,10 @@ fn default_config_for_portrait(
 #[tauri::command]
 async fn live_default_config(
     app: tauri::AppHandle,
-    request: v561_visual_settings::Request,
-) -> Result<v561_visual_settings::VisualView, String> {
+    request: visual_settings::Request,
+) -> Result<visual_settings::VisualView, String> {
     use tauri::Manager;
-    use v561_visual_settings::Request;
+    use visual_settings::Request;
     let path = match &request {
         Request::ChooseModel => rfd::AsyncFileDialog::new()
             .set_title("选择 FlashHead 模型目录")
@@ -6549,7 +6545,7 @@ async fn live_default_config(
         _ => None,
     };
     tauri::async_runtime::spawn_blocking(move || {
-        v561_visual_settings::operation(&app.state::<Live>(), request, path)
+        visual_settings::operation(&app.state::<Live>(), request, path)
     })
     .await
     .map_err(|_| "STATE_FAILED")?
@@ -6653,10 +6649,10 @@ mod live_example_tests {
 
 #[tauri::command]
 async fn video_catalog(
-    request: v561_video_library::Request,
+    request: video_library::Request,
     live: tauri::State<'_, Live>,
-) -> Result<v561_video_library::Catalog, String> {
-    use v561_video_library::{Request, checked_category};
+) -> Result<video_library::Catalog, String> {
+    use video_library::{Request, checked_category};
 
     let data = live.data.as_ref().map_err(Clone::clone)?;
     let root = data_path(data, "assets/videos")?;
@@ -6686,7 +6682,7 @@ async fn video_catalog(
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(_) => return Err("VIDEO_LIBRARY_IO".to_owned()),
         }
-        v561_video_library::references(&root, &data, request, source)
+        video_library::references(&root, &data, request, source)
     })
     .await
     .map_err(|_| "STATE_FAILED")?
@@ -6810,7 +6806,7 @@ fn setup() -> Live {
         ),
         data,
         importing: Arc::new(Mutex::new(())),
-        trial: Mutex::new(v561_trial::Trial::default()),
+        trial: Mutex::new(trial::Trial::default()),
         recording: Mutex::new(None),
         live_inbox: Mutex::default(),
         drill: Mutex::default(),
@@ -7119,7 +7115,7 @@ mod program_checkpoint_tests {
 
 #[cfg(test)]
 mod p3_interaction_orchestration_tests {
-    use super::v561_live_director::Permit;
+    use super::live_director::Permit;
     use super::*;
     use std::time::Duration;
 
@@ -7534,7 +7530,7 @@ mod story_playback_tests {
 #[cfg(test)]
 mod story_prompt_tests {
     use super::*;
-    use crate::v561_storytelling_skill::{
+    use crate::storytelling_skill::{
         Config as StoryConfig, MemoryStoryStore, StoryGenerator, StorySkill,
     };
 

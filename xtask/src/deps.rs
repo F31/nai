@@ -20,6 +20,7 @@ fn expected_layer(path: &str) -> Option<&'static str> {
         "crates/nai-contracts" => Some("contracts"),
         "crates/nai-runtime-core" => Some("core"),
         "crates/nai-live" => Some("core"),
+        "crates/nai-studio" => Some("domain"),
         path if path.starts_with("adapters/") => Some("adapter"),
         "crates/nai-kernel" => Some("kernel"),
         "crates/nai-plugin-sdk" => Some("sdk"),
@@ -85,6 +86,11 @@ fn validate(packages: &[Package]) -> Vec<String> {
                     target.layer.as_str(),
                     "contracts" | "core" | "port" | "algorithm"
                 ),
+                // 域库只可依赖契约、核心与各域共用的编排库；不得反向依赖适配器、插件或宿主应用。
+                "domain" => matches!(
+                    target.layer.as_str(),
+                    "adapter" | "plugin" | "app" | "tool" | "domain"
+                ),
                 "adapter" => matches!(target.layer.as_str(), "adapter" | "plugin" | "app" | "tool"),
                 "kernel" | "sdk" => target.layer != "contracts",
                 "shared" | "provider" => {
@@ -127,8 +133,8 @@ fn validate(packages: &[Package]) -> Vec<String> {
                     || dependency == "ort"
                     || dependency.starts_with("cuda");
                 let http = matches!(dependency.as_str(), "reqwest" | "hyper" | "ureq");
-                if (matches!(source.layer.as_str(), "contracts" | "kernel" | "core") && native)
-                    || (matches!(source.layer.as_str(), "media" | "core") && http)
+                if (matches!(source.layer.as_str(), "contracts" | "kernel" | "core" | "domain") && native)
+                    || (matches!(source.layer.as_str(), "media" | "core" | "domain") && http)
                 {
                     errors.push(format!(
                         "{} ({}) must not access dependency {} via {}",
@@ -483,6 +489,29 @@ mod tests {
                 .iter()
                 .any(|error| error.contains("nai-kernel (kernel) must not depend"))
         );
+    }
+
+    #[test]
+    fn studio_domain_cannot_reach_storage_adapter_or_transitive_native_deps() {
+        let errors = validate(&[
+            package("nai-studio", "crates/nai-studio", "domain", &["helper"]),
+            package("helper", "crates/nai-security", "shared", &["vendor"]),
+            package("vendor", "adapters/storage-sqlite", "adapter", &["tauri"]),
+        ]);
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("nai-studio (domain) must not depend on vendor")),
+            "{errors:?}"
+        );
+        assert!(errors.iter().any(|error| error.contains("tauri")), "{errors:?}");
+
+        let valid = vec![
+            package("nai-studio", "crates/nai-studio", "domain", &["nai-contracts", "nai-workbench-host"]),
+            package("nai-contracts", "crates/nai-contracts", "contracts", &[]),
+            package("nai-workbench-host", "crates/nai-workbench-host", "hosts", &["nai-contracts"]),
+        ];
+        assert!(validate(&valid).is_empty());
     }
 
     #[test]

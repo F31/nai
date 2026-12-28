@@ -58,6 +58,19 @@ fn workbench_checks(root: &Path) -> Result<(), String> {
             "tests/contracts/workbench-ci.test.mjs",
         ],
     )?;
+    // 域库单测不链接 Tauri；串行运行（danmaku_bridge 的端口探测使用实时时钟）。
+    run(
+        root,
+        &[
+            "test",
+            "-p",
+            "nai-studio",
+            "--locked",
+            "--",
+            "--test-threads",
+            "1",
+        ],
+    )?;
     run(
         root,
         &["test", "-p", "nai-foundation-sqlite", "v561", "--locked"],
@@ -101,6 +114,8 @@ fn workbench_checks(root: &Path) -> Result<(), String> {
             "nai-workbench-engine",
             "-p",
             "nai-workbench-host",
+            "-p",
+            "nai-studio",
             "-p",
             "nai-public-output-keeper",
             "-p",

@@ -6,9 +6,9 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub(crate) type Result<T> = std::result::Result<T, &'static str>;
+pub type Result<T> = std::result::Result<T, &'static str>;
 
-pub(crate) const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 1;
 const MAX_LOGICAL_KEY_CHARS: usize = 200;
 const MAX_CONTENT_CHARS: usize = 4000;
 const MAX_TEMP_CONTEXTS: usize = 64;
@@ -17,7 +17,7 @@ const MAX_PLAYED_FACTS: usize = 512;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum MemoryDomain {
+pub enum MemoryDomain {
     Work,
     Session,
     Audience,
@@ -28,7 +28,7 @@ pub(crate) enum MemoryDomain {
 }
 
 impl MemoryDomain {
-    pub(crate) const ALL: [Self; 7] = [
+    pub const ALL: [Self; 7] = [
         Self::Work,
         Self::Session,
         Self::Audience,
@@ -38,7 +38,7 @@ impl MemoryDomain {
         Self::Persona,
     ];
 
-    pub(crate) fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Work => "work",
             Self::Session => "session",
@@ -53,7 +53,7 @@ impl MemoryDomain {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum MemoryScope {
+pub enum MemoryScope {
     Decision,
     Summary,
     Prefetch,
@@ -61,10 +61,10 @@ pub(crate) enum MemoryScope {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct MemorySubject {
-    pub(crate) platform: String,
-    pub(crate) room: String,
-    pub(crate) uid: String,
+pub struct MemorySubject {
+    pub platform: String,
+    pub room: String,
+    pub uid: String,
 }
 
 impl MemorySubject {
@@ -86,33 +86,33 @@ impl MemorySubject {
         Ok(())
     }
 
-    pub(crate) fn key(&self) -> String {
+    pub fn key(&self) -> String {
         format!("{}|{}|{}", self.platform, self.room, self.uid)
     }
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct MemoryWrite {
-    pub(crate) domain: MemoryDomain,
-    pub(crate) subject: MemorySubject,
-    pub(crate) logical_key: String,
-    pub(crate) source: String,
-    pub(crate) usable_scope: MemoryScope,
-    pub(crate) content: String,
-    pub(crate) expires_at_ms: Option<u64>,
+pub struct MemoryWrite {
+    pub domain: MemoryDomain,
+    pub subject: MemorySubject,
+    pub logical_key: String,
+    pub source: String,
+    pub usable_scope: MemoryScope,
+    pub content: String,
+    pub expires_at_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct MemoryEntry {
-    pub(crate) key: String,
-    pub(crate) domain: MemoryDomain,
-    pub(crate) subject: MemorySubject,
-    pub(crate) logical_key: String,
-    pub(crate) source: String,
-    pub(crate) version: u64,
-    pub(crate) expires_at_ms: Option<u64>,
-    pub(crate) usable_scope: MemoryScope,
-    pub(crate) content: String,
+pub struct MemoryEntry {
+    pub key: String,
+    pub domain: MemoryDomain,
+    pub subject: MemorySubject,
+    pub logical_key: String,
+    pub source: String,
+    pub version: u64,
+    pub expires_at_ms: Option<u64>,
+    pub usable_scope: MemoryScope,
+    pub content: String,
 }
 
 impl MemoryEntry {
@@ -124,47 +124,47 @@ impl MemoryEntry {
 
 /// 只追加的已播出事实；与记忆条目分离，纠错/遗忘/过期绝不改写。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct PlayedFact {
-    pub(crate) program_id: String,
-    pub(crate) branch_id: String,
-    pub(crate) domain: MemoryDomain,
-    pub(crate) subject: MemorySubject,
-    pub(crate) source: String,
-    pub(crate) version: u64,
-    pub(crate) content: String,
-    pub(crate) at_ms: u64,
+pub struct PlayedFact {
+    pub program_id: String,
+    pub branch_id: String,
+    pub domain: MemoryDomain,
+    pub subject: MemorySubject,
+    pub source: String,
+    pub version: u64,
+    pub content: String,
+    pub at_ms: u64,
 }
 
 /// 无 UID 事件的有界临时上下文，仅属于 Session 域。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct TempContext {
-    pub(crate) platform: String,
-    pub(crate) room: String,
-    pub(crate) source: String,
-    pub(crate) content: String,
-    pub(crate) expires_at_ms: u64,
+pub struct TempContext {
+    pub platform: String,
+    pub room: String,
+    pub source: String,
+    pub content: String,
+    pub expires_at_ms: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct ResumeCursor {
-    pub(crate) program_id: String,
-    pub(crate) branch_id: String,
-    pub(crate) version: u64,
-    pub(crate) sample_offset: u64,
-    pub(crate) sentence_index: usize,
-    pub(crate) source: String,
-    pub(crate) at_ms: u64,
+pub struct ResumeCursor {
+    pub program_id: String,
+    pub branch_id: String,
+    pub version: u64,
+    pub sample_offset: u64,
+    pub sentence_index: usize,
+    pub source: String,
+    pub at_ms: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Snapshot {
-    pub(crate) entries: BTreeMap<String, MemoryEntry>,
-    pub(crate) history: Vec<MemoryEntry>,
-    pub(crate) tombstones: BTreeMap<String, u64>,
-    pub(crate) played_facts: Vec<PlayedFact>,
-    pub(crate) temp_contexts: Vec<TempContext>,
-    pub(crate) resume: Option<ResumeCursor>,
-    pub(crate) prefetch_epoch: u64,
+pub struct Snapshot {
+    pub entries: BTreeMap<String, MemoryEntry>,
+    pub history: Vec<MemoryEntry>,
+    pub tombstones: BTreeMap<String, u64>,
+    pub played_facts: Vec<PlayedFact>,
+    pub temp_contexts: Vec<TempContext>,
+    pub resume: Option<ResumeCursor>,
+    pub prefetch_epoch: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -183,19 +183,19 @@ struct State {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct View {
-    pub(crate) schema_version: u32,
-    pub(crate) domains: Vec<&'static str>,
-    pub(crate) entries: Vec<MemoryEntry>,
-    pub(crate) tombstone_count: usize,
-    pub(crate) temp_context_count: usize,
-    pub(crate) played_fact_count: usize,
-    pub(crate) history_len: usize,
-    pub(crate) resume: Option<ResumeCursor>,
-    pub(crate) prefetch_epoch: u64,
+pub struct View {
+    pub schema_version: u32,
+    pub domains: Vec<&'static str>,
+    pub entries: Vec<MemoryEntry>,
+    pub tombstone_count: usize,
+    pub temp_context_count: usize,
+    pub played_fact_count: usize,
+    pub history_len: usize,
+    pub resume: Option<ResumeCursor>,
+    pub prefetch_epoch: u64,
 }
 
-pub(crate) trait MemoryStore {
+pub trait MemoryStore {
     fn load(&self) -> Result<Option<serde_json::Value>>;
     fn save_if_revision(
         &mut self,
@@ -206,7 +206,7 @@ pub(crate) trait MemoryStore {
 
 #[cfg(test)]
 #[derive(Default)]
-pub(crate) struct MemoryMemoryStore {
+pub struct MemoryMemoryStore {
     value: Option<serde_json::Value>,
 }
 
@@ -229,14 +229,14 @@ impl MemoryStore for MemoryMemoryStore {
     }
 }
 
-pub(crate) struct SevenDomainMemory<S: MemoryStore> {
+pub struct SevenDomainMemory<S: MemoryStore> {
     store: S,
     expected: Option<serde_json::Value>,
     state: State,
 }
 
 impl<S: MemoryStore> SevenDomainMemory<S> {
-    pub(crate) fn open(store: S) -> Result<Self> {
+    pub fn open(store: S) -> Result<Self> {
         let expected = store.load()?;
         let state = match &expected {
             None => State::default(),
@@ -283,7 +283,7 @@ impl<S: MemoryStore> SevenDomainMemory<S> {
         Ok(())
     }
 
-    pub(crate) fn rollback(&mut self) -> Result<View> {
+    pub fn rollback(&mut self) -> Result<View> {
         let previous = self.state.previous.clone().ok_or("MEMORY_NO_PREVIOUS")?;
         let mut restored = (*previous).clone();
         // 已播事实只追加：回滚不删除提交后新产生的播出事实。
@@ -396,16 +396,16 @@ impl<S: MemoryStore> SevenDomainMemory<S> {
         Ok(self.view())
     }
 
-    pub(crate) fn remember(&mut self, input: MemoryWrite, now_ms: u64) -> Result<View> {
+    pub fn remember(&mut self, input: MemoryWrite, now_ms: u64) -> Result<View> {
         self.write_entry(input, now_ms, false)
     }
 
-    pub(crate) fn correct(&mut self, input: MemoryWrite, now_ms: u64) -> Result<View> {
+    pub fn correct(&mut self, input: MemoryWrite, now_ms: u64) -> Result<View> {
         self.write_entry(input, now_ms, true)
     }
 
     /// 缺 UID 事件只进入 Session 域有界临时上下文，不进入观众域长期记忆。
-    pub(crate) fn temporary_context(
+    pub fn temporary_context(
         &mut self,
         platform: &str,
         room: &str,
@@ -450,7 +450,7 @@ impl<S: MemoryStore> SevenDomainMemory<S> {
         Ok(self.view())
     }
 
-    pub(crate) fn forget(
+    pub fn forget(
         &mut self,
         domain: MemoryDomain,
         subject: &MemorySubject,
@@ -468,7 +468,7 @@ impl<S: MemoryStore> SevenDomainMemory<S> {
     }
 
     /// 按期限清理失效条目与临时上下文；不改变续讲游标与已播事实。
-    pub(crate) fn purge_expired(&mut self, now_ms: u64) -> Result<View> {
+    pub fn purge_expired(&mut self, now_ms: u64) -> Result<View> {
         let expired: Vec<String> = self
             .state
             .snapshot
@@ -495,7 +495,7 @@ impl<S: MemoryStore> SevenDomainMemory<S> {
     }
 
     /// 已播出事实只追加；任何纠错、遗忘或过期都不改写它。
-    pub(crate) fn record_played_fact(&mut self, mut fact: PlayedFact, now_ms: u64) -> Result<View> {
+    pub fn record_played_fact(&mut self, mut fact: PlayedFact, now_ms: u64) -> Result<View> {
         if fact.program_id.trim().is_empty() || fact.branch_id.trim().is_empty() {
             return Err("MEMORY_IDENTITY_INVALID");
         }
@@ -513,7 +513,7 @@ impl<S: MemoryStore> SevenDomainMemory<S> {
     }
 
     /// 只有设备 `Complete` 确认才推进续讲游标；Partial/Unknown 一律拒绝。
-    pub(crate) fn commit_resume(
+    pub fn commit_resume(
         &mut self,
         mut cursor: ResumeCursor,
         playback_state: &str,
@@ -535,7 +535,7 @@ impl<S: MemoryStore> SevenDomainMemory<S> {
     }
 
     /// 按域、三元组身份与可用范围检索；过期、墓碑与身份不匹配的条目不可见。
-    pub(crate) fn query(
+    pub fn query(
         &self,
         domain: MemoryDomain,
         subject: &MemorySubject,
@@ -559,7 +559,7 @@ impl<S: MemoryStore> SevenDomainMemory<S> {
     }
 
     /// 跨场摘要视图：仅返回指定范围、未过期的节目/剧情/人设记忆与续讲游标。
-    pub(crate) fn summary(&self, usable_scope: MemoryScope, now_ms: u64) -> Vec<&MemoryEntry> {
+    pub fn summary(&self, usable_scope: MemoryScope, now_ms: u64) -> Vec<&MemoryEntry> {
         self.state
             .snapshot
             .entries
@@ -575,11 +575,11 @@ impl<S: MemoryStore> SevenDomainMemory<S> {
             .collect()
     }
 
-    pub(crate) fn prefetch_valid(&self, epoch: u64) -> bool {
+    pub fn prefetch_valid(&self, epoch: u64) -> bool {
         epoch == self.state.snapshot.prefetch_epoch
     }
 
-    pub(crate) fn view(&self) -> View {
+    pub fn view(&self) -> View {
         View {
             schema_version: SCHEMA_VERSION,
             domains: MemoryDomain::ALL.iter().map(|d| d.as_str()).collect(),

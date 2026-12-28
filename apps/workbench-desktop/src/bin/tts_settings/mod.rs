@@ -3,7 +3,7 @@ use std::{io::Write, path::Path};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Draft {
+pub struct Draft {
     endpoint: String,
     #[serde(default)]
     provider: Option<nai_llm_openai::cosyvoice::ProviderSpec>,
@@ -11,7 +11,7 @@ pub(super) struct Draft {
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
-pub(super) enum Action {
+pub enum Action {
     Read,
     Check { draft: Draft },
     Save { name: String, draft: Draft },
@@ -20,7 +20,7 @@ pub(super) enum Action {
 
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Catalog {
+pub struct Catalog {
     active: Option<String>,
     models: std::collections::BTreeMap<String, Draft>,
 }
@@ -172,7 +172,7 @@ impl Draft {
     }
 }
 
-pub(super) fn staged(
+pub fn staged(
     dir: &Path,
     value: &impl Serialize,
 ) -> Result<tempfile::NamedTempFile, &'static str> {

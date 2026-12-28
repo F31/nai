@@ -344,7 +344,7 @@ pub(super) fn upload(
 }
 
 fn save_entry(dir: &Path, entry: &Entry) -> Result<()> {
-    let staged = super::v561_tts_settings::staged(dir, entry).map_err(|_| "VOICE_LIBRARY_IO")?;
+    let staged = super::tts_settings::staged(dir, entry).map_err(|_| "VOICE_LIBRARY_IO")?;
     staged
         .persist(dir.join(ENTRY_META))
         .map_err(|_| "VOICE_LIBRARY_IO")?;
@@ -462,7 +462,7 @@ fn write_service_config(path: &Path, config: &serde_json::Value) -> Result<()> {
         fs::copy(path, &backup).map_err(|_| "VOICE_SERVICE_CONFIG_IO")?;
     }
     let staged =
-        super::v561_tts_settings::staged(dir, config).map_err(|_| "VOICE_SERVICE_CONFIG_IO")?;
+        super::tts_settings::staged(dir, config).map_err(|_| "VOICE_SERVICE_CONFIG_IO")?;
     staged.persist(path).map_err(|_| "VOICE_SERVICE_CONFIG_IO")?;
     Ok(())
 }
@@ -580,7 +580,7 @@ fn referenced_by(data: &V561DataRoot, preset: &str) -> Result<Vec<String>> {
     let Some(value) = stored else {
         return Ok(Vec::new());
     };
-    let catalog = super::v561_tts_settings::Catalog::from_value(value)?;
+    let catalog = super::tts_settings::Catalog::from_value(value)?;
     Ok(catalog.audiocpp_voice_references(preset))
 }
 
@@ -591,7 +591,7 @@ fn active_audiocpp_model(data: &V561DataRoot) -> Result<Option<String>> {
     let Some(value) = stored else {
         return Ok(None);
     };
-    let catalog = super::v561_tts_settings::Catalog::from_value(value)?;
+    let catalog = super::tts_settings::Catalog::from_value(value)?;
     Ok(catalog.active_audiocpp_model())
 }
 

@@ -2673,6 +2673,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "nai-studio"
+version = "0.1.0"
+dependencies = [
+ "httparse",
+ "nai-contracts",
+ "nai-runtime-core",
+ "nai-workbench-host",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "socket2",
+ "tempfile",
+ "zeroize",
+]
+
+[[package]]
 name = "nai-workbench-desktop"
 version = "0.1.0"
 dependencies = [
@@ -2689,6 +2705,7 @@ dependencies = [
  "nai-plugin-sdk",
  "nai-public-output-keeper",
  "nai-runtime-core",
+ "nai-studio",
  "nai-workbench-engine",
  "nai-workbench-host",
  "png 0.17.16",

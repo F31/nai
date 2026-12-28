@@ -1,8 +1,7 @@
 use nai_contracts::studio_live::{Event, Kind};
 use serde::{Deserialize, Serialize};
-pub(super) mod drill;
-pub(super) mod fixture;
-pub(super) mod semantic;
+pub mod drill;
+pub mod fixture;
 use std::{
     collections::BTreeMap,
     fs::File,
@@ -13,7 +12,7 @@ use std::{
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Document {
+pub struct Document {
     pub version: u32,
     pub revision: u32,
     pub entries: Vec<Entry>,
@@ -21,7 +20,7 @@ pub(super) struct Document {
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Entry {
+pub struct Entry {
     question: String,
     answer: String,
     confirmed: bool,
@@ -29,14 +28,14 @@ pub(super) struct Entry {
     follow_up: Option<String>,
 }
 
-pub(super) struct Answer {
+pub struct Answer {
     pub text: String,
     pub subject: Option<String>,
     uses_context: bool,
 }
 
 #[derive(Clone, Serialize)]
-pub(super) struct Preview {
+pub struct Preview {
     outcome: &'static str,
     rule: &'static str,
     revision: Option<u32>,
@@ -44,14 +43,14 @@ pub(super) struct Preview {
 }
 
 #[derive(Default)]
-pub(super) struct ConfirmedFaq {
+pub struct ConfirmedFaq {
     pub revision: Option<u32>,
     entries: BTreeMap<String, Answer>,
     follow_ups: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 #[derive(Clone, Default)]
-pub(super) struct Memory {
+pub struct Memory {
     people: BTreeMap<String, (String, Instant)>,
     pending: Option<(u64, String, Option<String>, Instant)>,
 }
@@ -174,11 +173,11 @@ impl ConfirmedFaq {
     }
 }
 
-pub(super) fn key(question: &str) -> &str {
+pub fn key(question: &str) -> &str {
     question.trim().trim_end_matches(['?', '？']).trim_end()
 }
 
-pub(super) fn read_document(path: &Path) -> Result<Option<Document>, &'static str> {
+pub fn read_document(path: &Path) -> Result<Option<Document>, &'static str> {
     const LIMIT: u64 = 32768;
     let file = match File::open(path) {
         Ok(file) => file,
@@ -197,8 +196,8 @@ pub(super) fn read_document(path: &Path) -> Result<Option<Document>, &'static st
     serde_json::from_slice(&bytes).map(Some).map_err(|_| "FAQ_CONFIG_INVALID")
 }
 
-#[cfg(test)]
-pub(super) fn load(path: &Path) -> Result<ConfirmedFaq, &'static str> {
+#[cfg(any(test, feature = "test-support"))]
+pub fn load(path: &Path) -> Result<ConfirmedFaq, &'static str> {
     read_document(path)?.map(compile).transpose().map(Option::unwrap_or_default)
 }
 
@@ -207,7 +206,7 @@ fn decode(bytes: &[u8]) -> Result<ConfirmedFaq, &'static str> {
     compile(serde_json::from_slice(bytes).map_err(|_| "FAQ_CONFIG_INVALID")?)
 }
 
-pub(super) fn compile(document: Document) -> Result<ConfirmedFaq, &'static str> {
+pub fn compile(document: Document) -> Result<ConfirmedFaq, &'static str> {
     let invalid = "FAQ_CONFIG_INVALID";
     if document.version != 1 || document.revision == 0 || document.entries.len() > 16 {
         return Err(invalid);
@@ -271,10 +270,10 @@ mod tests {
             {"question":"size","answer":"small","confirmed":true,"subject":"A"},
             {"question":"clean A","answer":"hand wash","confirmed":true,"subject":"A","follow_up":"clean it"}
         ]}"#).unwrap();
-        let mut trial = super::super::v561_trial::Trial::default();
+        let mut trial = crate::trial::Trial::default();
         trial.enter().unwrap();
         let now = Instant::now();
-        let seed = |trial: &mut super::super::v561_trial::Trial| {
+        let seed = |trial: &mut crate::trial::Trial| {
             let answer = faq.answer("size", "a", &trial.voice_memory).unwrap();
             trial.voice_memory.queued(0, "a", answer, now);
         };

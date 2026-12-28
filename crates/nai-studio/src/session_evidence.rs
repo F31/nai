@@ -6,15 +6,15 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub(crate) type Result<T> = std::result::Result<T, &'static str>;
+pub type Result<T> = std::result::Result<T, &'static str>;
 
-pub(crate) const SCHEMA_VERSION: u32 = 1;
-pub(crate) const MAX_EVENTS: usize = 1024;
-pub(crate) const MAX_CALLS: usize = 512;
+pub const SCHEMA_VERSION: u32 = 1;
+pub const MAX_EVENTS: usize = 1024;
+pub const MAX_CALLS: usize = 512;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum EvidenceLayer {
+pub enum EvidenceLayer {
     Simulated,
     Local,
     Obs,
@@ -22,7 +22,7 @@ pub(crate) enum EvidenceLayer {
     Audience,
 }
 
-pub(crate) const EVIDENCE_LAYERS: [EvidenceLayer; 5] = [
+pub const EVIDENCE_LAYERS: [EvidenceLayer; 5] = [
     EvidenceLayer::Simulated,
     EvidenceLayer::Local,
     EvidenceLayer::Obs,
@@ -31,7 +31,7 @@ pub(crate) const EVIDENCE_LAYERS: [EvidenceLayer; 5] = [
 ];
 
 impl EvidenceLayer {
-    pub(crate) fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Simulated => "simulated",
             Self::Local => "local",
@@ -44,7 +44,7 @@ impl EvidenceLayer {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum TraceStage {
+pub enum TraceStage {
     Received,
     Decided,
     Permitted,
@@ -54,7 +54,7 @@ pub(crate) enum TraceStage {
 }
 
 impl TraceStage {
-    pub(crate) fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Received => "received",
             Self::Decided => "decided",
@@ -79,51 +79,51 @@ impl TraceStage {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum CallStatus {
+pub enum CallStatus {
     Completed,
     Failed,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct EvidenceEvent {
-    pub(crate) request_id: String,
-    pub(crate) session_id: String,
-    pub(crate) stage: TraceStage,
-    pub(crate) layer: EvidenceLayer,
-    pub(crate) at_ms: u64,
-    pub(crate) policy_version: u32,
-    pub(crate) decision: Option<String>,
-    pub(crate) detail: String,
-    pub(crate) device_samples: Option<u64>,
-    pub(crate) failed_at: Option<TraceStage>,
-    pub(crate) actor_uid: Option<String>,
-    pub(crate) actor_nickname: Option<String>,
-    pub(crate) comment_text: Option<String>,
+pub struct EvidenceEvent {
+    pub request_id: String,
+    pub session_id: String,
+    pub stage: TraceStage,
+    pub layer: EvidenceLayer,
+    pub at_ms: u64,
+    pub policy_version: u32,
+    pub decision: Option<String>,
+    pub detail: String,
+    pub device_samples: Option<u64>,
+    pub failed_at: Option<TraceStage>,
+    pub actor_uid: Option<String>,
+    pub actor_nickname: Option<String>,
+    pub comment_text: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct EvidenceCall {
-    pub(crate) call_id: u64,
-    pub(crate) request_id: String,
-    pub(crate) layer: EvidenceLayer,
-    pub(crate) status: CallStatus,
-    pub(crate) known_cost_micros: Option<u64>,
-    pub(crate) at_ms: u64,
+pub struct EvidenceCall {
+    pub call_id: u64,
+    pub request_id: String,
+    pub layer: EvidenceLayer,
+    pub status: CallStatus,
+    pub known_cost_micros: Option<u64>,
+    pub at_ms: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-pub(crate) struct CallSummary {
-    pub(crate) total: u64,
-    pub(crate) completed: u64,
-    pub(crate) failed: u64,
-    pub(crate) known_cost_count: u64,
-    pub(crate) known_cost_micros: u64,
-    pub(crate) unknown_cost_count: u64,
+pub struct CallSummary {
+    pub total: u64,
+    pub completed: u64,
+    pub failed: u64,
+    pub known_cost_count: u64,
+    pub known_cost_micros: u64,
+    pub unknown_cost_count: u64,
 }
 
 impl CallSummary {
     /// 存在未知费用时绝不折叠成零金额。
-    pub(crate) fn cost_figure(&self) -> CostFigure {
+    pub fn cost_figure(&self) -> CostFigure {
         if self.total == 0 {
             return CostFigure::None;
         }
@@ -143,14 +143,14 @@ impl CallSummary {
         }
     }
 
-    pub(crate) fn cost_display(&self) -> String {
+    pub fn cost_display(&self) -> String {
         self.cost_figure().display()
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
-pub(crate) enum CostFigure {
+pub enum CostFigure {
     None,
     Known {
         micros: u64,
@@ -169,7 +169,7 @@ fn format_yuan(micros: u64) -> String {
 }
 
 impl CostFigure {
-    pub(crate) fn display(&self) -> String {
+    pub fn display(&self) -> String {
         match self {
             Self::None => "未调用".to_owned(),
             Self::Known { micros } => format!("¥{}", format_yuan(*micros)),
@@ -188,17 +188,17 @@ impl CostFigure {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct LayerStatus {
-    pub(crate) layer: EvidenceLayer,
-    pub(crate) received: usize,
-    pub(crate) returned: usize,
-    pub(crate) failed: usize,
-    pub(crate) certified: bool,
+pub struct LayerStatus {
+    pub layer: EvidenceLayer,
+    pub received: usize,
+    pub returned: usize,
+    pub failed: usize,
+    pub certified: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
-pub(crate) enum TraceTerminal {
+pub enum TraceTerminal {
     Returned {
         layer: EvidenceLayer,
     },
@@ -212,39 +212,39 @@ pub(crate) enum TraceTerminal {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct TraceReport {
-    pub(crate) request_id: String,
-    pub(crate) session_id: String,
-    pub(crate) policy_version: u32,
-    pub(crate) stages: Vec<TraceStage>,
-    pub(crate) terminal: TraceTerminal,
-    pub(crate) device_samples: Option<u64>,
-    pub(crate) calls: CallSummary,
-    pub(crate) cost: CostFigure,
-    pub(crate) cost_display: String,
+pub struct TraceReport {
+    pub request_id: String,
+    pub session_id: String,
+    pub policy_version: u32,
+    pub stages: Vec<TraceStage>,
+    pub terminal: TraceTerminal,
+    pub device_samples: Option<u64>,
+    pub calls: CallSummary,
+    pub cost: CostFigure,
+    pub cost_display: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct SessionView {
-    pub(crate) session_id: String,
-    pub(crate) policy_version: u32,
-    pub(crate) started_at_ms: u64,
-    pub(crate) terminated_reason: Option<String>,
-    pub(crate) terminated_at_ms: Option<u64>,
+pub struct SessionView {
+    pub session_id: String,
+    pub policy_version: u32,
+    pub started_at_ms: u64,
+    pub terminated_reason: Option<String>,
+    pub terminated_at_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct View {
-    pub(crate) schema_version: u32,
-    pub(crate) session: Option<SessionView>,
-    pub(crate) layers: Vec<LayerStatus>,
-    pub(crate) confirmed_layers: Vec<EvidenceLayer>,
-    pub(crate) call_summary: CallSummary,
-    pub(crate) cost: CostFigure,
-    pub(crate) cost_display: String,
-    pub(crate) event_count: usize,
-    pub(crate) request_ids: Vec<String>,
-    pub(crate) termination_reason: Option<String>,
+pub struct View {
+    pub schema_version: u32,
+    pub session: Option<SessionView>,
+    pub layers: Vec<LayerStatus>,
+    pub confirmed_layers: Vec<EvidenceLayer>,
+    pub call_summary: CallSummary,
+    pub cost: CostFigure,
+    pub cost_display: String,
+    pub event_count: usize,
+    pub request_ids: Vec<String>,
+    pub termination_reason: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -277,22 +277,22 @@ impl Default for Persisted {
     }
 }
 
-pub(crate) struct EventInput {
-    pub(crate) request_id: String,
-    pub(crate) stage: TraceStage,
-    pub(crate) layer: EvidenceLayer,
-    pub(crate) decision: Option<String>,
-    pub(crate) detail: String,
-    pub(crate) device_samples: Option<u64>,
-    pub(crate) failed_at: Option<TraceStage>,
-    pub(crate) actor_uid: Option<String>,
-    pub(crate) actor_nickname: Option<String>,
-    pub(crate) comment_text: Option<String>,
-    pub(crate) now_ms: u64,
+pub struct EventInput {
+    pub request_id: String,
+    pub stage: TraceStage,
+    pub layer: EvidenceLayer,
+    pub decision: Option<String>,
+    pub detail: String,
+    pub device_samples: Option<u64>,
+    pub failed_at: Option<TraceStage>,
+    pub actor_uid: Option<String>,
+    pub actor_nickname: Option<String>,
+    pub comment_text: Option<String>,
+    pub now_ms: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct SessionEvidence {
+pub struct SessionEvidence {
     state: Persisted,
 }
 
@@ -341,7 +341,7 @@ fn pseudonym(salt: &str, namespace: &str, value: &str) -> String {
 }
 
 impl SessionEvidence {
-    pub(crate) fn open(value: Option<serde_json::Value>) -> Result<Self> {
+    pub fn open(value: Option<serde_json::Value>) -> Result<Self> {
         let Some(value) = value else {
             return Ok(Self::default());
         };
@@ -353,11 +353,11 @@ impl SessionEvidence {
         Ok(Self { state })
     }
 
-    pub(crate) fn persist(&self) -> Result<serde_json::Value> {
+    pub fn persist(&self) -> Result<serde_json::Value> {
         serde_json::to_value(&self.state).map_err(|_| "EVIDENCE_IO")
     }
 
-    pub(crate) fn view(&self) -> View {
+    pub fn view(&self) -> View {
         let call_summary = summarize_calls(&self.state.calls);
         let cost = call_summary.cost_figure();
         let cost_display = call_summary.cost_display();
@@ -434,7 +434,7 @@ impl SessionEvidence {
         Ok(session)
     }
 
-    pub(crate) fn start_session(
+    pub fn start_session(
         &mut self,
         session_id: &str,
         policy_version: u32,
@@ -464,7 +464,7 @@ impl SessionEvidence {
         Ok(self.view())
     }
 
-    pub(crate) fn terminate_session(&mut self, reason: &str, now_ms: u64) -> Result<View> {
+    pub fn terminate_session(&mut self, reason: &str, now_ms: u64) -> Result<View> {
         self.active_session()?;
         let reason = reason.trim();
         if reason.is_empty() || reason.chars().count() > 120 {
@@ -477,7 +477,7 @@ impl SessionEvidence {
         Ok(self.view())
     }
 
-    pub(crate) fn record_event(&mut self, input: EventInput) -> Result<View> {
+    pub fn record_event(&mut self, input: EventInput) -> Result<View> {
         validate_request_id(&input.request_id)?;
         if input.detail.chars().count() > 500 {
             return Err("EVIDENCE_DETAIL_INVALID");
@@ -533,7 +533,7 @@ impl SessionEvidence {
         Ok(self.view())
     }
 
-    pub(crate) fn record_call(
+    pub fn record_call(
         &mut self,
         request_id: &str,
         layer: EvidenceLayer,
@@ -560,7 +560,7 @@ impl SessionEvidence {
         Ok(call_id)
     }
 
-    pub(crate) fn trace(&self, request_id: &str) -> Result<TraceReport> {
+    pub fn trace(&self, request_id: &str) -> Result<TraceReport> {
         validate_request_id(request_id)?;
         let request_id = request_id.trim();
         let mut events: Vec<&EvidenceEvent> = self
@@ -629,7 +629,7 @@ impl SessionEvidence {
     }
 
     /// 加盐脱敏导出；观众身份以伪名替换，评论文本以长度占位替换。
-    pub(crate) fn export_redacted(
+    pub fn export_redacted(
         &self,
         salt: &str,
         request_id: Option<&str>,

@@ -1,0 +1,28 @@
+[package]
+name = "nai-studio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[package.metadata.nai]
+layer = "domain"
+
+[dependencies]
+nai-contracts.workspace = true
+nai-workbench-host = { path = "../nai-workbench-host" }
+nai-runtime-core = { path = "../nai-runtime-core" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+zeroize.workspace = true
+socket2 = "=0.6.5"
+httparse = "=1.10.1"
+tempfile.workspace = true
+
+[features]
+# 供桌面壳单测注入内存替身；生产构建不启用。
+test-support = []
+
+[lints]
+workspace = true

@@ -6,26 +6,26 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub(crate) type Result<T> = std::result::Result<T, &'static str>;
+pub type Result<T> = std::result::Result<T, &'static str>;
 
-pub(crate) const SCHEMA_VERSION: u32 = 1;
-pub(crate) const MAX_HISTORY: usize = 64;
+pub const SCHEMA_VERSION: u32 = 1;
+pub const MAX_HISTORY: usize = 64;
 
-pub(crate) const DEFAULT_MEDIA_LEASE_MS: u64 = 2_000;
-pub(crate) const DEFAULT_FAULT_GRACE_MS: u64 = 1_500;
-pub(crate) const DEFAULT_HUMAN_EXCEPTION_TIMEOUT_MS: u64 = 30_000;
-pub(crate) const DEFAULT_CALL_CAP: u64 = 200;
+pub const DEFAULT_MEDIA_LEASE_MS: u64 = 2_000;
+pub const DEFAULT_FAULT_GRACE_MS: u64 = 1_500;
+pub const DEFAULT_HUMAN_EXCEPTION_TIMEOUT_MS: u64 = 30_000;
+pub const DEFAULT_CALL_CAP: u64 = 200;
 
 // 注意：预检键名使用 `authorized` 而非 `authorization`：storage 的
 // `validate_no_plaintext_secrets` 会把任何非空的 `authorization` 键当成明文密钥拒绝写入
 // （`SAFETY_IO`），导致真实宿主上带预检报告的持久化全部失败。阻断码仍为
 // `SAFETY_AUTHORIZATION_REQUIRED`。
-pub(crate) const PREFLIGHT_ITEMS: [&str; 5] =
+pub const PREFLIGHT_ITEMS: [&str; 5] =
     ["clock", "route", "authorized", "content", "call-cap"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum FaultKind {
+pub enum FaultKind {
     ClockStopped,
     ModelHung,
     DatabaseLocked,
@@ -34,7 +34,7 @@ pub(crate) enum FaultKind {
 }
 
 impl FaultKind {
-    pub(crate) fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::ClockStopped => "clock-stopped",
             Self::ModelHung => "model-hung",
@@ -47,7 +47,7 @@ impl FaultKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum FallbackAction {
+pub enum FallbackAction {
     Skip,
     Fallback,
     End,
@@ -55,7 +55,7 @@ pub(crate) enum FallbackAction {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum OutputState {
+pub enum OutputState {
     #[default]
     Muted,
     Armed,
@@ -63,7 +63,7 @@ pub(crate) enum OutputState {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum RecoveryState {
+pub enum RecoveryState {
     #[default]
     Clear,
     Required,
@@ -72,7 +72,7 @@ pub(crate) enum RecoveryState {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum LifecycleState {
+pub enum LifecycleState {
     Running,
     Ended,
     HardDeadline,
@@ -80,28 +80,28 @@ pub(crate) enum LifecycleState {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum CallKind {
+pub enum CallKind {
     Single,
     Batch,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum CallStatus {
+pub enum CallStatus {
     Pending,
     Completed,
     Failed,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct SafetyPolicy {
-    pub(crate) media_lease_ms: u64,
-    pub(crate) fault_grace_ms: u64,
-    pub(crate) human_exception_timeout_ms: u64,
-    pub(crate) call_cap: u64,
-    pub(crate) on_timeout: FallbackAction,
-    pub(crate) on_budget_exhausted: FallbackAction,
-    pub(crate) batch_authorized: bool,
+pub struct SafetyPolicy {
+    pub media_lease_ms: u64,
+    pub fault_grace_ms: u64,
+    pub human_exception_timeout_ms: u64,
+    pub call_cap: u64,
+    pub on_timeout: FallbackAction,
+    pub on_budget_exhausted: FallbackAction,
+    pub batch_authorized: bool,
 }
 
 impl Default for SafetyPolicy {
@@ -132,19 +132,19 @@ impl SafetyPolicy {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct PreflightInput {
-    pub(crate) clock_valid: bool,
-    pub(crate) route_ready: bool,
-    pub(crate) authorized: bool,
-    pub(crate) content_available: bool,
-    pub(crate) call_cap_remaining: u64,
+pub struct PreflightInput {
+    pub clock_valid: bool,
+    pub route_ready: bool,
+    pub authorized: bool,
+    pub content_available: bool,
+    pub call_cap_remaining: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct PreflightReport {
-    pub(crate) checked_at_ms: u64,
-    pub(crate) passed: BTreeMap<String, bool>,
-    pub(crate) blocked: Vec<String>,
+pub struct PreflightReport {
+    pub checked_at_ms: u64,
+    pub passed: BTreeMap<String, bool>,
+    pub blocked: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,35 +162,35 @@ struct ActiveFault {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct SilenceRecord {
-    pub(crate) cause: String,
-    pub(crate) due_at_ms: u64,
-    pub(crate) applied_at_ms: u64,
-    pub(crate) latency_ms: u64,
+pub struct SilenceRecord {
+    pub cause: String,
+    pub due_at_ms: u64,
+    pub applied_at_ms: u64,
+    pub latency_ms: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct PendingException {
-    pub(crate) opened_at_ms: u64,
-    pub(crate) deadline_at_ms: u64,
+pub struct PendingException {
+    pub opened_at_ms: u64,
+    pub deadline_at_ms: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct OutcomeRecord {
-    pub(crate) trigger: String,
-    pub(crate) action: FallbackAction,
-    pub(crate) at_ms: u64,
+pub struct OutcomeRecord {
+    pub trigger: String,
+    pub action: FallbackAction,
+    pub at_ms: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct CallRecord {
-    pub(crate) call_id: u64,
-    pub(crate) purpose: String,
-    pub(crate) kind: CallKind,
-    pub(crate) status: CallStatus,
-    pub(crate) known_cost_micros: Option<u64>,
-    pub(crate) opened_at_ms: u64,
-    pub(crate) finished_at_ms: Option<u64>,
+pub struct CallRecord {
+    pub call_id: u64,
+    pub purpose: String,
+    pub kind: CallKind,
+    pub status: CallStatus,
+    pub known_cost_micros: Option<u64>,
+    pub opened_at_ms: u64,
+    pub finished_at_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -241,33 +241,33 @@ impl Default for Persisted {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct View {
-    pub(crate) schema_version: u32,
-    pub(crate) lifecycle: Option<LifecycleState>,
-    pub(crate) session_id: Option<String>,
-    pub(crate) policy: Option<SafetyPolicy>,
-    pub(crate) started_at_ms: Option<u64>,
-    pub(crate) hard_deadline_at_ms: Option<u64>,
-    pub(crate) preflight: Option<PreflightReport>,
-    pub(crate) output: OutputState,
-    pub(crate) lease_expires_at_ms: Option<u64>,
-    pub(crate) lease_epoch: u64,
-    pub(crate) recovery: RecoveryState,
-    pub(crate) active_fault: Option<FaultKind>,
-    pub(crate) silences: Vec<SilenceRecord>,
-    pub(crate) max_silence_latency_ms: u64,
-    pub(crate) pending_exception: Option<PendingException>,
-    pub(crate) outcomes: Vec<OutcomeRecord>,
-    pub(crate) last_outcome: Option<OutcomeRecord>,
-    pub(crate) calls_used: u64,
-    pub(crate) calls_failed: u64,
-    pub(crate) calls_unknown_cost: u64,
-    pub(crate) calls: Vec<CallRecord>,
-    pub(crate) batch_authorized: bool,
+pub struct View {
+    pub schema_version: u32,
+    pub lifecycle: Option<LifecycleState>,
+    pub session_id: Option<String>,
+    pub policy: Option<SafetyPolicy>,
+    pub started_at_ms: Option<u64>,
+    pub hard_deadline_at_ms: Option<u64>,
+    pub preflight: Option<PreflightReport>,
+    pub output: OutputState,
+    pub lease_expires_at_ms: Option<u64>,
+    pub lease_epoch: u64,
+    pub recovery: RecoveryState,
+    pub active_fault: Option<FaultKind>,
+    pub silences: Vec<SilenceRecord>,
+    pub max_silence_latency_ms: u64,
+    pub pending_exception: Option<PendingException>,
+    pub outcomes: Vec<OutcomeRecord>,
+    pub last_outcome: Option<OutcomeRecord>,
+    pub calls_used: u64,
+    pub calls_failed: u64,
+    pub calls_unknown_cost: u64,
+    pub calls: Vec<CallRecord>,
+    pub batch_authorized: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct UnattendedSafety {
+pub struct UnattendedSafety {
     state: Persisted,
 }
 
@@ -319,7 +319,7 @@ fn evaluate_preflight(input: &PreflightInput, now_ms: u64) -> PreflightReport {
 }
 
 impl UnattendedSafety {
-    pub(crate) fn open(value: Option<serde_json::Value>) -> Result<Self> {
+    pub fn open(value: Option<serde_json::Value>) -> Result<Self> {
         let Some(value) = value else {
             return Ok(Self::default());
         };
@@ -331,11 +331,11 @@ impl UnattendedSafety {
         Ok(Self { state })
     }
 
-    pub(crate) fn persist(&self) -> Result<serde_json::Value> {
+    pub fn persist(&self) -> Result<serde_json::Value> {
         serde_json::to_value(&self.state).map_err(|_| "SAFETY_IO")
     }
 
-    pub(crate) fn view(&self) -> View {
+    pub fn view(&self) -> View {
         let session = self.state.session.as_ref();
         let last_outcome = self.state.outcomes.last().cloned();
         let max_silence_latency_ms = self
@@ -452,7 +452,7 @@ impl UnattendedSafety {
     }
 
     /// 启动会话：五项预检任一不通过即拒绝且不进入运行态。
-    pub(crate) fn begin_session(
+    pub fn begin_session(
         &mut self,
         session_id: &str,
         policy: SafetyPolicy,
@@ -505,7 +505,7 @@ impl UnattendedSafety {
     }
 
     /// 显式武装公开输出；静音后必须先通过 `recover`，且每次武装递增 epoch。
-    pub(crate) fn arm_public_output(
+    pub fn arm_public_output(
         &mut self,
         verification: PreflightInput,
         now_ms: u64,
@@ -535,7 +535,7 @@ impl UnattendedSafety {
     }
 
     /// 心跳仅在租约尚未到期时续期；到期后不静默续命，交由静音路径处理。
-    pub(crate) fn heartbeat(&mut self, now_ms: u64) -> Result<View> {
+    pub fn heartbeat(&mut self, now_ms: u64) -> Result<View> {
         self.require_running()?;
         self.require_clock(now_ms)?;
         let session = self.session()?;
@@ -561,7 +561,7 @@ impl UnattendedSafety {
     }
 
     /// 注入故障；同一时刻已有更早到期故障时保留最早到期时刻。
-    pub(crate) fn report_fault(&mut self, kind: FaultKind, now_ms: u64) -> Result<View> {
+    pub fn report_fault(&mut self, kind: FaultKind, now_ms: u64) -> Result<View> {
         self.require_running()?;
         self.require_clock(now_ms)?;
         let session = self.session()?;
@@ -582,7 +582,7 @@ impl UnattendedSafety {
     }
 
     /// 发起人工例外等待；同一时刻只允许一笔待决例外。
-    pub(crate) fn open_human_exception(&mut self, now_ms: u64) -> Result<View> {
+    pub fn open_human_exception(&mut self, now_ms: u64) -> Result<View> {
         self.require_running()?;
         self.require_clock(now_ms)?;
         let session = self.session()?;
@@ -602,7 +602,7 @@ impl UnattendedSafety {
     }
 
     /// 推进时钟：按硬截止、租约到期、故障到期、人工例外到期的固定顺序处理。
-    pub(crate) fn tick(&mut self, now_ms: u64) -> Result<View> {
+    pub fn tick(&mut self, now_ms: u64) -> Result<View> {
         self.require_running()?;
         self.require_clock(now_ms)?;
         let session = self.session()?;
@@ -642,7 +642,7 @@ impl UnattendedSafety {
     }
 
     /// 静音后重新核验全部前提与 epoch；通过后仍保持静音，仅置为可显式武装。
-    pub(crate) fn recover(
+    pub fn recover(
         &mut self,
         verification: PreflightInput,
         epoch: u64,
@@ -676,7 +676,7 @@ impl UnattendedSafety {
     }
 
     /// 申请一次调用预算；批量须本场授权，付费重试一律拒绝，耗尽按预设出口处理。
-    pub(crate) fn spend_call(
+    pub fn spend_call(
         &mut self,
         purpose: &str,
         kind: CallKind,
@@ -730,7 +730,7 @@ impl UnattendedSafety {
     }
 
     /// 归集调用结果：分别累计失败次数与未知费用调用次数。
-    pub(crate) fn finish_call(
+    pub fn finish_call(
         &mut self,
         call_id: u64,
         status: CallStatus,

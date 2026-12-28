@@ -2,13 +2,13 @@
 //! playback receipts. No Tauri, WebView, audio device or model client dependency;
 //! the host supplies a monotonic clock and applies the effects after commit_grant.
 
-use crate::v561_avatar_stage::{AvatarStage, StageError, VisualClock};
+use crate::avatar_stage::{AvatarStage, StageError, VisualClock};
 use std::collections::VecDeque;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 /// Monotonic clock shared by host call sites; tests use explicit virtual durations.
-pub(crate) fn director_now() -> Duration {
+pub fn director_now() -> Duration {
     static ORIGIN: OnceLock<Instant> = OnceLock::new();
     ORIGIN.get_or_init(Instant::now).elapsed()
 }
@@ -16,7 +16,7 @@ pub(crate) fn director_now() -> Duration {
 /// Single source of P1 runtime policy defaults (V6.1 §6.2 / §6.4).
 /// Parameters belonging to later stages are introduced with their own packages.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct DirectorPolicy {
+pub struct DirectorPolicy {
     pub spoken_queue_limit: usize,
     pub reply_spacing: Duration,
     pub burst_limit: u32,
@@ -26,7 +26,7 @@ pub(crate) struct DirectorPolicy {
 }
 
 impl DirectorPolicy {
-    pub(crate) const DEFAULT: Self = Self {
+    pub const DEFAULT: Self = Self {
         spoken_queue_limit: 4,
         reply_spacing: Duration::from_secs(10),
         burst_limit: 3,
@@ -43,14 +43,14 @@ impl Default for DirectorPolicy {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DirectorTask {
+pub enum DirectorTask {
     AutoSocial,
     Narration,
     Reply,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PlaybackState {
+pub enum PlaybackState {
     Submitted,
     Playing,
     Partial,
@@ -59,7 +59,7 @@ pub(crate) enum PlaybackState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct DirectorRequest {
+pub struct DirectorRequest {
     pub request_id: u64,
     pub epoch: u64,
     pub task: DirectorTask,
@@ -70,7 +70,7 @@ pub(crate) struct DirectorRequest {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Permit {
+pub struct Permit {
     pub id: u64,
     pub request_id: u64,
     pub task: DirectorTask,
@@ -80,7 +80,7 @@ pub(crate) struct Permit {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct PlaybackReceipt {
+pub struct PlaybackReceipt {
     pub permit_id: u64,
     pub epoch: u64,
     pub state: PlaybackState,
@@ -89,7 +89,7 @@ pub(crate) struct PlaybackReceipt {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DirectorError {
+pub enum DirectorError {
     Muted,
     Takeover,
     Terminated,
@@ -104,7 +104,7 @@ pub(crate) enum DirectorError {
 }
 
 #[derive(Debug)]
-pub(crate) struct LiveDirector {
+pub struct LiveDirector {
     policy: DirectorPolicy,
     epoch: u64,
     next_permit: u64,
@@ -128,7 +128,7 @@ impl Default for LiveDirector {
 }
 
 impl LiveDirector {
-    pub(crate) fn new(policy: DirectorPolicy) -> Self {
+    pub fn new(policy: DirectorPolicy) -> Self {
         Self {
             policy,
             epoch: 1,
@@ -146,35 +146,35 @@ impl LiveDirector {
         }
     }
 
-    pub(crate) fn policy(&self) -> DirectorPolicy {
+    pub fn policy(&self) -> DirectorPolicy {
         self.policy
     }
 
-    pub(crate) fn epoch(&self) -> u64 {
+    pub fn epoch(&self) -> u64 {
         self.epoch
     }
 
-    pub(crate) fn active_permit(&self) -> Option<Permit> {
+    pub fn active_permit(&self) -> Option<Permit> {
         self.active
     }
 
-    pub(crate) fn last_played_sample(&self) -> Option<u64> {
+    pub fn last_played_sample(&self) -> Option<u64> {
         self.last_played_sample
     }
 
-    pub(crate) fn unknown_position(&self) -> bool {
+    pub fn unknown_position(&self) -> bool {
         self.unknown_position
     }
 
-    pub(crate) fn muted(&self) -> bool {
+    pub fn muted(&self) -> bool {
         self.muted
     }
 
-    pub(crate) fn takeover(&self) -> bool {
+    pub fn takeover(&self) -> bool {
         self.takeover
     }
 
-    pub(crate) fn main_protection_active(&self, now: Duration) -> bool {
+    pub fn main_protection_active(&self, now: Duration) -> bool {
         now < self.protection_until
     }
 
@@ -194,21 +194,21 @@ impl LiveDirector {
     }
 
     /// Safety controls always outrank ordinary arbitration and revoke the permit first.
-    pub(crate) fn set_muted(&mut self, muted: bool) {
+    pub fn set_muted(&mut self, muted: bool) {
         self.muted = muted;
         if muted {
             self.revoke_active();
         }
     }
 
-    pub(crate) fn set_takeover(&mut self, takeover: bool) {
+    pub fn set_takeover(&mut self, takeover: bool) {
         self.takeover = takeover;
         if takeover {
             self.revoke_active();
         }
     }
 
-    pub(crate) fn terminate(&mut self) {
+    pub fn terminate(&mut self) {
         self.terminated = true;
         self.revoke_active();
         self.interaction_at.clear();
@@ -216,7 +216,7 @@ impl LiveDirector {
     }
 
     /// A generation change invalidates every outstanding request and permit.
-    pub(crate) fn bump_epoch(&mut self) -> u64 {
+    pub fn bump_epoch(&mut self) -> u64 {
         self.revoke_active();
         self.epoch += 1;
         self.interaction_at.clear();
@@ -226,7 +226,7 @@ impl LiveDirector {
     }
 
     /// Pure arbitration query: no side effects, safe to call from readiness checks.
-    pub(crate) fn can_grant(
+    pub fn can_grant(
         &self,
         now: Duration,
         req: DirectorRequest,
@@ -287,7 +287,7 @@ impl LiveDirector {
 
     /// Records the single active permit. The host calls this only after a successful
     /// device start, so a failed synthesis never leaves a phantom permit.
-    pub(crate) fn commit_grant(
+    pub fn commit_grant(
         &mut self,
         now: Duration,
         req: DirectorRequest,
@@ -328,7 +328,7 @@ impl LiveDirector {
 
     /// Normalizes device receipts. Only a complete receipt with exact positive samples
     /// finishes a task; partial and unknown positions block automatic resumption.
-    pub(crate) fn settle(&mut self, receipt: PlaybackReceipt) -> Result<(), DirectorError> {
+    pub fn settle(&mut self, receipt: PlaybackReceipt) -> Result<(), DirectorError> {
         let Some(active) = self.active else {
             return Err(DirectorError::StaleReceipt);
         };
@@ -365,7 +365,7 @@ impl LiveDirector {
     /// Binds the committed permit to the frame/device clock of one AV task.
     /// The binding only succeeds for the active permit's epoch; any revocation or
     /// terminal receipt releases it so stale frames can never be accepted again.
-    pub(crate) fn bind_visual(
+    pub fn bind_visual(
         &mut self,
         permit_id: u64,
         clock: VisualClock,
@@ -383,16 +383,16 @@ impl LiveDirector {
     }
 
     /// Whether a frame/audio sample from `clock` still belongs to the one active AV task.
-    pub(crate) fn accepts_visual(&self, clock: VisualClock) -> bool {
+    pub fn accepts_visual(&self, clock: VisualClock) -> bool {
         !self.muted && !self.takeover && !self.terminated && self.stage.accepts(self.epoch, clock)
     }
 
-    pub(crate) fn bound_visual(&self) -> Option<VisualClock> {
+    pub fn bound_visual(&self) -> Option<VisualClock> {
         self.stage.bound().map(|(_, clock)| clock)
     }
 
     /// Bounded spoken-review admission, shared by the inbox clock and director.
-    pub(crate) fn spoken_admission_open(&self, pending: usize) -> bool {
+    pub fn spoken_admission_open(&self, pending: usize) -> bool {
         pending < self.policy.spoken_queue_limit
     }
 }

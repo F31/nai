@@ -30,7 +30,7 @@ static NEXT_ID: AtomicU32 = AtomicU32::new(1);
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Address {
+pub struct Address {
     port: u16,
 }
 
@@ -167,7 +167,7 @@ struct Viewer {
 }
 
 #[derive(Clone, Serialize)]
-pub(super) struct Comment {
+pub struct Comment {
     pub id: u32,
     pub content: String,
     nick: String,
@@ -206,8 +206,8 @@ impl Comment {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn pending(id: u32) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn pending(id: u32) -> Self {
         Self {
             id,
             content: "测试评论".into(),
@@ -251,7 +251,7 @@ struct StreamDisplay {
 }
 
 #[derive(Serialize)]
-pub(super) struct InboxRow {
+pub struct InboxRow {
     #[serde(flatten)]
     pub event: Comment,
     received_at_ms: Option<u64>,
@@ -262,7 +262,7 @@ pub(super) struct InboxRow {
 }
 
 #[derive(Clone, Copy, Default, Serialize)]
-pub(super) struct StreamStats {
+pub struct StreamStats {
     pub lines: u64,
     pub parsed: u64,
     pub connects: u64,
@@ -286,7 +286,7 @@ pub(super) struct StreamStats {
 /// (`settled=false`) are display-only by contract; only settled gifts may be
 /// thanked. Chat/enter/follow/like are consumed locally and rate-limited.
 #[derive(Clone, Copy, Serialize)]
-pub(super) struct StreamCaps {
+pub struct StreamCaps {
     pub chat: bool,
     pub gift: bool,
     pub gift_raw: bool,
@@ -297,7 +297,7 @@ pub(super) struct StreamCaps {
     pub super_chat: bool,
 }
 
-pub(super) const STREAM_CAPS: StreamCaps = StreamCaps {
+pub const STREAM_CAPS: StreamCaps = StreamCaps {
     chat: true,
     gift: true,
     gift_raw: false,
@@ -309,7 +309,7 @@ pub(super) const STREAM_CAPS: StreamCaps = StreamCaps {
 };
 
 #[derive(Clone, Default, Serialize)]
-pub(super) struct RoomState {
+pub struct RoomState {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub live: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -788,7 +788,7 @@ impl Inbox {
     }
 }
 
-pub(super) struct Bridge {
+pub struct Bridge {
     stop: Arc<AtomicBool>,
     inbox: Arc<Mutex<Inbox>>,
     direct: bool,
@@ -886,7 +886,7 @@ impl Bridge {
         Ok(bridge)
     }
 
-    pub(super) fn start_listener(
+    pub fn start_listener(
         listener: TcpListener,
         allow_social: bool,
     ) -> Result<Self, &'static str> {
@@ -927,8 +927,8 @@ impl Bridge {
     }
 
     /// In-memory bridge with queued comments, for bin-level tests only.
-    #[cfg(test)]
-    pub(super) fn test_bridge(pending: Vec<Comment>) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_bridge(pending: Vec<Comment>) -> Self {
         Self {
             stop: Arc::new(AtomicBool::new(false)),
             inbox: Arc::new(Mutex::new(Inbox {
@@ -1021,7 +1021,7 @@ impl Bridge {
     pub fn next_gifts(
         &self,
         now: Instant,
-        policy: &super::v561_gift_thanks::Policy,
+        policy: &crate::gift_thanks::Policy,
     ) -> Result<Vec<u32>, &'static str> {
         let mut inbox = self.inbox.lock().map_err(|_| "STATE_FAILED")?;
         inbox.prune(now);
@@ -1055,7 +1055,7 @@ impl Bridge {
                 return None;
             }
             event.gift()?;
-            let key = super::v561_viewer_memory::viewer_key(room, event.uid.as_deref()?);
+            let key = crate::viewer_memory::viewer_key(room, event.uid.as_deref()?);
             Some((event.id, key, event.social_occurred_ms?))
         }).collect())
     }
@@ -1071,7 +1071,7 @@ impl Bridge {
         let priority = |row: &Recent| {
             row.event.previous_activity.is_some_and(|activity| activity.gifts > 0)
                 || inbox.social_scope.as_ref().zip(row.event.uid.as_deref())
-                    .is_some_and(|((room, _), uid)| remembered(&super::v561_viewer_memory::viewer_key(room, uid)))
+                    .is_some_and(|((room, _), uid)| remembered(&crate::viewer_memory::viewer_key(room, uid)))
         };
         let joins = inbox.recent.iter().filter(|row| {
             row.event.join().is_some() && row.disposition.is_none() && !row.submitted
@@ -1444,7 +1444,7 @@ fn receive_stream_event(inbox: &mut Inbox, event: adapter::Envelope, now: Instan
             _ => inbox.adopt_stream_scope(room.to_owned(), generation),
         }
     }
-    let received = super::v561_viewer_memory::wall_time_ms();
+    let received = crate::viewer_memory::wall_time_ms();
     inbox.last_stream_event_ms = received;
     let now_ms = received.unwrap_or(0);
     let stamp = event.ts_ms(now_ms);

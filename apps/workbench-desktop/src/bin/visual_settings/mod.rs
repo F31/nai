@@ -1,4 +1,4 @@
-use super::v561_avatar_stage::{CropSetting, DEFAULT_FACE_RATIO, StageResources};
+use super::avatar_stage::{CropSetting, DEFAULT_FACE_RATIO, StageResources};
 use super::{Live, data_path, find_root, load, python_executable};
 use base64::Engine as _;
 use nai_foundation_sqlite::v561::{

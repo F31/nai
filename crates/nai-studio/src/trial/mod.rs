@@ -3,14 +3,14 @@ use nai_workbench_host::v561_audition::Controller;
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
-pub(super) struct Trial {
+pub struct Trial {
     pub epoch: u32,
     pub opened: bool,
     pub audio: Option<Controller>,
-    pub voice_memory: super::confirmed_faq::Memory,
+    pub voice_memory: crate::faq::Memory,
     pub semantic: Option<nai_runtime_core::foundation::Operation>,
     pub candidate: Option<Candidate>,
-    pub bridge: Option<super::v561_danmaku_bridge::Bridge>,
+    pub bridge: Option<crate::danmaku_bridge::Bridge>,
     pending_bridge_reply: Option<(u32, String)>,
     last_bridge_reply: Option<(u32, String, Instant)>,
     candidate_seq: u32,
@@ -19,11 +19,11 @@ pub(super) struct Trial {
     pending: Option<(u32, bool)>,
 }
 
-pub(super) struct Candidate {
+pub struct Candidate {
     pub id: u32,
     pub revision: u32,
     pub participant: String,
-    pub answer: super::confirmed_faq::Answer,
+    pub answer: crate::faq::Answer,
     pub expires: Instant,
     pub from_bridge: bool,
 }
@@ -33,7 +33,7 @@ impl Trial {
         &mut self,
         revision: u32,
         participant: String,
-        answer: super::confirmed_faq::Answer,
+        answer: crate::faq::Answer,
         now: Instant,
     ) -> Result<&Candidate, &'static str> {
         self.candidate_seq = self.candidate_seq.checked_add(1).ok_or("STATE_FAILED")?;
@@ -272,10 +272,10 @@ mod tests {
 mod candidate_tests {
     use super::*;
 
-    fn answer() -> super::super::confirmed_faq::Answer {
+    fn answer() -> crate::faq::Answer {
         let fixture = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(fixture.path(), br#"{"version":1,"revision":1,"entries":[{"question":"size","answer":"500 ml","confirmed":true}]}"#).unwrap();
-        let faq = super::super::confirmed_faq::load(fixture.path()).unwrap();
+        let faq = crate::faq::load(fixture.path()).unwrap();
         faq.answer("size", "", &Default::default()).unwrap()
     }
 

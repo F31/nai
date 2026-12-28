@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 #[derive(Debug, Deserialize)]
-pub(super) struct Envelope {
+pub struct Envelope {
     pub v: u8,
     pub id: String,
     #[serde(default)]
@@ -28,32 +28,32 @@ pub(super) struct Envelope {
 }
 
 #[derive(Debug, Deserialize)]
-pub(super) struct RoomRef {
+pub struct RoomRef {
     pub id: String,
     #[serde(default)]
     pub generation: Option<u32>,
 }
 
 #[derive(Debug, Deserialize)]
-pub(super) struct Actor {
+pub struct Actor {
     pub nick: String,
     #[serde(default)]
     pub uid: Option<String>,
 }
 
-pub(super) struct GiftData {
+pub struct GiftData {
     pub item: String,
     pub count: u32,
     pub value: Option<u64>,
     pub group: Option<String>,
 }
 
-pub(super) struct LiveStatus {
+pub struct LiveStatus {
     pub live: Option<bool>,
     pub name: Option<String>,
 }
 
-pub(super) const KNOWN_KINDS: [&str; 9] = [
+pub const KNOWN_KINDS: [&str; 9] = [
     "Chat",
     "Gift",
     "EnterRoom",

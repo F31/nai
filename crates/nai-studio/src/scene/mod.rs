@@ -8,9 +8,9 @@ use std::{
 const INVALID: &str = "SCENE_INVALID";
 const IO: &str = "SCENE_IO";
 const MAX_FILE_BYTES: u64 = 8192;
-pub(super) const MAX_SCENES: u8 = 8;
+pub const MAX_SCENES: u8 = 8;
 
-pub(super) fn file_name(slot: u8) -> Result<String, &'static str> {
+pub fn file_name(slot: u8) -> Result<String, &'static str> {
     match slot {
         1 => Ok("local-scene.json".into()),
         2..=MAX_SCENES => Ok(format!("local-scene-{slot}.json")),
@@ -20,7 +20,7 @@ pub(super) fn file_name(slot: u8) -> Result<String, &'static str> {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", tag = "action", deny_unknown_fields)]
-pub(super) enum Action {
+pub enum Action {
     List,
     Read {
         slot: u8,
@@ -39,13 +39,13 @@ pub(super) enum Action {
 }
 
 #[derive(Serialize)]
-pub(super) struct Summary {
+pub struct Summary {
     pub slot: u8,
     pub title: String,
 }
 
 #[derive(Default, Serialize)]
-pub(super) struct Response {
+pub struct Response {
     pub scenes: Vec<Summary>,
     pub selected: Option<u8>,
     pub draft: Option<Draft>,
@@ -53,7 +53,7 @@ pub(super) struct Response {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Draft {
+pub struct Draft {
     version: u32,
     pub title: String,
     pub script: String,

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Policy {
+pub struct Policy {
     priority_gifts: Vec<String>,
     ordinary: String,
     priority: String,
@@ -117,7 +117,7 @@ impl Policy {
 
     pub fn group_answer(
         &self,
-        events: &[&super::v561_danmaku_bridge::Comment],
+        events: &[&crate::danmaku_bridge::Comment],
     ) -> Result<String, &'static str> {
         let (nick, item, units) = events.first().and_then(|event| event.gift())
             .ok_or("BRIDGE_COMMENT_STALE")?;
@@ -140,7 +140,7 @@ impl Policy {
 
     pub fn welcome_answer(
         &self,
-        events: &[&super::v561_danmaku_bridge::Comment],
+        events: &[&crate::danmaku_bridge::Comment],
     ) -> Result<String, &'static str> {
         let first = events.first().and_then(|event| event.join()).ok_or("BRIDGE_COMMENT_STALE")?;
         if events.iter().any(|event| event.join().is_none()) {
@@ -152,7 +152,7 @@ impl Policy {
 
     pub fn follow_answer(
         &self,
-        events: &[&super::v561_danmaku_bridge::Comment],
+        events: &[&crate::danmaku_bridge::Comment],
     ) -> Result<String, &'static str> {
         let first = events.first().and_then(|event| event.follow()).ok_or("BRIDGE_COMMENT_STALE")?;
         if events.iter().any(|event| event.follow().is_none()) {

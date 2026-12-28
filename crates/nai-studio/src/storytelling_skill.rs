@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub(crate) const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 1;
 
 const DEFAULT_PARAGRAPH_MIN_SECS: u32 = 20;
 const DEFAULT_PARAGRAPH_MAX_SECS: u32 = 40;
@@ -25,7 +25,7 @@ const MAX_SAVED_BYTES: usize = 180_000;
 type Result<T> = std::result::Result<T, &'static str>;
 
 /// 生成端口：只产出候选文本，不接触存储、许可或设备。
-pub(crate) trait StoryGenerator {
+pub trait StoryGenerator {
     fn outline(&mut self, topic: &str, version: u64) -> Result<Vec<String>>;
     fn paragraph(
         &mut self,
@@ -37,7 +37,7 @@ pub(crate) trait StoryGenerator {
 }
 
 /// 存储端口：CAS 写入与显式回滚。
-pub(crate) trait StoryStore {
+pub trait StoryStore {
     fn load(&self) -> Result<Option<serde_json::Value>>;
     fn save_if_revision(
         &mut self,
@@ -46,13 +46,14 @@ pub(crate) trait StoryStore {
     ) -> Result<serde_json::Value>;
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Default)]
-pub(crate) struct MemoryStoryStore {
+pub struct MemoryStoryStore {
+    #[cfg_attr(not(test), allow(dead_code))]
     value: Option<serde_json::Value>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl StoryStore for MemoryStoryStore {
     fn load(&self) -> Result<Option<serde_json::Value>> {
         Ok(self.value.clone())
@@ -73,7 +74,7 @@ impl StoryStore for MemoryStoryStore {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Config {
+pub struct Config {
     pub paragraph_min_secs: u32,
     pub paragraph_max_secs: u32,
     pub sentence_min_secs: u32,
@@ -94,7 +95,7 @@ impl Default for Config {
 }
 
 impl Config {
-    pub(crate) fn normalize(&self) -> Result<()> {
+    pub fn normalize(&self) -> Result<()> {
         if self.chars_per_second == 0
             || self.paragraph_min_secs == 0
             || self.paragraph_min_secs > self.paragraph_max_secs
@@ -111,7 +112,7 @@ impl Config {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Paragraph {
+pub struct Paragraph {
     pub index: usize,
     pub sentences: Vec<String>,
     pub duration_secs: u32,
@@ -120,7 +121,7 @@ pub(crate) struct Paragraph {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct PlayRecord {
+pub struct PlayRecord {
     pub branch_id: String,
     pub version: u64,
     pub paragraph_index: usize,
@@ -130,7 +131,7 @@ pub(crate) struct PlayRecord {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Branch {
+pub struct Branch {
     pub id: String,
     pub version: u64,
     pub origin: String,
@@ -142,7 +143,7 @@ pub(crate) struct Branch {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Vote {
+pub struct Vote {
     pub platform: String,
     pub room: String,
     pub uid: String,
@@ -152,7 +153,7 @@ pub(crate) struct Vote {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Prefetch {
+pub struct Prefetch {
     pub branch_id: String,
     pub version: u64,
     pub paragraph_index: usize,
@@ -162,7 +163,7 @@ pub(crate) struct Prefetch {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct InFlight {
+pub struct InFlight {
     pub request_id: u64,
     pub branch_id: String,
     pub version: u64,
@@ -213,7 +214,7 @@ impl Default for StoryState {
 
 /// 只读视图，供宿主与 UI 展示；不暴露可变状态。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct View {
+pub struct View {
     pub topic: String,
     pub version: u64,
     pub active_branch: Option<String>,
@@ -228,18 +229,18 @@ pub(crate) struct View {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum VoteOutcome {
+pub enum VoteOutcome {
     Adopted { branch_id: String },
     Kept { reason: &'static str },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FallbackDecision {
+pub enum FallbackDecision {
     UseAuthorizedFallback,
     EndGracefully,
 }
 
-pub(crate) struct StorySkill<G: StoryGenerator, S: StoryStore> {
+pub struct StorySkill<G: StoryGenerator, S: StoryStore> {
     generator: G,
     store: S,
     expected: Option<serde_json::Value>,
@@ -247,7 +248,7 @@ pub(crate) struct StorySkill<G: StoryGenerator, S: StoryStore> {
 }
 
 impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
-    pub(crate) fn open(config: Config, generator: G, store: S) -> Result<Self> {
+    pub fn open(config: Config, generator: G, store: S) -> Result<Self> {
         config.normalize()?;
         let expected = store.load()?;
         let state = match &expected {
@@ -322,7 +323,7 @@ impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
         }
     }
 
-    pub(crate) fn view(&self) -> View {
+    pub fn view(&self) -> View {
         let s = &self.state.snapshot;
         View {
             topic: s.topic.clone(),
@@ -339,7 +340,7 @@ impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
         }
     }
 
-    pub(crate) fn set_config(&mut self, config: Config) -> Result<View> {
+    pub fn set_config(&mut self, config: Config) -> Result<View> {
         config.normalize()?;
         self.state.snapshot.config = config;
         self.commit_snapshot()?;
@@ -347,12 +348,12 @@ impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
     }
 
     /// 以主题建立首分支并激活；重复调用会撤销旧分支，保留全部已播历史。
-    pub(crate) fn start_topic(&mut self, topic: &str, now_ms: u64) -> Result<View> {
+    pub fn start_topic(&mut self, topic: &str, now_ms: u64) -> Result<View> {
         self.new_top_branch(topic, "topic", now_ms, true)
     }
 
     /// 采纳点题：生成一个未激活的候选分支供本轮投票，当前活跃分支继续播出。
-    pub(crate) fn propose_prompt(&mut self, prompt: &str, now_ms: u64) -> Result<View> {
+    pub fn propose_prompt(&mut self, prompt: &str, now_ms: u64) -> Result<View> {
         if self.state.snapshot.active_branch.is_none() {
             return Err("STORY_NOT_STARTED");
         }
@@ -429,7 +430,7 @@ impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
         s.in_flight.clear();
     }
 
-    pub(crate) fn begin_vote_round(&mut self, closes_at_ms: u64, now_ms: u64) -> Result<View> {
+    pub fn begin_vote_round(&mut self, closes_at_ms: u64, now_ms: u64) -> Result<View> {
         if closes_at_ms <= now_ms {
             return Err("STORY_VOTE_WINDOW_INVALID");
         }
@@ -445,7 +446,7 @@ impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
     }
 
     /// 仅接受平台、房间、UID 齐备的可靠身份；同身份改票覆盖旧票。
-    pub(crate) fn cast_vote(
+    pub fn cast_vote(
         &mut self,
         platform: &str,
         room: &str,
@@ -490,7 +491,7 @@ impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
         Ok(self.view())
     }
 
-    pub(crate) fn resolve_vote(&mut self, now_ms: u64) -> Result<VoteOutcome> {
+    pub fn resolve_vote(&mut self, now_ms: u64) -> Result<VoteOutcome> {
         let s = &self.state.snapshot;
         let closes = s.vote_closes_at_ms.ok_or("STORY_VOTE_NOT_OPEN")?;
         if now_ms < closes {
@@ -554,7 +555,7 @@ impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
     }
 
     /// 撤销指定分支并递增版本；已播历史保留，旧预取与在途请求失效。
-    pub(crate) fn revoke_branch(&mut self, branch_id: &str, now_ms: u64) -> Result<View> {
+    pub fn revoke_branch(&mut self, branch_id: &str, now_ms: u64) -> Result<View> {
         if !self.state.snapshot.branches.contains_key(branch_id) {
             return Err("STORY_NOT_FOUND");
         }
@@ -577,7 +578,7 @@ impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
     }
 
     /// 撤销当前活跃分支并递增版本；已播历史保留，旧预取与在途请求失效。
-    pub(crate) fn revoke_active(&mut self, now_ms: u64) -> Result<View> {
+    pub fn revoke_active(&mut self, now_ms: u64) -> Result<View> {
         let current = self
             .state
             .snapshot
@@ -598,7 +599,7 @@ impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
     }
 
     /// 登记一个绑定分支版本的在途生成请求；用于演示迟到结果的零出声判据。
-    pub(crate) fn request_paragraph(&mut self) -> Result<u64> {
+    pub fn request_paragraph(&mut self) -> Result<u64> {
         let (branch_id, version, paragraph_index) = {
             let (branch_id, version, branch) = self.active()?;
             if branch.paragraphs.len() >= MAX_PARAGRAPHS {
@@ -620,7 +621,7 @@ impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
     }
 
     /// 在途结果回传：版本过期或分支已撤销时直接丢弃（Ok(None)），绝不进入播放或历史。
-    pub(crate) fn submit_paragraph(
+    pub fn submit_paragraph(
         &mut self,
         request_id: u64,
         branch_id: &str,
@@ -698,7 +699,7 @@ impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
     }
 
     /// 按主题与分支版本向生成端口请求新段落；逐段审查通过后才可进入预取。
-    pub(crate) fn generate_paragraph(&mut self, now_ms: u64) -> Result<Paragraph> {
+    pub fn generate_paragraph(&mut self, now_ms: u64) -> Result<Paragraph> {
         let (branch_id, version, index, item) = {
             let (branch_id, version, branch) = self.active()?;
             if branch.paragraphs.len() >= MAX_PARAGRAPHS {
@@ -753,7 +754,7 @@ impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
     }
 
     /// 绑定当前活跃分支版本建立唯一预取槽；分支切换会自动清空。
-    pub(crate) fn prepare_prefetch(&mut self) -> Result<Option<Prefetch>> {
+    pub fn prepare_prefetch(&mut self) -> Result<Option<Prefetch>> {
         let (branch_id, version, branch) = self.active()?;
         let paragraph_index = branch.paragraphs.len().saturating_sub(1);
         let paragraph = branch
@@ -773,7 +774,7 @@ impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
     }
 
     /// 出声前复检预取槽；旧分支或旧版本返回 None 且不产生播放候选。
-    pub(crate) fn take_prefetch(
+    pub fn take_prefetch(
         &mut self,
         branch_id: &str,
         version: u64,
@@ -809,7 +810,7 @@ impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
         }
     }
 
-    pub(crate) fn commit_played(
+    pub fn commit_played(
         &mut self,
         branch_id: &str,
         version: u64,
@@ -843,7 +844,7 @@ impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
     }
 
     /// 额度耗尽或生成失败：只转入已授权备用内容或有界收尾；本模块不持有事实库写入端口。
-    pub(crate) fn fallback_on_failure(
+    pub fn fallback_on_failure(
         &mut self,
         reason: &str,
         has_authorized_fallback: bool,
@@ -862,7 +863,7 @@ impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
         })
     }
 
-    pub(crate) fn rollback(&mut self) -> Result<View> {
+    pub fn rollback(&mut self) -> Result<View> {
         let previous = self.state.previous.take().ok_or("STORY_NO_ROLLBACK")?;
         self.state.snapshot = *previous;
         self.state.revision = self.state.revision.saturating_add(1);

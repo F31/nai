@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", tag = "action", deny_unknown_fields)]
-pub(in super::super) enum Action {
+pub enum Action {
     Status,
     Enable,
     EnablePlayback,
@@ -19,7 +19,7 @@ pub(in super::super) enum Action {
 }
 
 #[derive(Serialize)]
-pub(in super::super) struct Status {
+pub struct Status {
     enabled: bool,
     generation: u32,
     last_event: u32,
@@ -36,7 +36,7 @@ struct Candidate {
 }
 
 #[derive(Default)]
-pub(in super::super) struct Drill {
+pub struct Drill {
     generation: u32,
     expires: Option<Instant>,
     last_event: u32,
@@ -45,7 +45,7 @@ pub(in super::super) struct Drill {
 }
 
 impl Drill {
-    pub(in super::super) fn disable(&mut self) {
+    pub fn disable(&mut self) {
         self.expires = None;
         self.playback_round = None;
         self.clear_candidate();
@@ -59,7 +59,7 @@ impl Drill {
         }
     }
 
-    pub(in super::super) fn check_round(&mut self, round: u64) {
+    pub fn check_round(&mut self, round: u64) {
         if self
             .playback_round
             .is_some_and(|expected| expected != round)
@@ -81,7 +81,7 @@ impl Drill {
         }
     }
 
-    pub(in super::super) fn status(&mut self, now: Instant) -> Status {
+    pub fn status(&mut self, now: Instant) -> Status {
         self.prune(now);
         Status {
             enabled: self.expires.is_some(),
@@ -96,7 +96,7 @@ impl Drill {
         }
     }
 
-    pub(in super::super) fn enable(
+    pub fn enable(
         &mut self,
         now: Instant,
         playback_round: Option<u64>,
@@ -109,7 +109,7 @@ impl Drill {
         Ok(self.status(now))
     }
 
-    pub(in super::super) fn submit(
+    pub fn submit(
         &mut self,
         generation: u32,
         id: u32,

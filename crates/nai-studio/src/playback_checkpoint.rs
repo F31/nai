@@ -5,13 +5,13 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub(crate) type Result<T> = std::result::Result<T, &'static str>;
+pub type Result<T> = std::result::Result<T, &'static str>;
 
-pub(crate) const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum CheckpointState {
+pub enum CheckpointState {
     Submitted,
     Playing,
     Partial,
@@ -20,7 +20,7 @@ pub(crate) enum CheckpointState {
 }
 
 impl CheckpointState {
-    pub(crate) fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Submitted => "submitted",
             Self::Playing => "playing",
@@ -33,7 +33,7 @@ impl CheckpointState {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum CrashPoint {
+pub enum CrashPoint {
     PendingSynthesis,
     SynthesizedNotPlayed,
     AfterFirstSample,
@@ -42,30 +42,30 @@ pub(crate) enum CrashPoint {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum UnknownDisposition {
+pub enum UnknownDisposition {
     ExplicitDiscard,
     ExplicitCompleteAfterVerification,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct TaskRecord {
-    pub(crate) task_id: String,
-    pub(crate) epoch: u64,
-    pub(crate) expected_samples: u64,
-    pub(crate) last_played_sample: u64,
-    pub(crate) state: CheckpointState,
-    pub(crate) synthesized: bool,
-    pub(crate) prefetch_cancelled: bool,
-    pub(crate) updated_at_ms: u64,
+pub struct TaskRecord {
+    pub task_id: String,
+    pub epoch: u64,
+    pub expected_samples: u64,
+    pub last_played_sample: u64,
+    pub state: CheckpointState,
+    pub synthesized: bool,
+    pub prefetch_cancelled: bool,
+    pub updated_at_ms: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct ClearedRecord {
-    pub(crate) task_id: String,
-    pub(crate) epoch: u64,
-    pub(crate) reason: String,
-    pub(crate) last_played_sample: u64,
-    pub(crate) at_ms: u64,
+pub struct ClearedRecord {
+    pub task_id: String,
+    pub epoch: u64,
+    pub reason: String,
+    pub last_played_sample: u64,
+    pub at_ms: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,17 +81,17 @@ struct Persisted {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct View {
-    pub(crate) schema_version: u32,
-    pub(crate) active: Vec<TaskRecord>,
-    pub(crate) cleared: Vec<ClearedRecord>,
-    pub(crate) dispositions: Vec<ClearedRecord>,
-    pub(crate) committed_tx_count: usize,
-    pub(crate) restart_epoch: u64,
+pub struct View {
+    pub schema_version: u32,
+    pub active: Vec<TaskRecord>,
+    pub cleared: Vec<ClearedRecord>,
+    pub dispositions: Vec<ClearedRecord>,
+    pub committed_tx_count: usize,
+    pub restart_epoch: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct PlaybackCheckpoint {
+pub struct PlaybackCheckpoint {
     state: Persisted,
 }
 
@@ -111,7 +111,7 @@ fn tx_key(task_id: &str, epoch: u64) -> String {
 }
 
 impl PlaybackCheckpoint {
-    pub(crate) fn open(value: Option<serde_json::Value>) -> Result<Self> {
+    pub fn open(value: Option<serde_json::Value>) -> Result<Self> {
         let Some(value) = value else {
             return Ok(Self::default());
         };
@@ -123,7 +123,7 @@ impl PlaybackCheckpoint {
         Ok(Self { state })
     }
 
-    pub(crate) fn persist(&self) -> Result<serde_json::Value> {
+    pub fn persist(&self) -> Result<serde_json::Value> {
         serde_json::to_value(&self.state).map_err(|_| "CHECKPOINT_IO")
     }
 
@@ -147,7 +147,7 @@ impl PlaybackCheckpoint {
         Ok(record)
     }
 
-    pub(crate) fn prepare(
+    pub fn prepare(
         &mut self,
         task_id: &str,
         epoch: u64,
@@ -187,7 +187,7 @@ impl PlaybackCheckpoint {
         Ok(self.view())
     }
 
-    pub(crate) fn synthesized(&mut self, task_id: &str, epoch: u64, now_ms: u64) -> Result<View> {
+    pub fn synthesized(&mut self, task_id: &str, epoch: u64, now_ms: u64) -> Result<View> {
         let record = self.active_mut(task_id, epoch)?;
         if record.state != CheckpointState::Submitted {
             return Err("CHECKPOINT_STATE_CONFLICT");
@@ -197,7 +197,7 @@ impl PlaybackCheckpoint {
         Ok(self.view())
     }
 
-    pub(crate) fn sample(
+    pub fn sample(
         &mut self,
         task_id: &str,
         epoch: u64,
@@ -225,7 +225,7 @@ impl PlaybackCheckpoint {
     }
 
     /// 设备终态回执：仅正采样数与预期一致时提交 Complete；重复回执事务幂等。
-    pub(crate) fn device_complete(
+    pub fn device_complete(
         &mut self,
         task_id: &str,
         epoch: u64,
@@ -274,7 +274,7 @@ impl PlaybackCheckpoint {
     }
 
     /// 注入四类崩溃点并执行确定性归位；清退、Partial、Unknown 均不得自动续播。
-    pub(crate) fn crash(&mut self, task_id: &str, point: CrashPoint, now_ms: u64) -> Result<View> {
+    pub fn crash(&mut self, task_id: &str, point: CrashPoint, now_ms: u64) -> Result<View> {
         let record = self.active_mut(
             task_id,
             self.state.active.get(task_id).map_or(0, |r| r.epoch),
@@ -305,7 +305,7 @@ impl PlaybackCheckpoint {
     }
 
     /// 重启恢复：清退未出声任务，其余保持 Partial/Unknown 并 immobilize 旧 epoch。
-    pub(crate) fn restart(&mut self, now_ms: u64) -> Result<View> {
+    pub fn restart(&mut self, now_ms: u64) -> Result<View> {
         let ids: Vec<String> = self.state.active.keys().cloned().collect();
         for id in ids {
             let Some(record) = self.state.active.get(&id) else {
@@ -339,7 +339,7 @@ impl PlaybackCheckpoint {
     }
 
     /// 未知状态必须由操作员显式处置；未经验证不得升级为 Complete。
-    pub(crate) fn resolve_unknown(
+    pub fn resolve_unknown(
         &mut self,
         task_id: &str,
         disposition: UnknownDisposition,
@@ -411,7 +411,7 @@ impl PlaybackCheckpoint {
         Ok(self.view())
     }
 
-    pub(crate) fn cancel(&mut self, task_id: &str, now_ms: u64) -> Result<View> {
+    pub fn cancel(&mut self, task_id: &str, now_ms: u64) -> Result<View> {
         let record = self
             .state
             .active
@@ -430,7 +430,7 @@ impl PlaybackCheckpoint {
         Ok(self.view())
     }
 
-    pub(crate) fn view(&self) -> View {
+    pub fn view(&self) -> View {
         View {
             schema_version: SCHEMA_VERSION,
             active: self.state.active.values().cloned().collect(),

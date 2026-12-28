@@ -5,15 +5,15 @@
 
 use serde::{Deserialize, Serialize};
 
-pub(crate) const DEFAULT_FACE_RATIO: f64 = 2.0;
-pub(crate) const MIN_FACE_RATIO: f64 = 1.5;
-pub(crate) const MAX_FACE_RATIO: f64 = 4.0;
-pub(crate) const CROP_INVALID: &str = "PORTRAIT_CROP_INVALID";
+pub const DEFAULT_FACE_RATIO: f64 = 2.0;
+pub const MIN_FACE_RATIO: f64 = 1.5;
+pub const MAX_FACE_RATIO: f64 = 4.0;
+pub const CROP_INVALID: &str = "PORTRAIT_CROP_INVALID";
 
 /// 肖像裁剪比例（面部区域放大倍率）。与 `v561_avatar_worker::Config` 的
 /// `face_ratio` 校验保持同一闭区间 `[1.5, 4.0]`，只接受有限数值。
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct CropSetting {
+pub struct CropSetting {
     pub face_ratio: f64,
 }
 
@@ -26,7 +26,7 @@ impl Default for CropSetting {
 }
 
 impl CropSetting {
-    pub(crate) fn new(face_ratio: f64) -> Result<Self, &'static str> {
+    pub fn new(face_ratio: f64) -> Result<Self, &'static str> {
         if !face_ratio.is_finite() || !(MIN_FACE_RATIO..=MAX_FACE_RATIO).contains(&face_ratio) {
             return Err(CROP_INVALID);
         }
@@ -37,7 +37,7 @@ impl CropSetting {
 /// 五项资源事实的闭世界：模型权重、Wav2Vec2 权重、运行环境、视频工作进程、肖像。
 /// `blocker` 按固定顺序返回首个缺失项的稳定阻断码。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct StageResources {
+pub struct StageResources {
     pub model_ready: bool,
     pub wav2vec_ready: bool,
     pub runtime_error: Option<&'static str>,
@@ -46,7 +46,7 @@ pub(crate) struct StageResources {
 }
 
 impl StageResources {
-    pub(crate) fn blocker(&self) -> Option<&'static str> {
+    pub fn blocker(&self) -> Option<&'static str> {
         if !self.model_ready {
             return Some("MODEL_MISSING");
         }
@@ -65,14 +65,14 @@ impl StageResources {
 
 /// 音画任务关联的帧与设备时钟：已备内容轮次、会话代次与请求序号。
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
-pub(crate) struct VisualClock {
+pub struct VisualClock {
     pub round: u64,
     pub epoch: u64,
     pub request_sequence: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum StageError {
+pub enum StageError {
     NoPermit,
     StalePermit,
     InvalidVisual,
@@ -81,7 +81,7 @@ pub(crate) enum StageError {
 }
 
 impl StageError {
-    pub(crate) fn code(self) -> &'static str {
+    pub fn code(self) -> &'static str {
         match self {
             Self::NoPermit => "VISUAL_NO_PERMIT",
             Self::StalePermit => "VISUAL_STALE_PERMIT",
@@ -101,12 +101,12 @@ struct BoundVisual {
 /// 单一播放许可与音画任务的一对一绑定：同任务只能有一个帧/设备时钟，
 /// 释放或代次变更后旧时钟一律不再被接受。
 #[derive(Debug, Default)]
-pub(crate) struct AvatarStage {
+pub struct AvatarStage {
     bound: Option<BoundVisual>,
 }
 
 impl AvatarStage {
-    pub(crate) fn bind(&mut self, permit_id: u64, clock: VisualClock) -> Result<(), StageError> {
+    pub fn bind(&mut self, permit_id: u64, clock: VisualClock) -> Result<(), StageError> {
         if clock.round == 0 {
             return Err(StageError::InvalidVisual);
         }
@@ -124,7 +124,7 @@ impl AvatarStage {
         Ok(())
     }
 
-    pub(crate) fn release(&mut self, permit_id: u64) {
+    pub fn release(&mut self, permit_id: u64) {
         if self
             .bound
             .is_some_and(|bound| bound.permit_id == permit_id)
@@ -134,16 +134,16 @@ impl AvatarStage {
     }
 
     /// 只有绑定任务的时钟与当前代次完全一致才接受该帧/音频。
-    pub(crate) fn accepts(&self, epoch: u64, clock: VisualClock) -> bool {
+    pub fn accepts(&self, epoch: u64, clock: VisualClock) -> bool {
         self.bound
             .is_some_and(|bound| bound.clock == clock && bound.clock.epoch == epoch)
     }
 
-    pub(crate) fn bound(&self) -> Option<(u64, VisualClock)> {
+    pub fn bound(&self) -> Option<(u64, VisualClock)> {
         self.bound.map(|bound| (bound.permit_id, bound.clock))
     }
 
-    pub(crate) fn is_bound(&self) -> bool {
+    pub fn is_bound(&self) -> bool {
         self.bound.is_some()
     }
 }

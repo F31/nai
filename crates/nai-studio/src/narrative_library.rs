@@ -11,8 +11,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) const SCHEMA_VERSION: u32 = 1;
-pub(crate) const NARRATION_SENTENCE_LIMIT: usize = 64;
+pub const SCHEMA_VERSION: u32 = 1;
+pub const NARRATION_SENTENCE_LIMIT: usize = 64;
 
 const MAX_REFERENCES: usize = 8;
 const MAX_ENTRIES: usize = 2000;
@@ -24,7 +24,7 @@ const MAX_SAVED_BYTES: usize = 180_000;
 type Result<T> = std::result::Result<T, &'static str>;
 
 /// 存储端口：CAS 写入与显式回滚，核心状态机不关心底层实现。
-pub(crate) trait LibraryStore {
+pub trait LibraryStore {
     fn load(&self) -> Result<Option<serde_json::Value>>;
     fn save_if_revision(
         &mut self,
@@ -35,7 +35,7 @@ pub(crate) trait LibraryStore {
 
 #[cfg(test)]
 #[derive(Default)]
-pub(crate) struct MemoryStore {
+pub struct MemoryStore {
     value: Option<serde_json::Value>,
 }
 
@@ -60,7 +60,7 @@ impl LibraryStore for MemoryStore {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum Selection {
+pub enum Selection {
     Sequential,
     #[default]
     RandomWithoutReplacement,
@@ -69,7 +69,7 @@ pub(crate) enum Selection {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum OnExhaustion {
+pub enum OnExhaustion {
     Rotate,
     #[default]
     End,
@@ -77,7 +77,7 @@ pub(crate) enum OnExhaustion {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct LibraryConfig {
+pub struct LibraryConfig {
     pub selection: Selection,
     pub on_exhaustion: OnExhaustion,
     pub default_weight: u32,
@@ -94,7 +94,7 @@ impl Default for LibraryConfig {
 }
 
 impl LibraryConfig {
-    pub(crate) fn normalize(&self) -> Result<()> {
+    pub fn normalize(&self) -> Result<()> {
         if !(1..=100).contains(&self.default_weight) {
             return Err("NARRATIVE_CONFIG_INVALID");
         }
@@ -104,14 +104,14 @@ impl LibraryConfig {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Reference {
+pub struct Reference {
     pub path: PathBuf,
     pub authorized_until_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Entry {
+pub struct Entry {
     pub content_id: String,
     pub sources: Vec<PathBuf>,
     pub weight: u32,
@@ -120,7 +120,7 @@ pub(crate) struct Entry {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct PlayRecord {
+pub struct PlayRecord {
     pub content_id: String,
     pub round: u32,
     pub sentence_index: usize,
@@ -129,7 +129,7 @@ pub(crate) struct PlayRecord {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Checkpoint {
+pub struct Checkpoint {
     pub content_id: String,
     pub version: String,
     pub round: u32,
@@ -180,7 +180,7 @@ impl Default for LibraryState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct Candidate {
+pub struct Candidate {
     pub content_id: String,
     pub version: String,
     pub path: PathBuf,
@@ -191,7 +191,7 @@ pub(crate) struct Candidate {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct ReferenceView {
+pub struct ReferenceView {
     pub path: PathBuf,
     pub authorized_until_ms: Option<u64>,
     pub status: Option<&'static str>,
@@ -199,7 +199,7 @@ pub(crate) struct ReferenceView {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct CatalogView {
+pub struct CatalogView {
     pub config: LibraryConfig,
     pub references: Vec<ReferenceView>,
     pub entries: usize,
@@ -212,7 +212,7 @@ pub(crate) struct CatalogView {
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
-pub(crate) enum Request {
+pub enum Request {
     List,
     SetConfig {
         config: LibraryConfig,
@@ -233,14 +233,14 @@ pub(crate) enum Request {
     ClearUnknown,
 }
 
-pub(crate) struct NarrativeLibrary<S: LibraryStore> {
+pub struct NarrativeLibrary<S: LibraryStore> {
     store: S,
     expected: Option<serde_json::Value>,
     state: LibraryState,
 }
 
 impl<S: LibraryStore> NarrativeLibrary<S> {
-    pub(crate) fn open(store: S) -> Result<Self> {
+    pub fn open(store: S) -> Result<Self> {
         let expected = store.load()?;
         let state = match &expected {
             None => LibraryState::default(),
@@ -286,7 +286,7 @@ impl<S: LibraryStore> NarrativeLibrary<S> {
             .is_none_or(|until| now_ms < until)
     }
 
-    pub(crate) fn set_config(&mut self, config: LibraryConfig) -> Result<CatalogView> {
+    pub fn set_config(&mut self, config: LibraryConfig) -> Result<CatalogView> {
         config.normalize()?;
         self.state.previous = Some(Box::new(self.snapshot()));
         self.state.revision += 1;
@@ -295,7 +295,7 @@ impl<S: LibraryStore> NarrativeLibrary<S> {
         Ok(self.catalog(0))
     }
 
-    pub(crate) fn add_reference(
+    pub fn add_reference(
         &mut self,
         path: PathBuf,
         authorized_until_ms: Option<u64>,
@@ -338,7 +338,7 @@ impl<S: LibraryStore> NarrativeLibrary<S> {
         self.refresh(now_ms)
     }
 
-    pub(crate) fn remove_reference(&mut self, path: &Path, now_ms: u64) -> Result<CatalogView> {
+    pub fn remove_reference(&mut self, path: &Path, now_ms: u64) -> Result<CatalogView> {
         let before = self.state.snapshot.references.len();
         self.state
             .snapshot
@@ -354,7 +354,7 @@ impl<S: LibraryStore> NarrativeLibrary<S> {
     }
 
     /// UI04 素材失效重定位：只改引用路径，不复制目录、不改动文件内容。
-    pub(crate) fn relocate_reference(
+    pub fn relocate_reference(
         &mut self,
         from: &Path,
         to: PathBuf,
@@ -392,7 +392,7 @@ impl<S: LibraryStore> NarrativeLibrary<S> {
     }
 
     /// 复检授权目录并重建可播条目，保留已播历史与断点。
-    pub(crate) fn refresh(&mut self, now_ms: u64) -> Result<CatalogView> {
+    pub fn refresh(&mut self, now_ms: u64) -> Result<CatalogView> {
         let mut grouped: BTreeMap<String, (Vec<PathBuf>, u32, Option<u64>)> = BTreeMap::new();
         let mut scanned = MAX_ENTRIES;
         for reference in &self.state.snapshot.references {
@@ -445,7 +445,7 @@ impl<S: LibraryStore> NarrativeLibrary<S> {
         Ok(self.catalog(now_ms))
     }
 
-    pub(crate) fn catalog(&self, now_ms: u64) -> CatalogView {
+    pub fn catalog(&self, now_ms: u64) -> CatalogView {
         let used: BTreeSet<&str> = self
             .state
             .snapshot
@@ -502,7 +502,7 @@ impl<S: LibraryStore> NarrativeLibrary<S> {
     }
 
     /// 在选材前逐条复检源文件与授权，返回当前轮次内的下一个有效候选。
-    pub(crate) fn next_candidate(&mut self, now_ms: u64, seed: u64) -> Result<Candidate> {
+    pub fn next_candidate(&mut self, now_ms: u64, seed: u64) -> Result<Candidate> {
         if let Some(checkpoint) = &self.state.snapshot.checkpoint {
             if checkpoint.unknown {
                 return Err("NARRATIVE_UNKNOWN_POSITION");
@@ -593,7 +593,7 @@ impl<S: LibraryStore> NarrativeLibrary<S> {
         None
     }
 
-    pub(crate) fn mark_pending(
+    pub fn mark_pending(
         &mut self,
         candidate: &Candidate,
         sentence_index: usize,
@@ -610,7 +610,7 @@ impl<S: LibraryStore> NarrativeLibrary<S> {
     }
 
     /// 仅在设备 `Complete` 回执后调用：同一 CAS 事务提交断点与播放历史。
-    pub(crate) fn commit_sentence(&mut self, now_ms: u64) -> Result<Option<String>> {
+    pub fn commit_sentence(&mut self, now_ms: u64) -> Result<Option<String>> {
         let Some(checkpoint) = self.state.snapshot.checkpoint.clone() else {
             return Err("NARRATIVE_NO_CHECKPOINT");
         };
@@ -678,7 +678,7 @@ impl<S: LibraryStore> NarrativeLibrary<S> {
         Ok(completed_content.then_some(committed_id))
     }
 
-    pub(crate) fn mark_unknown(&mut self) -> Result<()> {
+    pub fn mark_unknown(&mut self) -> Result<()> {
         if let Some(checkpoint) = self.state.snapshot.checkpoint.as_mut() {
             if checkpoint.unknown {
                 return Ok(());
@@ -691,7 +691,7 @@ impl<S: LibraryStore> NarrativeLibrary<S> {
         Ok(())
     }
 
-    pub(crate) fn clear_unknown(&mut self) -> Result<CatalogView> {
+    pub fn clear_unknown(&mut self) -> Result<CatalogView> {
         if self
             .state
             .snapshot
@@ -707,7 +707,7 @@ impl<S: LibraryStore> NarrativeLibrary<S> {
     }
 
     /// 显式回滚：恢复上一份已验证配置/引用/断点，history 只增不删以保留事实。
-    pub(crate) fn rollback(&mut self) -> Result<CatalogView> {
+    pub fn rollback(&mut self) -> Result<CatalogView> {
         let Some(previous) = self.state.previous.clone() else {
             return Err("NARRATIVE_NO_ROLLBACK");
         };
@@ -872,7 +872,7 @@ fn source_version(meta: &Metadata, bytes: &[u8]) -> String {
 }
 
 /// 把长文本按句切分并合并超过上限的尾句，供讲述与内容库共用。
-pub(crate) fn split_sentences(text: &str) -> Vec<String> {
+pub fn split_sentences(text: &str) -> Vec<String> {
     let mut sentences: Vec<String> = Vec::new();
     let mut current = String::new();
     for ch in text.chars() {

@@ -20,7 +20,7 @@ struct Comment {
 }
 
 #[derive(Serialize)]
-pub(in super::super) struct Outcome {
+pub struct Outcome {
     event_id: String,
     decision: Option<Preview>,
     skipped: Option<&'static str>,
@@ -81,7 +81,7 @@ fn synthetic(id: &str) -> bool {
     })
 }
 
-pub(in super::super) fn replay(
+pub fn replay(
     raw: &str,
     faq: &ConfirmedFaq,
 ) -> Result<Vec<Outcome>, &'static str> {
@@ -235,7 +235,7 @@ mod tests {
     use super::*;
     #[test]
     fn replay_distinguishes_same_viewer_duplicates_and_handoff() {
-        let faq = super::super::decode(br#"{"version":1,"revision":2,"entries":[
+        let faq = crate::faq::decode(br#"{"version":1,"revision":2,"entries":[
             {"question":"size","answer":"500 ml","confirmed":true,"subject":"A"},
             {"question":"clean A","answer":"hand wash","confirmed":true,"subject":"A","follow_up":"clean it"}
         ]}"#).unwrap();
@@ -272,7 +272,7 @@ mod tests {
 
     #[test]
     fn reconnect_keeps_room_dedup_but_discards_previous_viewer_context() {
-        let faq = super::super::decode(br#"{"version":1,"revision":2,"entries":[
+        let faq = crate::faq::decode(br#"{"version":1,"revision":2,"entries":[
             {"question":"size","answer":"500 ml","confirmed":true,"subject":"A"},
             {"question":"clean A","answer":"hand wash","confirmed":true,"subject":"A","follow_up":"clean it"}
         ]}"#).unwrap();
@@ -316,12 +316,12 @@ mod tests {
 
     #[test]
     fn timed_replay_rejects_expired_unordered_and_revoked_events() {
-        let faq = super::super::decode(br#"{"version":1,"revision":1,"entries":[
+        let faq = crate::faq::decode(br#"{"version":1,"revision":1,"entries":[
             {"question":"\u89c4\u683c","answer":"500 ml","confirmed":true,"subject":"A"},
             {"question":"wash A","answer":"hand wash","confirmed":true,"subject":"A","follow_up":"\u600e\u4e48\u6e05\u6d17"}
         ]}"#).unwrap();
         let rows = replay(
-            include_str!("../../../../../tests/v561/fixtures/douyin-timed-replay.json"),
+            include_str!("../../../../tests/v561/fixtures/douyin-timed-replay.json"),
             &faq,
         )
         .unwrap();
