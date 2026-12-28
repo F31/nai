@@ -58,6 +58,7 @@ jobs:
           "$interpreter" -m pip install --quiet --disable-pip-version-check protobuf numpy soxr
           echo "NAI_AVATAR_PYTHON=$interpreter" >> "$GITHUB_ENV"
       - name: Workbench engineering scope
+        id: gate
         shell: bash
         run: |
           set -o pipefail
@@ -96,6 +97,13 @@ jobs:
       - name: Scan repository and diagnostics
         if: always()
         run: cargo xtask check --secrets
+      - name: Surface engineering gate failure
+        if: failure() && steps.gate.outcome == 'failure'
+        shell: bash
+        run: |
+          if [ -f .nai-diagnostics/nai-gate.log ]; then
+            tail -n 30 .nai-diagnostics/nai-gate.log | sed 's/^/::error::/'
+          fi
       - name: Upload engineering gate diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
