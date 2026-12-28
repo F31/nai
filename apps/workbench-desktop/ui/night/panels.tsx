@@ -1,7 +1,7 @@
 // V61 functional panels (model config, inbox/bridge, knowledge, media, memory, safety, evidence).
 // Relocated from the retired two-page voice workbench without changing their command contracts.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Event as AuditionEvent, Kind as AuditionKind } from '../../../../packages/contracts-ts/src/generated/v561/audition_control';
+import { Event as AuditionEvent, Kind as AuditionKind } from '../../../../packages/contracts-ts/src/generated/studio/audition_control';
 import timedReplayExample from '../../../../tests/v561/fixtures/douyin-timed-replay.json';
 import { native, message, monotonicNow } from './core';
 import { useDraftGuard, useLeave } from './guard';

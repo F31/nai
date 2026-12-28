@@ -1,7 +1,7 @@
 //! Rust owner for real worker2. No audio device or public playback authority.
 use crate::{v561_avatar_frames::Ingress, v561_avatar_raw::Sender, v561_avatar_worker::Config};
 use nai_contracts::{
-    v561_avatar_stream::{self as wire, request::Action},
+    studio_avatar_stream::{self as wire, request::Action},
     workbench::WorkbenchError as Error,
 };
 use nai_media_core::v561_frame_scheduler::Frame;
@@ -673,7 +673,7 @@ mod tests {
             model_loads: 1,
             portrait_sha256: vec![8; 32],
             elapsed_ms: 30000,
-            warmup: Some(nai_contracts::v561_avatar::WarmupStats {
+            warmup: Some(nai_contracts::studio_avatar::WarmupStats {
                 samples: 76800,
                 frames_acked: 80,
                 blocks: 2,

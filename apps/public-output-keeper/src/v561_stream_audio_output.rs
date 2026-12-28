@@ -33,8 +33,8 @@ mod windows {
     use super::StreamAudioError;
     use nai_audio_cpal::stream_device::Device;
     use nai_contracts::{
-        v561_media::{ClockState, PlaybackClockObservation},
-        v561_stream_audio::{Command, Receipt, State, WireVersion, command::Action},
+        studio_media::{ClockState, PlaybackClockObservation},
+        studio_stream_audio::{Command, Receipt, State, WireVersion, command::Action},
     };
     use nai_media_core::{stream_pcm::Buffer, v561_audio_lease::AudioLease};
     use prost::Message;
@@ -94,7 +94,7 @@ mod windows {
             let (begin, mut segments) = match first.action {
                 Some(Action::Begin(begin)) => (begin, None),
                 Some(Action::OpenScript(open)) => (
-                    nai_contracts::v561_stream_audio::Begin {
+                    nai_contracts::studio_stream_audio::Begin {
                         sample_rate: open.sample_rate,
                         capacity_samples: open.capacity_samples,
                         max_samples: open.max_samples,

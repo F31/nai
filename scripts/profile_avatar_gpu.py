@@ -114,7 +114,7 @@ def main():
     from flashhead_resident_backend import Backend
     from avatar_worker_core import Job
     from avatar_gpu_stages import Stages, timing_sync_candidate
-    from v561.media_pb2 import FrameRelease
+    from studio.media_pb2 import FrameRelease
     compiler_environment = None
     if args.gemm_autotune or args.real_ffn_fp8 or args.fp8_ffn_candidate or args.denoiser_graph_bytes:
         from avatar_compile import configure_windows_compiler

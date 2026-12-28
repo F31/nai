@@ -1,4 +1,4 @@
-use nai_contracts::v561_audition::{Event, Kind};
+use nai_contracts::studio_audition::{Event, Kind};
 use nai_workbench_host::v561_audition::Controller;
 use std::time::{Duration, Instant};
 

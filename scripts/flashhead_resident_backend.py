@@ -87,7 +87,7 @@ class Backend:
         import time
         started=time.monotonic_ns()
         import librosa
-        from v561 import avatar_worker_pb2 as wire
+        from studio import avatar_worker_pb2 as wire
         from avatar_frame_prefix import to_host_prefix
         from avatar_owner_frames import OwnerFrames
         from avatar_delivery import Delivery, intersection_ns

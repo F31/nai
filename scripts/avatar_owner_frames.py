@@ -3,7 +3,7 @@ import hashlib
 import queue
 import secrets
 from multiprocessing import shared_memory
-from v561.media_pb2 import FrameRef, PIXEL_FORMAT_BGRA8
+from studio.media_pb2 import FrameRef, PIXEL_FORMAT_BGRA8
 
 class OwnerFrames:
     def __init__(self, width, height, job, emit):

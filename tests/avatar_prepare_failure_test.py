@@ -33,7 +33,7 @@ class PreparationFailureTest(unittest.TestCase):
 
     def test_worker_emits_only_signed_failure_without_ready_or_raw_channel(self):
         import flashhead_stream_worker as worker
-        from v561 import avatar_stream_pb2 as wire
+        from studio import avatar_stream_pb2 as wire
         for failure, code in [(RuntimeError('CUDA error: unknown error'), 'CUDA_PREPARATION_FAILED'),
                               (MemoryError(), 'HOST_MEMORY_EXHAUSTED')]:
             output = io.BytesIO()

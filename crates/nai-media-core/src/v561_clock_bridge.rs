@@ -1,7 +1,7 @@
 //! Validate an already-authenticated audio source. Does not authenticate an IPC peer.
 use nai_contracts::{
-    v561_media::{ClockState, PlaybackClockObservation},
-    v561_media_validation::validate_clock,
+    studio_media::{ClockState, PlaybackClockObservation},
+    studio_media_validation::validate_clock,
 };
 use std::time::{Duration, Instant};
 

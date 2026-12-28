@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
 sys.path[:0]=[str(ROOT/'scripts'),str(ROOT/'packages/contracts-python/src/generated')]
 from avatar_raw_channel import receive, connect
-from v561 import avatar_stream_pb2 as wire
+from studio import avatar_stream_pb2 as wire
 
 
 class RawTests(unittest.TestCase):

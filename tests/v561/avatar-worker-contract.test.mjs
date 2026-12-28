@@ -6,12 +6,12 @@ import descriptors from 'ts-proto-descriptors';
 
 test('compiled descriptor exposes signed Ready block geometry and version 6',async()=>{
  const set=descriptors.FileDescriptorSet.decode(await readFile(path.join(process.env.CARGO_TARGET_DIR,'contracts/descriptor.bin')));
- const file=set.file.find(f=>f.package==='nai.v561.avatar.v1');
+ const file=set.file.find(f=>f.package==='nai.studio.avatar.v1');
  assert.equal(file.enumType.find(e=>e.name==='WireVersion').value.find(v=>v.name==='WIRE_VERSION_CURRENT').number,6);
  const event=file.messageType.find(m=>m.name==='Event');
  const field=event.field.find(f=>f.name==='warmup');
  assert.equal(field.number,20);
- assert.equal(field.typeName,'.nai.v561.avatar.v1.WarmupStats');
+ assert.equal(field.typeName,'.nai.studio.avatar.v1.WarmupStats');
  assert.deepEqual(file.messageType.find(m=>m.name==='WarmupStats').field.map(f=>f.name),
   ['samples','frames_acked','blocks','unique_graphs','generated_kernels','elapsed_ms','block_frames','motion_frames']);
 });

@@ -131,8 +131,8 @@ function freePort() {
   });
 }
 
-// Minimal protobuf decoder for nai.v561.audition.v1.Event (see
-// schemas/v561/audition_control.proto): varint / length-delimited fields only.
+// Minimal protobuf decoder for nai.studio.audition.v1.Event (see
+// schemas/studio/audition_control.proto): varint / length-delimited fields only.
 function decodeEvent(input) {
   const bytes = Array.isArray(input) ? input : Array.from(input || []);
   const out = {

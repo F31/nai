@@ -1,5 +1,5 @@
 //! Sample alignment for the optional independent output consumer.
-use nai_contracts::v561_media::{ClockState, FrameRef, PlaybackClockObservation};
+use nai_contracts::studio_media::{ClockState, FrameRef, PlaybackClockObservation};
 use zeroize::{Zeroize, Zeroizing};
 
 // Match the existing device input capacity so its admission prefill can be mirrored.

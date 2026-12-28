@@ -1,7 +1,7 @@
 // Page 0 — 直播工作台. Three-column night grid: stage + 导演 on the left,
 // realtime inbox on the right, following docs/nai-studio-night.html.
 import { useEffect, useRef, useState } from 'react';
-import { Kind } from '../../../../packages/contracts-ts/src/generated/v561/live_session';
+import { Kind } from '../../../../packages/contracts-ts/src/generated/studio/live_session';
 import { native, loopStatus, localGenerationActive, LocalElapsed, monotonicNow } from './core';
 import { useSession } from './session';
 import { useGo } from './nav';

@@ -4,7 +4,7 @@ use crate::{
     v561_tasks::Tasks,
 };
 use nai_contracts::{
-    v561_audition::{Command, Event, Kind, Request, Timing},
+    studio_audition::{Command, Event, Kind, Request, Timing},
     workbench::WorkbenchError,
 };
 use nai_llm_openai::cosyvoice::Config;

@@ -15,8 +15,8 @@ fn main() {
 mod windows {
     use nai_audio_cpal::clocked_experiment::{ExperimentalFence, Probe, open_pcm_diagnostic};
     use nai_audio_cpal::v561_clock::DeviceClock;
-    use nai_contracts::v561_audio::{Command, Receipt, State, command::Action};
-    use nai_contracts::v561_media::{ClockState, PlaybackClockObservation};
+    use nai_contracts::studio_audio::{Command, Receipt, State, command::Action};
+    use nai_contracts::studio_media::{ClockState, PlaybackClockObservation};
     use nai_media_core::v561_audio_lease::AudioLease;
     use prost::Message;
     use ring::hmac;

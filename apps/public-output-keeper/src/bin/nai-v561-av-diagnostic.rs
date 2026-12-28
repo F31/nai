@@ -21,7 +21,7 @@ mod windows {
         clocked_experiment::{ExperimentalFence, open_pcm_diagnostic},
         v561_clock::DeviceClock,
     };
-    use nai_contracts::v561_media_validation::FrameLimits;
+    use nai_contracts::studio_media_validation::FrameLimits;
     use nai_kernel::output_owner::{OutputOwner, Speaker};
     use nai_media_core::{
         v561_frame_lease::Identity,

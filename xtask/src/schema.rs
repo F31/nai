@@ -319,12 +319,12 @@ pub fn generate(root: &Path, check: bool) -> Result<(), String> {
     if !status.success() {
         return Err("C++ generation failed".into());
     }
-    // Only the V5.6.1 worker protocol is generated for Python; historical
+    // Only the studio worker protocol is generated for Python; historical
     // contracts are not imported into the new worker runtime.
-    let v561 = root.join("schemas/v561");
+    let studio = root.join("schemas/studio");
     let python_protos: Vec<_> = protos
         .iter()
-        .filter(|path| path.starts_with(&v561))
+        .filter(|path| path.starts_with(&studio))
         .collect();
     if !python_protos.is_empty() {
         let status = Command::new(&protoc)

@@ -1,6 +1,6 @@
 #![cfg(windows)]
 //! Explicit real-media endurance runner; no automatic model retries.
-use nai_contracts::v561_live::Kind;
+use nai_contracts::studio_live::Kind;
 use nai_workbench_host::v561_live::Controller;
 use std::{
     fs::OpenOptions,
@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn wait(c: &Controller, kind: Kind, request: u64, seconds: u64) -> nai_contracts::v561_live::Event {
+fn wait(c: &Controller, kind: Kind, request: u64, seconds: u64) -> nai_contracts::studio_live::Event {
     let began = Instant::now();
     loop {
         let event = c.status();

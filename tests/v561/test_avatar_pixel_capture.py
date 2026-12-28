@@ -9,7 +9,7 @@ import unittest
 root=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(root/'scripts'))
 sys.path.insert(0,str(root/'packages/contracts-python/src/generated'))
-from v561.media_pb2 import FrameRef, PIXEL_FORMAT_BGRA8
+from studio.media_pb2 import FrameRef, PIXEL_FORMAT_BGRA8
 from avatar_pixel_capture import Capture
 from avatar_pixel_metrics import compare
 

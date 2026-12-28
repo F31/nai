@@ -45,7 +45,7 @@ def main():
     from flashhead_resident_backend import Backend
     from avatar_compiled_warmup import warmup
     from avatar_worker_core import Job,Cancelled
-    from v561.media_pb2 import FrameRelease
+    from studio.media_pb2 import FrameRelease
     from multiprocessing import shared_memory
     startup=time.monotonic();backend=Backend(config);warmed=warmup(backend,config,startup)
     ready_ms=round((time.monotonic()-startup)*1000)

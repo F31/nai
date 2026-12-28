@@ -10,7 +10,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT/'scripts'), str(ROOT/'packages/contracts-python/src/generated')]
-from v561 import avatar_stream_pb2 as wire
+from studio import avatar_stream_pb2 as wire
 from avatar_raw_channel import connect, receive
 from avatar_stream_state import StreamState
 from avatar_audio_stream import AudioInput

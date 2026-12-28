@@ -10,8 +10,8 @@ use crate::{
 };
 use minifb::{Key, MouseButton, Window, WindowOptions};
 use nai_contracts::{
-    v561_media::{ClockState, PlaybackClockObservation},
-    v561_media_validation::FrameLimits,
+    studio_media::{ClockState, PlaybackClockObservation},
+    studio_media_validation::FrameLimits,
     workbench::WorkbenchError as Error,
 };
 use nai_media_core::v561_frame_scheduler::{Frame, Offer, OwnedVerifiedFrame, Scheduler};

@@ -1,8 +1,8 @@
 //! Validate authenticated current-wire stream receipts. Authentication is the caller's job.
 use crate::v561_clock_bridge::ClockBridge;
 use nai_contracts::{
-    v561_media::{ClockState, PlaybackClockObservation},
-    v561_stream_audio::{Receipt, State, WireVersion},
+    studio_media::{ClockState, PlaybackClockObservation},
+    studio_stream_audio::{Receipt, State, WireVersion},
 };
 use std::time::{Duration, Instant};
 

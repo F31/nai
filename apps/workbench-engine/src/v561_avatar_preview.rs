@@ -4,7 +4,7 @@ mod windows {
     use crate::v561_presentation::Presentation;
     use crate::{v561_stream_audio, v561_stream_clock};
     use nai_contracts::{
-        v561_media::ClockState, v561_media_validation::FrameLimits,
+        studio_media::ClockState, studio_media_validation::FrameLimits,
         workbench::WorkbenchError as Error,
     };
     use nai_media_core::v561_frame_scheduler::{Frame, Scheduler};
@@ -500,7 +500,7 @@ pub use windows::*;
 mod tests {
     use super::*;
     use nai_contracts::{
-        v561_media::{ClockState, FrameRef, PixelFormat, PlaybackClockObservation},
+        studio_media::{ClockState, FrameRef, PixelFormat, PlaybackClockObservation},
         workbench::WorkbenchError as Error,
     };
     use nai_media_core::v561_frame_scheduler::Frame;

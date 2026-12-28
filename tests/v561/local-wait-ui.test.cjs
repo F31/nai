@@ -53,7 +53,7 @@ function loadSession(win, makeOverrides) {
     useCallback(fn) { return fn; },
   };
   const restore = install(win, hooks);
-  const contracts = require(path.resolve('packages/contracts-ts/src/generated/v561/live_session.ts'));
+  const contracts = require(path.resolve('packages/contracts-ts/src/generated/studio/live_session.ts'));
   Object.assign(overrides, makeOverrides(contracts.Event, contracts.Kind));
   const mod = require(path.join(UI, 'night', 'session.tsx'));
   stateIndex = 0;

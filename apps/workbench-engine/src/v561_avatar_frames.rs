@@ -1,8 +1,8 @@
 //! Authenticated metadata is supplied by the worker owner; mapping access is read-only.
 //! A named mapping is not an ACL/handle-broker certification.
 use nai_contracts::{
-    v561_media::{FrameRef, FrameRelease},
-    v561_media_validation::{FrameLimits, validate_frame},
+    studio_media::{FrameRef, FrameRelease},
+    studio_media_validation::{FrameLimits, validate_frame},
     workbench::WorkbenchError as Error,
 };
 use nai_media_core::v561_frame_scheduler::Frame;

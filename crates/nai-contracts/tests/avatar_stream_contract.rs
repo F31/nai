@@ -1,4 +1,4 @@
-use nai_contracts::v561_avatar_stream::{self as wire, request::Action};
+use nai_contracts::studio_avatar_stream::{self as wire, request::Action};
 use prost::Message;
 use sha2::{Digest, Sha256};
 

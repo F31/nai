@@ -1,8 +1,8 @@
 //! Root-owned single question slot. No UI, network, audio or model dependencies.
 //! This coordinator does not itself grant playback or perform automatic recovery.
 use nai_contracts::{
-    v561_live::{QuestionResult, QuestionTask, ResumeIntent},
-    v561_live_validation,
+    studio_live::{QuestionResult, QuestionTask, ResumeIntent},
+    studio_live_validation,
 };
 use std::time::{Duration, Instant};
 
@@ -55,7 +55,7 @@ impl Cursor {
             sentence_count,
             sentence_index: 0,
         };
-        if !v561_live_validation::resume_intent(&intent) {
+        if !studio_live_validation::resume_intent(&intent) {
             return Err(Error::Invalid);
         }
         Ok(Self { intent })
@@ -135,7 +135,7 @@ impl Slot {
         a: &Authority<'_>,
         now: Instant,
     ) -> Result<(), Error> {
-        if !v561_live_validation::question_task(&task) {
+        if !studio_live_validation::question_task(&task) {
             return Err(Error::Invalid);
         }
         if task.task_id <= self.last_task {
@@ -215,7 +215,7 @@ impl Slot {
         if p.phase != Phase::Generating {
             return Err(Error::WrongPhase);
         }
-        if !v561_live_validation::question_result(&result) {
+        if !studio_live_validation::question_result(&result) {
             self.cancel();
             return Err(Error::Invalid);
         }

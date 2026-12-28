@@ -7,8 +7,8 @@ from types import SimpleNamespace as NS
 def warmup(backend, config, startup_started):
     from avatar_compile import install, require_evidence
     from avatar_worker_core import Job
-    from v561 import avatar_worker_pb2 as wire
-    from v561.media_pb2 import FrameRelease
+    from studio import avatar_worker_pb2 as wire
+    from studio.media_pb2 import FrameRelease
     samples = config['warmup_samples']
     if (not isinstance(samples, int) or not 1 <= samples <= 144000
             or math.ceil(samples/960) < config['frame_num']):

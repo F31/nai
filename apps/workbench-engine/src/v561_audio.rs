@@ -1,5 +1,5 @@
 //! Spawn-bound raw PCM transfer and short-lease audio execution.
-use nai_contracts::v561_media::PlaybackClockObservation;
+use nai_contracts::studio_media::PlaybackClockObservation;
 use nai_contracts::workbench::WorkbenchError as Error;
 use nai_runtime_core::foundation::Operation;
 use std::path::Path;
@@ -46,8 +46,8 @@ fn play_scoped(
 mod tests {
     use super::*;
     use nai_contracts::{
-        v561_media::{ClockState, FrameRef, PixelFormat},
-        v561_media_validation::FrameLimits,
+        studio_media::{ClockState, FrameRef, PixelFormat},
+        studio_media_validation::FrameLimits,
     };
     use nai_media_core::v561_frame_scheduler::Scheduler;
     use sha2::{Digest, Sha256};
@@ -135,7 +135,7 @@ fn play_scoped(
     bound_epoch: Option<u64>,
     mut observe: impl FnMut(PlaybackClockObservation) -> Result<(), Error>,
 ) -> Result<u64, Error> {
-    use nai_contracts::v561_audio::{
+    use nai_contracts::studio_audio::{
         Command as Packet, Prepare, Receipt, Renew, State, command::Action,
     };
     use prost::Message;
@@ -324,7 +324,7 @@ fn play_scoped(
                 return Err(Error::ProtocolError);
             }
             operation.check()?;
-            use nai_contracts::v561_media::ClockState;
+            use nai_contracts::studio_media::ClockState;
             if !matches!(
                 (
                     State::try_from(receipt.state),
@@ -347,7 +347,7 @@ fn play_scoped(
                         mac: Vec::new(),
                         epoch,
                         sequence: sequence.checked_add(1).ok_or(Error::ResourceExhausted)?,
-                        action: Some(Action::Stop(nai_contracts::v561_audio::Stop {})),
+                        action: Some(Action::Stop(nai_contracts::studio_audio::Stop {})),
                     };
                     ack.mac = hmac::sign(&key, &ack.encode_to_vec()).as_ref().to_vec();
                     let bytes = Zeroizing::new(ack.encode_to_vec());

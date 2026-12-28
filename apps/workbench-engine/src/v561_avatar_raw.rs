@@ -1,6 +1,6 @@
 //! Private loopback raw sender, not yet installed in resident GPU startup.
 //! Application-key mutual proof is not OS PID/ACL authentication.
-use nai_contracts::{v561_avatar_stream::Chunk, workbench::WorkbenchError as Error};
+use nai_contracts::{studio_avatar_stream::Chunk, workbench::WorkbenchError as Error};
 use nai_runtime_core::foundation::Operation;
 use prost::Message;
 use ring::{
@@ -176,7 +176,7 @@ impl Sender {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nai_contracts::v561_avatar_stream::{self as wire, request::Action};
+    use nai_contracts::studio_avatar_stream::{self as wire, request::Action};
     use std::{
         process::{Child, Command, Stdio},
         sync::mpsc,

@@ -1,7 +1,7 @@
 //! Persistent private session supervisor; no model or audio implementation.
 use nai_contracts::{
-    v561_live::{Command, Event, Kind, ReplyText, Request},
-    v561_live_validation,
+    studio_live::{Command, Event, Kind, ReplyText, Request},
+    studio_live_validation,
 };
 use prost::Message;
 use std::{
@@ -273,7 +273,7 @@ impl Controller {
             reply: reply.clone(),
             ..Default::default()
         };
-        if !v561_live_validation::request(&request, 0) {
+        if !studio_live_validation::request(&request, 0) {
             return Err("TEXT_INVALID".into());
         }
         if self
@@ -370,7 +370,7 @@ fn packet(input: &mut impl Read, last: u64) -> Result<Event, ()> {
     let mut bytes = vec![0; n];
     input.read_exact(&mut bytes).map_err(|_| ())?;
     let e = Event::decode(bytes.as_slice()).map_err(|_| ())?;
-    if !v561_live_validation::event(&e, last) {
+    if !studio_live_validation::event(&e, last) {
         return Err(());
     }
     Ok(e)
@@ -714,9 +714,9 @@ mod tests {
         assert_eq!(queued.remaining_ms(now), None);
 
         let revoke = revoke_request(8, 7);
-        assert!(v561_live_validation::request(&revoke, 7));
+        assert!(studio_live_validation::request(&revoke, 7));
         assert_eq!(revoke.revoke_automatic_request_sequence, Some(7));
-        assert!(v561_live_validation::request(
+        assert!(studio_live_validation::request(
             &Request {
                 version: 1,
                 sequence: 8,

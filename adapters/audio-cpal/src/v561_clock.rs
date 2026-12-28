@@ -1,7 +1,7 @@
 //! Converts observations from the same WASAPI stream to the V5.6.1 clock.
 //! This does not open a device, grant output permission or authenticate IPC.
 use crate::clocked_experiment::{ClockReading, Probe};
-use nai_contracts::v561_media::{ClockState, PlaybackClockObservation};
+use nai_contracts::studio_media::{ClockState, PlaybackClockObservation};
 
 /// The existing WASAPI backend consumes mono PCM at this source rate.
 pub const WASAPI_SOURCE_RATE: u32 = 24_000;
@@ -189,8 +189,8 @@ mod tests {
     fn real_device_clock_drives_v561_frame_selection() {
         use crate::clocked_experiment::{ExperimentalFence, open_silent};
         use nai_contracts::{
-            v561_media::{FrameRef, PixelFormat},
-            v561_media_validation::FrameLimits,
+            studio_media::{FrameRef, PixelFormat},
+            studio_media_validation::FrameLimits,
         };
         use nai_media_core::v561_frame_scheduler::Scheduler;
         use std::{

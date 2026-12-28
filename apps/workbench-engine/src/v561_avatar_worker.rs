@@ -1,6 +1,6 @@
 //! Private resident GPU process owner; no model implementation or playback grant.
 use nai_contracts::{
-    v561_avatar::{Cancel, Event, Kind, Render, Request, Shutdown, WireVersion, request::Action},
+    studio_avatar::{Cancel, Event, Kind, Render, Request, Shutdown, WireVersion, request::Action},
     workbench::WorkbenchError as Error,
 };
 use nai_runtime_core::foundation::Operation;
@@ -182,7 +182,7 @@ pub struct Resident {
     event_sequence: u64,
     pending: Option<(u64, u64)>,
     pub ready_ms: u64,
-    pub warmup: nai_contracts::v561_avatar::WarmupStats,
+    pub warmup: nai_contracts::studio_avatar::WarmupStats,
     portrait: Vec<u8>,
     mapping_reader: PathBuf,
     python: PathBuf,
@@ -524,7 +524,7 @@ mod tests {
         );
         let mut frame = Event {
             mapping_name: "wnsm_first".into(),
-            frame: Some(nai_contracts::v561_media::FrameRef::default()),
+            frame: Some(nai_contracts::studio_media::FrameRef::default()),
             ..Event::default()
         };
         frame.mac = hmac::sign(&key, &frame.encode_to_vec()).as_ref().to_vec();
@@ -534,7 +534,7 @@ mod tests {
             Err(Error::AuthenticationFailed)
         );
         let mut statistics = Event {
-            stats: Some(nai_contracts::v561_avatar::RenderStats::default()),
+            stats: Some(nai_contracts::studio_avatar::RenderStats::default()),
             ..Event::default()
         };
         statistics.mac = hmac::sign(&key, &statistics.encode_to_vec())
@@ -567,7 +567,7 @@ mod tests {
             code: "READY".into(),
             model_loads: 1,
             elapsed_ms: 100,
-            warmup: Some(nai_contracts::v561_avatar::WarmupStats {
+            warmup: Some(nai_contracts::studio_avatar::WarmupStats {
                 samples: 76800,
                 frames_acked: 80,
                 blocks: 2,

@@ -375,7 +375,7 @@ pub(in super::super) enum ChatDecision {
     },
 }
 
-// schemas/v561/live-chat-decision.schema.json caps the zero-based index at 15.
+// schemas/studio/live-chat-decision.schema.json caps the zero-based index at 15.
 pub(in super::super) const CHAT_QUESTION_LIMIT: usize = 16;
 
 fn parse_chat(output: &str) -> Result<ChatDecision, &'static str> {

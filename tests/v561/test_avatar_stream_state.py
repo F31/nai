@@ -6,7 +6,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT/'scripts'), str(ROOT/'packages/contracts-python/src/generated')]
-from v561 import avatar_stream_pb2 as wire
+from studio import avatar_stream_pb2 as wire
 from avatar_stream_state import StreamState
 
 KEY = bytes([7])*32
@@ -132,7 +132,7 @@ class StreamTests(unittest.TestCase):
         with self.assertRaises(ValueError): state.consumed(1)
 
     def test_frame_release_does_not_free_raw_slot_and_is_allowed_after_eos(self):
-        from v561.media_pb2 import FrameRelease
+        from studio.media_pb2 import FrameRelease
         state,_=self.state();state.handle(begin());state.handle(chunk(),1,PCM)
         self.assertIsNone(state.handle(request(3,release=FrameRelease(pool_id='fixture'))))
         self.assertIsNotNone(state.pending)

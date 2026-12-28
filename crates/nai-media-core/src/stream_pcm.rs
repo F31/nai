@@ -1,5 +1,5 @@
 //! Bounded PCM ingress and device-frame/source-sample mapping. No device/HTTP I/O.
-use nai_contracts::v561_stream_audio::{Begin, Chunk, Seal};
+use nai_contracts::studio_stream_audio::{Begin, Chunk, Seal};
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
 
@@ -347,7 +347,7 @@ impl Timeline {
 mod tests {
     #[test]
     fn extended_script_keeps_the_pcm_queue_bounded() {
-        let begin = nai_contracts::v561_stream_audio::Begin {
+        let begin = nai_contracts::studio_stream_audio::Begin {
             sample_rate: 24000,
             capacity_samples: 96000,
             max_samples: crate::continuous_audio::MAX_SCRIPT_SAMPLES,
@@ -356,7 +356,7 @@ mod tests {
         assert!(super::Buffer::new(&begin).is_err());
         assert_eq!(super::Buffer::new_script(&begin).unwrap().free(), 96000);
         assert!(
-            super::Buffer::new_script(&nai_contracts::v561_stream_audio::Begin {
+            super::Buffer::new_script(&nai_contracts::studio_stream_audio::Begin {
                 max_samples: begin.max_samples + 1,
                 ..begin
             })

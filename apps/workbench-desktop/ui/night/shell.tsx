@@ -1,6 +1,6 @@
 // V6.1 night studio shell: left rail, header safety cluster and page routing.
 import { useCallback, useRef, useState } from 'react';
-import { Kind } from '../../../../packages/contracts-ts/src/generated/v561/live_session';
+import { Kind } from '../../../../packages/contracts-ts/src/generated/studio/live_session';
 import { errors, message, native } from './core';
 import { createDraftHub, savePending, type DraftGuard } from './draft';
 import { DraftContext, LeaveContext } from './guard';

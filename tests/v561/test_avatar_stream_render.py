@@ -13,7 +13,7 @@ import numpy as np
 import torch
 from avatar_stream_render import StreamRender
 from avatar_worker_core import Job, Cancelled
-from v561.media_pb2 import FrameRelease
+from studio.media_pb2 import FrameRelease
 
 
 class StreamRenderTests(unittest.TestCase):

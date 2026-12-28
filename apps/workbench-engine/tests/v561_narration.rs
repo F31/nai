@@ -348,7 +348,7 @@ fn prepared_pcm_uses_device_clock_and_stops_on_consumer_loss() {
         let mut running = 0;
         for event in rx {
             stopped |=
-                event.observation().state == nai_contracts::v561_media::ClockState::Stopped as i32;
+                event.observation().state == nai_contracts::studio_media::ClockState::Stopped as i32;
             running += u32::from(event.running().is_some());
         }
         (stopped, running)
@@ -498,7 +498,7 @@ fn wait_values(values: &Mutex<Vec<u8>>, n: usize) {
 #[cfg(windows)]
 #[ignore = "explicit Windows independent silent stream with priority IPC"]
 fn native_priority_ipc_discards_prefetch_and_resumes_in_one_device_task() {
-    use nai_contracts::v561_audition::Kind;
+    use nai_contracts::studio_audition::Kind;
     use nai_workbench_host::v561_audition::Controller;
     let provider = Provider::with_samples(false, 48000, true);
     let path = provider._directory.path().join("voice.json");
@@ -583,8 +583,8 @@ fn record(output: &Mutex<Vec<u8>>, value: u8) {
 #[ignore = "explicit Windows stream clock to bounded synthetic frame scheduler; silent PCM"]
 fn authenticated_stream_clock_drives_frames_across_sentence_boundary() {
     use nai_contracts::{
-        v561_media::{ClockState, FrameRef, PixelFormat},
-        v561_media_validation::FrameLimits,
+        studio_media::{ClockState, FrameRef, PixelFormat},
+        studio_media_validation::FrameLimits,
     };
     use nai_media_core::v561_frame_scheduler::Scheduler;
     use nai_workbench_engine::{

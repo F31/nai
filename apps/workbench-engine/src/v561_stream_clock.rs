@@ -1,6 +1,6 @@
 //! Two required transitions plus one coalesced latest authenticated clock.
 use nai_contracts::{
-    v561_media::{ClockState, PlaybackClockObservation},
+    studio_media::{ClockState, PlaybackClockObservation},
     workbench::WorkbenchError as Error,
 };
 use nai_runtime_core::foundation::Operation;

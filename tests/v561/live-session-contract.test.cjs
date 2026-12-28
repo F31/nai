@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const Ajv=require('ajv/dist/2020.js').default;
 test('live control TS/Python codecs preserve uint64 and completion fields',{skip:!process.env.NAI_CONTRACT_PYTHON},()=>{
  const ts=require('typescript'),Module=require('node:module'),path=require('node:path'),{spawnSync}=require('node:child_process');
- const file=path.resolve('packages/contracts-ts/src/generated/v561/live_session.ts');
+ const file=path.resolve('packages/contracts-ts/src/generated/studio/live_session.ts');
  const compiled=new Module(file);compiled.filename=file;compiled.paths=Module._nodeModulePaths(path.dirname(file));
  compiled._compile(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,file);
  const {Request,Event,Command,Kind}=compiled.exports;

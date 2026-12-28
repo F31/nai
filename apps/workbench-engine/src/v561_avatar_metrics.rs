@@ -1,5 +1,5 @@
 //! Consistency of diagnostic work counts, never a playback grant.
-use nai_contracts::{v561_avatar::RenderStats, workbench::WorkbenchError as Error};
+use nai_contracts::{studio_avatar::RenderStats, workbench::WorkbenchError as Error};
 
 pub fn validate(
     stats: &RenderStats,

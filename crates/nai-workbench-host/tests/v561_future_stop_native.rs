@@ -1,5 +1,5 @@
 #![cfg(windows)]
-use nai_contracts::v561_live::Kind;
+use nai_contracts::studio_live::Kind;
 use nai_workbench_host::v561_live::Controller;
 use std::{
     path::PathBuf,

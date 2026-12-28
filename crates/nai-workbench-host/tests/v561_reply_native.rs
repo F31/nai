@@ -1,6 +1,6 @@
 #![cfg(windows)]
 //! Actual supplied-answer media workflow, not LLM acceptance.
-use nai_contracts::v561_live::{Event, Kind};
+use nai_contracts::studio_live::{Event, Kind};
 use nai_workbench_host::v561_live::Controller;
 use serde_json::Value;
 use std::{

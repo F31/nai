@@ -3,7 +3,7 @@ use crate::{
     v561_script_source::{PrefetchPermit, Source},
     v561_stream_synthesis::{MediaSink, Production},
 };
-use nai_contracts::{v561_media::FrameRef, workbench::WorkbenchError as Error};
+use nai_contracts::{studio_media::FrameRef, workbench::WorkbenchError as Error};
 use nai_media_core::v561_frame_scheduler::Frame;
 use nai_runtime_core::foundation::Operation;
 use sha2::{Digest, Sha256};
@@ -38,7 +38,7 @@ struct State {
     pcm_chunks: u64,
     first_pcm_at: Option<Instant>,
     last_pcm_at: Option<Instant>,
-    render_stats: Option<nai_contracts::v561_avatar::RenderStats>,
+    render_stats: Option<nai_contracts::studio_avatar::RenderStats>,
 }
 #[derive(Clone)]
 pub struct Observer {
@@ -405,9 +405,9 @@ mod tests {
                 complete_ms: 0,
                 transport_eof_ms: 0,
             },
-            render: nai_contracts::v561_avatar_stream::Event {
+            render: nai_contracts::studio_avatar_stream::Event {
                 sha256: Sha256::digest(vec![1; 1920]).to_vec(),
-                stats: Some(nai_contracts::v561_avatar::RenderStats {
+                stats: Some(nai_contracts::studio_avatar::RenderStats {
                     compute_ms: 11,
                     transfer_ms: 3,
                     delivery_ms: 5,

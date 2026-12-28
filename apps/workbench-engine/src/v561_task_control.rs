@@ -1,6 +1,6 @@
 //! Bounded private stdio control. Audio requires an explicit independent executor.
 use crate::v561_tasks::{Task, Tasks};
-use nai_contracts::v561_task::{Command, Event, EventKind, Request};
+use nai_contracts::studio_task::{Command, Event, EventKind, Request};
 use nai_kernel::output_owner::Speaker;
 use nai_llm_openai::{
     qwen::{self, Config},
@@ -20,7 +20,7 @@ enum Input {
         Outcome,
         Option<Result<u64, nai_contracts::workbench::WorkbenchError>>,
     ),
-    Clock(u64, nai_contracts::v561_media::PlaybackClockObservation),
+    Clock(u64, nai_contracts::studio_media::PlaybackClockObservation),
 }
 struct Running {
     task: Task,
@@ -373,7 +373,7 @@ fn run_inner(args: impl Iterator<Item = String>) -> Result<(), ()> {
                                             operation,
                                             |clock| {
                                                 if clock_events {
-                                                    let running_clock = clock.state == nai_contracts::v561_media::ClockState::Running as i32;
+                                                    let running_clock = clock.state == nai_contracts::studio_media::ClockState::Running as i32;
                                                     match tx.try_send(Input::Clock(request.sequence,clock)) {
                                                         Ok(()) => (),
                                                         Err(mpsc::TrySendError::Full(_)) if running_clock => (),

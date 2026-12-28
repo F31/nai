@@ -12,8 +12,8 @@ import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'packages/contracts-python/src/generated'))
-from v561 import audio_execution_pb2 as p
-from v561 import media_pb2 as media
+from studio import audio_execution_pb2 as p
+from studio import media_pb2 as media
 
 
 class AudioExecutionTests(unittest.TestCase):

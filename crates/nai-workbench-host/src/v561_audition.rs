@@ -1,5 +1,5 @@
 //! Narrow child supervisor. No model, database, approval or audio implementation.
-use nai_contracts::v561_audition::{Command, Event, Kind, Request};
+use nai_contracts::studio_audition::{Command, Event, Kind, Request};
 use prost::Message;
 use std::{
     io::{Read, Write},
@@ -501,7 +501,7 @@ fn supervise(inner: Arc<Inner>, config: PathBuf, text: String, nonce: u64, id: u
 #[cfg(test)]
 mod timing_tests {
     use super::*;
-    use nai_contracts::v561_audition::Timing;
+    use nai_contracts::studio_audition::Timing;
 
     #[test]
     fn accepts_untimed_legacy_event_and_rejects_inconsistent_terminal_timing() {

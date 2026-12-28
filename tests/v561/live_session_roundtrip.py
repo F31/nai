@@ -1,5 +1,5 @@
 import sys
-from v561 import live_session_pb2 as wire
+from studio import live_session_pb2 as wire
 r=wire.Request.FromString(sys.stdin.buffer.read())
 assert r.version==1 and r.sequence==9007199254740993 and r.command in (wire.COMMAND_START,wire.COMMAND_PREPARE_CONTENT,wire.COMMAND_PLAY_PREPARED,wire.COMMAND_ASK) and r.text=='你好。'
 e=wire.Event(version=1,sequence=r.sequence,request_sequence=r.sequence,kind=wire.KIND_CONTENT_PREPARED if r.command==wire.COMMAND_PREPARE_CONTENT else wire.KIND_COMPLETED,

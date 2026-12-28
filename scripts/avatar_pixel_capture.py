@@ -32,7 +32,7 @@ class Capture:
             raise
 
     def _accept(self, name, frame, job):
-        from v561.media_pb2 import PIXEL_FORMAT_BGRA8
+        from studio.media_pb2 import PIXEL_FORMAT_BGRA8
         job.check()
         if (self.next >= self.count or frame.epoch != self.epoch or frame.sequence != self.next
                 or frame.source_sample != self.next*960 or frame.source_sample_rate != 24000

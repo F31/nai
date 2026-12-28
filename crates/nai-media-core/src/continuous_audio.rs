@@ -1,5 +1,5 @@
 //! Bounded sentence identities on one absolute source timeline. No device I/O.
-use nai_contracts::v561_continuous_audio::{
+use nai_contracts::studio_continuous_audio::{
     SegmentBegin, SegmentIdentity, SegmentProgress, SegmentSeal,
 };
 use sha2::{Digest, Sha256};

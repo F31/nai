@@ -1,5 +1,5 @@
 //! Task-local played PCM source, not a persistent cache or playback permission.
-use nai_contracts::{v561_avatar::Render, workbench::WorkbenchError as Error};
+use nai_contracts::{studio_avatar::Render, workbench::WorkbenchError as Error};
 use nai_runtime_core::foundation::Operation;
 use sha2::{Digest, Sha256};
 use std::{io::Write, path::Path};

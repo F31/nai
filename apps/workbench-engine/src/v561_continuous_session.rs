@@ -3,9 +3,9 @@ use crate::{
     v561_external_pcm::Source, v561_stream_audio::Report, v561_stream_clock::ClockPublisher,
 };
 use nai_contracts::{
-    v561_continuous_audio::{OpenScript, SegmentBegin, SegmentIdentity, SegmentSeal},
-    v561_media::{ClockState, PlaybackClockObservation},
-    v561_stream_audio::{
+    studio_continuous_audio::{OpenScript, SegmentBegin, SegmentIdentity, SegmentSeal},
+    studio_media::{ClockState, PlaybackClockObservation},
+    studio_stream_audio::{
         Chunk, Command, Receipt, Renew, Seal, State, WireVersion, command::Action,
     },
     workbench::WorkbenchError as Error,

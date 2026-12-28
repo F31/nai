@@ -1,6 +1,6 @@
 #![cfg(windows)]
 //! Explicit local GPU/device/recording run; all replays reuse the same content.
-use nai_contracts::v561_live::{Event, Kind};
+use nai_contracts::studio_live::{Event, Kind};
 use nai_workbench_host::v561_live::Controller;
 use std::{
     path::{Path, PathBuf},

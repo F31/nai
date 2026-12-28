@@ -5,7 +5,7 @@ module proves content/state, not OS peer identity, ACL or provider correctness.
 """
 import hashlib
 import hmac
-from v561 import avatar_stream_pb2 as wire
+from studio import avatar_stream_pb2 as wire
 
 
 class StreamState:

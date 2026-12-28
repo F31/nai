@@ -3,7 +3,7 @@ import {spawn} from 'node:child_process';
 import {mkdtemp, writeFile, unlink, rmdir} from 'node:fs/promises';
 import {once} from 'node:events';
 import {resolve, join} from 'node:path';
-import {Command, Request, Event, Kind} from '../packages/contracts-ts/src/generated/v561/audition_control.ts';
+import {Command, Request, Event, Kind} from '../packages/contracts-ts/src/generated/studio/audition_control.ts';
 
 // Explicit local playback only. Run from repo root with Node 22 --experimental-transform-types.
 const mode = process.argv[2];

@@ -38,7 +38,7 @@ fn main() {
                 running += 1;
                 last = clock.played_sample.unwrap_or(0);
             }
-            if event.observation().state == nai_contracts::v561_media::ClockState::Stopped as i32 {
+            if event.observation().state == nai_contracts::studio_media::ClockState::Stopped as i32 {
                 stopped = true;
                 last = event.observation().played_sample.unwrap_or(last);
             }

@@ -1,6 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 //! Current single-room AV entry. No legacy DB or audio-only fallback.
-use nai_contracts::v561_live::{Event, Kind};
+use nai_contracts::studio_live::{Event, Kind};
 use nai_contracts::workbench::WorkbenchError;
 use nai_foundation_sqlite::v561::{
     V561AssetKind, V561DataRoot, V561ImportOptions, V561StoreError, V561WorkbenchSetting,
@@ -124,7 +124,7 @@ fn v561_trial_enter(live: tauri::State<Live>) -> Result<u32, String> {
 
 #[tauri::command]
 fn v561_trial_status(live: tauri::State<Live>, epoch: u32) -> Result<Vec<u8>, String> {
-    use nai_contracts::v561_audition::{Event, Kind};
+    use nai_contracts::studio_audition::{Event, Kind};
     let mut trial = live.trial.try_lock().map_err(|_| "BUSY")?;
     trial.check(epoch)?;
     let mut event = trial
@@ -2696,10 +2696,10 @@ struct LiveVoiceView {
     code: String,
 }
 
-impl From<nai_contracts::v561_audition::Event> for LiveVoiceView {
-    fn from(event: nai_contracts::v561_audition::Event) -> Self {
+impl From<nai_contracts::studio_audition::Event> for LiveVoiceView {
+    fn from(event: nai_contracts::studio_audition::Event) -> Self {
         let completed = !event.busy
-            && event.kind == nai_contracts::v561_audition::Kind::Completed as i32
+            && event.kind == nai_contracts::studio_audition::Kind::Completed as i32
             && event.code == "COMPLETED"
             && event
                 .samples
@@ -4138,7 +4138,7 @@ mod live_inbox_tests {
 
     #[test]
     fn voice_receipt_requires_complete_positive_device_samples() {
-        use nai_contracts::v561_audition::{Event as AudioEvent, Kind as AudioKind};
+        use nai_contracts::studio_audition::{Event as AudioEvent, Kind as AudioKind};
         let mut event = AudioEvent {
             kind: AudioKind::Completed as i32,
             code: "COMPLETED".into(),

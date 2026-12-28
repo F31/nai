@@ -73,7 +73,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     while !audio.is_finished() && began.elapsed() < Duration::from_secs(4) {
         if let Ok(event) = clock_rx.recv_timeout(Duration::from_millis(10)) {
             terminal |=
-                event.observation().state == nai_contracts::v561_media::ClockState::Stopped as i32;
+                event.observation().state == nai_contracts::studio_media::ClockState::Stopped as i32;
             played = played.max(event.observation().played_sample.unwrap_or(0));
             if played > 0 && first.is_none() {
                 first = Some(Instant::now());
@@ -98,7 +98,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         match clock_rx.try_recv() {
             Ok(event) => {
                 terminal |= event.observation().state
-                    == nai_contracts::v561_media::ClockState::Stopped as i32
+                    == nai_contracts::studio_media::ClockState::Stopped as i32
             }
             Err(error) => break error == std::sync::mpsc::TryRecvError::Disconnected,
         }

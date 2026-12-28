@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
 test('continuous audio TS/Python identities preserve uint64; seal is not device completion', {skip:!process.env.NAI_CONTRACT_PYTHON},()=>{
  const ts=require('typescript'),Module=require('node:module'),path=require('node:path'),{spawnSync}=require('node:child_process');
- const file=path.resolve('packages/contracts-ts/src/generated/v561/continuous_audio.ts');
+ const file=path.resolve('packages/contracts-ts/src/generated/studio/continuous_audio.ts');
  const compiled=new Module(file);compiled.filename=file;compiled.paths=Module._nodeModulePaths(path.dirname(file));
  compiled._compile(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,file);
  const {SegmentSeal,SegmentProgress}=compiled.exports;

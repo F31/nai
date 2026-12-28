@@ -16,8 +16,8 @@ import time
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'packages/contracts-python/src/generated'))
-from v561 import avatar_stream_pb2 as wire
-from v561.media_pb2 import FrameRelease
+from studio import avatar_stream_pb2 as wire
+from studio.media_pb2 import FrameRelease
 
 
 def main():

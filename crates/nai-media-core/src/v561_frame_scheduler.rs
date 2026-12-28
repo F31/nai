@@ -1,8 +1,8 @@
 //! V5.6.1 bounded frame selection. The caller authenticates producer and clock
 //! source and supplies an owned copy of each slot before releasing that slot.
 use nai_contracts::{
-    v561_media::{ClockState, FrameRef, PlaybackClockObservation},
-    v561_media_validation::{FrameLimits, validate_clock, validate_frame},
+    studio_media::{ClockState, FrameRef, PlaybackClockObservation},
+    studio_media_validation::{FrameLimits, validate_clock, validate_frame},
 };
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
@@ -503,7 +503,7 @@ mod tests {
             Err(Error::Invalid)
         ));
     }
-    use nai_contracts::v561_media::PixelFormat;
+    use nai_contracts::studio_media::PixelFormat;
     fn scheduler() -> Scheduler {
         Scheduler::new(
             "pool".into(),

@@ -1,5 +1,5 @@
 //! Explicit same-PCM resident-worker diagnostic; does not grant public playback.
-use nai_contracts::v561_avatar::Render;
+use nai_contracts::studio_avatar::Render;
 use nai_runtime_core::foundation::Operation;
 use nai_workbench_engine::v561_avatar_worker::{Config, Resident};
 use sha2::{Digest, Sha256};
@@ -91,7 +91,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let resumed_stats = nai_workbench_engine::v561_avatar_metrics::json(
         resumed.stats.as_ref().ok_or("METRICS_MISSING")?,
     );
-    let report = serde_json::json!({"scope":"resident_frame_receiver_only_not_public_playback","worker_protocol":nai_contracts::v561_avatar::WireVersion::Current as u32,"compiled_warmup":worker.warmup_json(),"ready_ms":worker.ready_ms,"samples":bytes.len()/2,"jobs":jobs,"cancelled_task":3,"resumed_task":4,"resumed_frames":resumed.frames,"resumed_frames_acked":resumed.frames_acked,"resumed_model_loads":resumed.model_loads,"resumed_stats":resumed_stats});
+    let report = serde_json::json!({"scope":"resident_frame_receiver_only_not_public_playback","worker_protocol":nai_contracts::studio_avatar::WireVersion::Current as u32,"compiled_warmup":worker.warmup_json(),"ready_ms":worker.ready_ms,"samples":bytes.len()/2,"jobs":jobs,"cancelled_task":3,"resumed_task":4,"resumed_frames":resumed.frames,"resumed_frames_acked":resumed.frames_acked,"resumed_model_loads":resumed.model_loads,"resumed_stats":resumed_stats});
     serde_json::to_writer_pretty(
         std::fs::File::create_new(directory.join("report.json")).map_err(|_| "REPORT_IO")?,
         &report,

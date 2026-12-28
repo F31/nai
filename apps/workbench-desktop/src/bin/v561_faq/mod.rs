@@ -1,4 +1,4 @@
-use nai_contracts::v561_live::{Event, Kind};
+use nai_contracts::studio_live::{Event, Kind};
 use serde::{Deserialize, Serialize};
 pub(super) mod drill;
 pub(super) mod fixture;
@@ -266,7 +266,7 @@ mod tests {
 
     #[test]
     fn private_voice_requires_complete_audio_and_resets_on_exit() {
-        use nai_contracts::v561_audition::{Event, Kind};
+        use nai_contracts::studio_audition::{Event, Kind};
         let faq = decode(br#"{"version":1,"revision":1,"entries":[
             {"question":"size","answer":"small","confirmed":true,"subject":"A"},
             {"question":"clean A","answer":"hand wash","confirmed":true,"subject":"A","follow_up":"clean it"}

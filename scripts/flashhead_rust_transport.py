@@ -10,7 +10,7 @@ from multiprocessing import shared_memory
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'packages/contracts-python/src/generated'))
-from v561.media_pb2 import FrameRef, FrameRelease, PIXEL_FORMAT_BGRA8
+from studio.media_pb2 import FrameRef, FrameRelease, PIXEL_FORMAT_BGRA8
 
 class DiagnosticTransport:
     def __init__(self, width, height, slots, rate, fps, timeout, receiver, helper, playback_pcm=None, prefill_frames=8, audio_executor=None, stop_after_ms=0, *, epoch=None):

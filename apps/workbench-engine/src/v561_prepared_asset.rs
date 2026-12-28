@@ -4,7 +4,7 @@ use crate::{
     v561_stream_synthesis::{MediaSink, Production},
 };
 use nai_contracts::{
-    v561_media::{FrameRef, PixelFormat},
+    studio_media::{FrameRef, PixelFormat},
     workbench::WorkbenchError as Error,
 };
 use nai_llm_openai::cosyvoice::Config;
@@ -186,7 +186,7 @@ impl Builder {
     }
     pub fn finish(self, production: &Production) -> Result<Asset, Error> {
         self.op.check()?;
-        if production.render.kind != nai_contracts::v561_avatar_stream::Kind::RenderComplete as i32
+        if production.render.kind != nai_contracts::studio_avatar_stream::Kind::RenderComplete as i32
             || production.render.epoch != self.epoch
         {
             return Err(Error::ProtocolError);
@@ -519,7 +519,7 @@ impl Asset {
             };
             let verified = nai_media_core::v561_frame_scheduler::OwnedVerifiedFrame::verify(
                 frame,
-                nai_contracts::v561_media_validation::FrameLimits {
+                nai_contracts::studio_media_validation::FrameLimits {
                     slots: 3,
                     max_width: self.width,
                     max_height: self.height,
@@ -709,8 +709,8 @@ pub(crate) mod tests {
                 complete_ms: 2,
                 transport_eof_ms: 2,
             },
-            render: nai_contracts::v561_avatar_stream::Event {
-                kind: nai_contracts::v561_avatar_stream::Kind::RenderComplete as i32,
+            render: nai_contracts::studio_avatar_stream::Event {
+                kind: nai_contracts::studio_avatar_stream::Kind::RenderComplete as i32,
                 epoch: 8,
                 sha256: hash.to_vec(),
                 ..Default::default()
@@ -865,8 +865,8 @@ pub(crate) mod tests {
                 complete_ms: 2,
                 transport_eof_ms: 2,
             },
-            render: nai_contracts::v561_avatar_stream::Event {
-                kind: nai_contracts::v561_avatar_stream::Kind::RenderComplete as i32,
+            render: nai_contracts::studio_avatar_stream::Event {
+                kind: nai_contracts::studio_avatar_stream::Kind::RenderComplete as i32,
                 epoch: 8,
                 sha256: digest.to_vec(),
                 ..Default::default()

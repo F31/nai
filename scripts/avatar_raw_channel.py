@@ -7,7 +7,7 @@ import hmac
 import ipaddress
 import socket
 import struct
-from v561 import avatar_stream_pb2 as wire
+from studio import avatar_stream_pb2 as wire
 
 DOMAIN = b'nai.avatar.raw.v1\0'
 SERVER_DOMAIN = b'nai.avatar.raw.server.v1\0'

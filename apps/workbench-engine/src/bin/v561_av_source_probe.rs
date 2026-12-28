@@ -70,7 +70,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let stats = nai_workbench_engine::v561_avatar_metrics::json(
         frames.stats.as_ref().ok_or("METRICS_MISSING")?,
     );
-    let report = serde_json::json!({"scope":"device_then_avatar_not_synchronous_public_av","worker_protocol":nai_contracts::v561_avatar::WireVersion::Current as u32,"model_calls":audio.model_calls,"provider_eos_verified":true,"first_pcm_ms":audio.first_pcm_ms,"first_device_sample_ms":audio.first_played_ms,"http_eof_ms":audio.http_eof_ms,"audio_completed_ms":audio.completed_ms,"samples":audio.samples,"played_samples":audio.played_samples,"epoch":epoch,"pcm_sha256":digest,"worker_ready_ms":worker.ready_ms,"render_ms":frames.elapsed_ms,"frames":frames.frames,"frames_acked":frames.frames_acked,"model_loads":frames.model_loads,"source_is_task_local_not_cache":true,"stats":stats});
+    let report = serde_json::json!({"scope":"device_then_avatar_not_synchronous_public_av","worker_protocol":nai_contracts::studio_avatar::WireVersion::Current as u32,"model_calls":audio.model_calls,"provider_eos_verified":true,"first_pcm_ms":audio.first_pcm_ms,"first_device_sample_ms":audio.first_played_ms,"http_eof_ms":audio.http_eof_ms,"audio_completed_ms":audio.completed_ms,"samples":audio.samples,"played_samples":audio.played_samples,"epoch":epoch,"pcm_sha256":digest,"worker_ready_ms":worker.ready_ms,"render_ms":frames.elapsed_ms,"frames":frames.frames,"frames_acked":frames.frames_acked,"model_loads":frames.model_loads,"source_is_task_local_not_cache":true,"stats":stats});
     serde_json::to_writer_pretty(
         std::fs::File::create_new(dir.join("report.json")).map_err(|_| "REPORT_IO")?,
         &report,

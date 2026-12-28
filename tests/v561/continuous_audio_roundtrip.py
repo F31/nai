@@ -1,5 +1,5 @@
 import sys
-from v561 import continuous_audio_pb2 as wire
+from studio import continuous_audio_pb2 as wire
 seal = wire.SegmentSeal.FromString(sys.stdin.buffer.read())
 assert seal.identity.script_epoch == 9007199254740993
 assert seal.identity.source_start_sample == 9007199254740992

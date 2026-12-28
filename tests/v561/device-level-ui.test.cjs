@@ -103,10 +103,10 @@ test('live stage renders no synthetic level meter or waveform and binds device s
 
 test('device level contract flows from output device receipt to live event', () => {
   const read = (...parts) => fs.readFileSync(path.join(...parts), 'utf8');
-  const receipt = read('schemas', 'v561', 'stream_audio.proto');
+  const receipt = read('schemas', 'studio', 'stream_audio.proto');
   assert.match(receipt, /optional uint32 output_peak_q16 = 14;/);
   assert.match(receipt, /optional uint32 output_rms_q16 = 15;/);
-  const live = read('schemas', 'v561', 'live_session.proto');
+  const live = read('schemas', 'studio', 'live_session.proto');
   assert.match(live, /optional uint32 output_peak_q16=15;/);
   assert.match(live, /optional uint32 output_rms_q16=16;/);
   const device = read('adapters', 'audio-cpal', 'src', 'stream_device.rs');
@@ -116,7 +116,7 @@ test('device level contract flows from output device receipt to live event', () 
   const keeper = read('apps', 'public-output-keeper', 'src', 'v561_stream_audio_output.rs');
   assert.match(keeper, /output_peak_q16: observation\.output_peak_q16,/);
   assert.match(keeper, /output_rms_q16: observation\.output_rms_q16,/);
-  const validation = read('crates', 'nai-contracts', 'src', 'v561_live_validation.rs');
+  const validation = read('crates', 'nai-contracts', 'src', 'studio_live_validation.rs');
   assert.match(validation, /\(Some\(peak\), Some\(rms\)\) => peak <= 65535 && rms <= peak/);
   const streamAudio = read('apps', 'workbench-engine', 'src', 'v561_stream_audio.rs');
   assert.match(streamAudio, /pub\(crate\) fn receipt_level/);

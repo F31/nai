@@ -102,7 +102,7 @@ pub struct Report {
 /// has reached the device yet) or both present in q16 full-scale with RMS not
 /// exceeding peak. Anything else is a protocol fault.
 pub(crate) fn receipt_level(
-    receipt: &nai_contracts::v561_stream_audio::Receipt,
+    receipt: &nai_contracts::studio_stream_audio::Receipt,
 ) -> Result<(Option<u32>, Option<u32>), ()> {
     match (receipt.output_peak_q16, receipt.output_rms_q16) {
         (None, None) => Ok((None, None)),
@@ -155,16 +155,16 @@ impl LevelAggregate {
 
 #[cfg(any(windows, test))]
 fn authenticate_receipt(
-    mut receipt: nai_contracts::v561_stream_audio::Receipt,
+    mut receipt: nai_contracts::studio_stream_audio::Receipt,
     key: &ring::hmac::Key,
     epoch: u64,
     sequence: u64,
-) -> Result<nai_contracts::v561_stream_audio::Receipt, Error> {
+) -> Result<nai_contracts::studio_stream_audio::Receipt, Error> {
     use prost::Message;
     let mac = std::mem::take(&mut receipt.mac);
     ring::hmac::verify(key, &receipt.encode_to_vec(), &mac)
         .map_err(|_| Error::AuthenticationFailed)?;
-    if receipt.version != nai_contracts::v561_stream_audio::WireVersion::Current as u32
+    if receipt.version != nai_contracts::studio_stream_audio::WireVersion::Current as u32
         || receipt.epoch != epoch
         || receipt.sequence != sequence
     {
@@ -441,7 +441,7 @@ fn run_source(
     if let Some(source) = source.as_deref_mut() {
         source.begin(max_samples)?;
     }
-    use nai_contracts::v561_stream_audio::{
+    use nai_contracts::studio_stream_audio::{
         Begin, Chunk, Command as Packet, Receipt, Renew, Seal, State, WireVersion, command::Action,
     };
     use prost::Message;
@@ -926,8 +926,8 @@ fn run_source(
 mod clock_auth_tests {
     use super::*;
     use nai_contracts::{
-        v561_media::{ClockState, PlaybackClockObservation},
-        v561_stream_audio::{Receipt, WireVersion},
+        studio_media::{ClockState, PlaybackClockObservation},
+        studio_stream_audio::{Receipt, WireVersion},
     };
     use prost::Message;
     use ring::hmac;

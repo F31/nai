@@ -15,8 +15,8 @@ fn main() {
 mod windows {
     use minifb::{Window, WindowOptions};
     use nai_contracts::{
-        v561_media::{ClockState, FrameRef, PlaybackClockObservation},
-        v561_media_validation::FrameLimits,
+        studio_media::{ClockState, FrameRef, PlaybackClockObservation},
+        studio_media_validation::FrameLimits,
     };
     use nai_kernel::output_owner::Speaker;
     use nai_media_core::{

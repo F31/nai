@@ -122,7 +122,7 @@ fn truncated_transport_cannot_report_completed() {
 
 mod child {
     use super::*;
-    use nai_contracts::v561_stream_audio::{
+    use nai_contracts::studio_stream_audio::{
         Begin, Chunk, Command as Packet, Receipt, Renew, WireVersion, command::Action,
     };
     use prost::Message;
@@ -254,7 +254,7 @@ mod child {
     #[test]
     #[ignore = "explicit Windows continuous device stop and identity fault"]
     fn continuous_stop_and_unsealed_future_fail_closed() {
-        use nai_contracts::v561_continuous_audio::{OpenScript, SegmentBegin, SegmentIdentity};
+        use nai_contracts::studio_continuous_audio::{OpenScript, SegmentBegin, SegmentIdentity};
         for stop in [true, false] {
             let mut link = Link::start();
             link.packet(
@@ -281,7 +281,7 @@ mod child {
                 );
                 assert_eq!(
                     link.receipt().state,
-                    nai_contracts::v561_stream_audio::State::Stopped as i32
+                    nai_contracts::studio_stream_audio::State::Stopped as i32
                 );
             } else {
                 for n in 1..=2 {
@@ -312,8 +312,8 @@ mod child {
     #[ignore = "explicit real WASAPI device; silent three-segment continuity fixture"]
     fn continuous_three_segments_share_device_and_boundary_wait_excludes_source() {
         use nai_contracts::{
-            v561_continuous_audio::{OpenScript, SegmentBegin, SegmentIdentity, SegmentSeal},
-            v561_stream_audio::Seal,
+            studio_continuous_audio::{OpenScript, SegmentBegin, SegmentIdentity, SegmentSeal},
+            studio_stream_audio::Seal,
         };
         use sha2::{Digest, Sha256};
         let mut link = Link::start();
@@ -427,7 +427,7 @@ mod child {
         );
         assert_eq!(
             receipt.state,
-            nai_contracts::v561_stream_audio::State::Completed as i32
+            nai_contracts::studio_stream_audio::State::Completed as i32
         );
         assert_eq!(receipt.played_samples, 14400);
         link.runtime.block_on(async {

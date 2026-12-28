@@ -1,6 +1,6 @@
 //! One source producer, one bounded delivery slot; owner keeps pumping frames.
 use crate::v561_avatar_stream::Resident;
-use nai_contracts::{v561_avatar_stream::Event, workbench::WorkbenchError as Error};
+use nai_contracts::{studio_avatar_stream::Event, workbench::WorkbenchError as Error};
 use nai_llm_openai::cosyvoice::{Config, Summary};
 use nai_media_core::v561_frame_scheduler::Frame;
 use nai_runtime_core::foundation::Operation;

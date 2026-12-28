@@ -8,7 +8,7 @@ root=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(root/'scripts'))
 sys.path.insert(0,str(root/'packages/contracts-python/src/generated'))
 import numpy as np
-from v561.media_pb2 import FrameRelease
+from studio.media_pb2 import FrameRelease
 from avatar_worker_core import Job,Cancelled
 from avatar_owner_frames import OwnerFrames
 

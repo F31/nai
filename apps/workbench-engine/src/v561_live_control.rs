@@ -1,7 +1,7 @@
 //! Private stdio control. Input cancellation never takes the model lock.
 use nai_contracts::{
-    v561_live::{Command, Event, Kind, Request},
-    v561_live_validation,
+    studio_live::{Command, Event, Kind, Request},
+    studio_live_validation,
 };
 use nai_runtime_core::foundation::Operation;
 use prost::Message;
@@ -302,7 +302,7 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
         let mut automatic = None::<(u64, AutomaticPermit)>;
         loop {
             let request = match packet(&mut input) {
-                Ok(r) if v561_live_validation::request(&r, last) => r,
+                Ok(r) if studio_live_validation::request(&r, last) => r,
                 _ => break,
             };
             let command = Command::try_from(request.command).unwrap_or(Command::Unspecified);
@@ -368,7 +368,7 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
         for mut event in events {
             seq = seq.checked_add(1).ok_or(())?;
             event.sequence = seq;
-            if !v561_live_validation::event(&event, seq - 1) {
+            if !studio_live_validation::event(&event, seq - 1) {
                 return Err(());
             }
             let bytes = event.encode_to_vec();
@@ -1431,7 +1431,7 @@ mod tests {
         });
         let mut event = rx.try_recv().expect("progress event");
         event.sequence = 9;
-        assert!(v561_live_validation::event(&event, 8));
+        assert!(studio_live_validation::event(&event, 8));
         assert_eq!(event.kind, Kind::Starting as i32);
         assert!(event.busy);
         assert_eq!(event.code, "PLAYING_PREPARED");
@@ -1478,7 +1478,7 @@ mod tests {
         assert_eq!(event.samples, Some(12960));
         assert_eq!(event.played_samples, Some(12480));
         event.sequence = 20;
-        assert!(v561_live_validation::event(&event, 19));
+        assert!(studio_live_validation::event(&event, 19));
     }
     #[test]
     fn automatic_revocation_reaches_waiting_media_children_without_revoking_narration() {

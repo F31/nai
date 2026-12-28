@@ -13,8 +13,8 @@ import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'packages/contracts-python/src/generated'))
-from v561 import task_control_pb2 as p
-from v561 import media_pb2 as media
+from studio import task_control_pb2 as p
+from studio import media_pb2 as media
 
 
 class NativeControlTests(unittest.TestCase):

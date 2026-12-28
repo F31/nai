@@ -1,6 +1,6 @@
 // Shared native bridge, error catalog and live-session pure helpers.
 import { useEffect, useRef, useState } from 'react';
-import { Event, Kind } from '../../../../packages/contracts-ts/src/generated/v561/live_session';
+import { Event, Kind } from '../../../../packages/contracts-ts/src/generated/studio/live_session';
 
 export type Native = {
     event?: {listen(name: string, handler: () => void): Promise<() => void>};

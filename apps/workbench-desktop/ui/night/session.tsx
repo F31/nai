@@ -2,7 +2,7 @@
 // Command contracts are unchanged from the V5.6.1 voice workbench: the UI
 // only reorganises how operators reach them.
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Event, Kind } from '../../../../packages/contracts-ts/src/generated/v561/live_session';
+import { Event, Kind } from '../../../../packages/contracts-ts/src/generated/studio/live_session';
 import {
     AUDIO_LIVE_FALLBACK, idle, message, monotonicNow, native, prepared, repeatDecision,
     safetyInvoke,
@@ -35,7 +35,7 @@ const visualErrors: Record<string, string> = {
     IMPORT_CONFIRM_REQUIRED: '请先确认拥有该肖像的使用权。',
 };
 
-export type TrialResult = { answer: string; status: string; samples?: number; timing?: import('../../../../packages/contracts-ts/src/generated/v561/audition_control').Event['timing'] };
+export type TrialResult = { answer: string; status: string; samples?: number; timing?: import('../../../../packages/contracts-ts/src/generated/studio/audition_control').Event['timing'] };
 export type LogEntry = { at: string; title: string; detail: string };
 export type SafetyState = { muted: boolean; takeover: boolean; notice: string; alert: boolean; busy: boolean };
 
