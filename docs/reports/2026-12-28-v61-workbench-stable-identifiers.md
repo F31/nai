@@ -15,7 +15,7 @@
    - `scripts/check-workbench-architecture.mjs` 的命名守卫由「遗留基线只收缩」反转为「禁止任何 `v561_*` 命令」，UI 命令收集改为按调用语法（`invoke`/`command:`/`act`/`read`/`readOne` 实参）识别，避免把技能键、图标名等普通字符串误判为命令；`tests/v561/workbench-architecture.test.cjs` 同步。
 3. `2669ffa` `refactor(workbench): rename binaries, windows, environment and UI entry`（94 文件 +277 −262）：
    - 二进制 `nai-workbench.exe`、`nai-audio-output.exe`、`nai-stream-audio-output.exe`、`nai-av-diagnostic.exe`、`nai-audition-control.exe`、`nai-shared-receiver.exe` 与同名 Cargo `[[bin]]`；管道/进程前缀 `\\.\pipe\nai-*` / `nai-*`；
-   - 环境变量 `NAI_WEBVIEW2_EXTRA_ARGS`、`NAI_AVATAR_PYTHON`、`NAI_AUDIO_TOKEN`、`NAI_AVATAR_TOKEN`、`NAI_PROGRAM_MISSING`；CI venv `.nai-avatar-python`（`.gitignore` 同时忽略历史本机 `.nai-v561-python`）；
+   - 环境变量 `NAI_WEBVIEW2_EXTRA_ARGS`、`NAI_AVATAR_PYTHON`、`NAI_AUDIO_TOKEN`、`NAI_AVATAR_TOKEN`、`NAI_PROGRAM_MISSING`；CI venv `.nai-python`（`.gitignore` 同时忽略 `/.nai-avatar-python/`、`/.nai-python/` 与历史本机 `/.nai-v561-python/`）；
    - capability `workbench`（windows `["main"]`）、窗口 label `main`、identifier `cn.nai.workbench.voice`、productName `nai Workbench`、标题 `nai · 夜航工作台`；
    - `apps/workbench-desktop/workbench/tauri.conf.json`、`workbench.html`、`ui/workbench.tsx`、`ui/workbench.css`、`vite.workbench.config.mjs`、`target-windows/workbench-ui`；通用脚本 `build-workbench-ui.mjs`、`check-workbench-pages.mjs`、`check-workbench-viewports.mjs`、`workbench-*.ps1`；`.github/workflows/foundation.yml` 与 `xtask/src/lib.rs` 同步；守卫 `RETIRED_PATHS` 追加 11 条旧名退役路径以阻止回归。
 
