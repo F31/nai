@@ -366,20 +366,23 @@ impl<S: LibraryStore> NarrativeLibrary<S> {
         }
         let to = fs::canonicalize(to).map_err(|_| "NARRATIVE_REFERENCE_UNAVAILABLE")?;
         require_reference_path(&to)?;
-        let stored_from = fs::canonicalize(from).unwrap_or_else(|_| from.to_owned());
         if !self
             .state
             .snapshot
             .references
             .iter()
-            .any(|r| same_path(&r.path, from) || same_path(&r.path, &stored_from))
+            .any(|r| same_path(&r.path, from))
         {
             return Err("NARRATIVE_REFERENCE_NOT_FOUND");
         }
         self.state.previous = Some(Box::new(self.snapshot()));
-        if let Some(reference) = self.state.snapshot.references.iter_mut().find(|reference| {
-            same_path(&reference.path, from) || same_path(&reference.path, &stored_from)
-        }) {
+        if let Some(reference) = self
+            .state
+            .snapshot
+            .references
+            .iter_mut()
+            .find(|reference| same_path(&reference.path, from))
+        {
             reference.path = to.clone();
         }
         self.state
@@ -753,13 +756,37 @@ impl<S: LibraryStore> NarrativeLibrary<S> {
 }
 
 /// Windows canonicalize 会返回 `\\?\` 前缀，路径比较需忽略前缀、斜杠与大小写差异。
+/// 规范化路径用于跨 Windows 短/长路径名比对。
+///
+/// Windows 上 `tempfile` 可能给出 8.3 短名祖先（如 `RUNNER~1`），而
+/// `fs::canonicalize` 返回长名（`runneradmin`）。目录被删除后无法直接
+/// canonicalize，因此先规范化最深仍存在的祖先，再补回缺失的尾部组件，
+/// 避免已删除源目录的 `relocate_reference` 误判为 `NARRATIVE_REFERENCE_NOT_FOUND`。
+fn comparable_path(path: &Path) -> String {
+    let mut tail = Vec::new();
+    let mut existing = path;
+    while !existing.exists() {
+        match existing.parent() {
+            Some(parent) if parent != existing => {
+                if let Some(name) = existing.file_name() {
+                    tail.push(name.to_os_string());
+                }
+                existing = parent;
+            }
+            _ => break,
+        }
+    }
+    let mut normalized = fs::canonicalize(existing).unwrap_or_else(|_| existing.to_owned());
+    for name in tail.into_iter().rev() {
+        normalized.push(name);
+    }
+    let raw = normalized.to_string_lossy();
+    let stripped = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+    stripped.replace('\\', "/").to_ascii_lowercase()
+}
+
 fn same_path(left: &Path, right: &Path) -> bool {
-    let normalize = |path: &Path| -> String {
-        let raw = path.to_string_lossy();
-        let stripped = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
-        stripped.replace('\\', "/").to_ascii_lowercase()
-    };
-    normalize(left) == normalize(right)
+    comparable_path(left) == comparable_path(right)
 }
 
 fn require_reference_path(path: &Path) -> Result<()> {
@@ -981,6 +1008,17 @@ mod tests {
         assert_eq!(view.references[0].status, None);
         assert!(b.path().join("story.txt").is_file());
         assert!(lib.next_candidate(30, 1).is_ok());
+    }
+
+    #[test]
+    fn same_path_compares_deleted_paths_via_existing_ancestor() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("removed-source");
+        fs::create_dir_all(&target).unwrap();
+        let canonical = fs::canonicalize(&target).unwrap();
+        fs::remove_dir_all(&target).unwrap();
+        assert!(same_path(&canonical, &target));
+        assert!(same_path(&target, &canonical));
     }
 
     #[test]
