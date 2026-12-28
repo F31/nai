@@ -5,7 +5,7 @@
 ## 1. 项目概况
 - 一句话目标：在单操作员/单房间/单形象约束下，把 V5.6.1 纯语音直播演进为 V6.1 Harness 自主直播智能体与数字人平台。
 - 当前阶段：③ 模块实现收尾（P0–P8 主体代码已落地，非真机界面缺口清零；剩余为操作员真机证据、实施包归档与发布放行）。
-- 最后更新时间：2026-12-28（同步至工作台去版本化阶段 3：三个提交落地契约 `nai.studio.<domain>.v1`、38 条命令与权限去前缀、二进制/管道/环境变量/窗口与前端入口/通用脚本改名；保留 `%LOCALAPPDATA%\nai-v561` 与 34 ACC 基线；功能提交与 CI 读数见 §6）。
+- 最后更新时间：2026-12-28（同步至工作台去版本化阶段 4：在阶段 3 稳定标识基础上抽出 `crates/nai-studio` 域库、SQLite 端口实现下沉 `adapters/storage-sqlite::studio`、桌面壳 `workbench.rs` 降至 1,224 行；保留 `%LOCALAPPDATA%\nai-v561`、`V561*` 持久化类型名与 34 ACC 基线；功能提交与 CI 读数见 §6）。
 
 ## 2. 技术栈与版本
 - Rust 1.96.0（rustfmt/clippy，已确认）；Tauri 桌面壳 `apps/workbench-desktop` 为独立 workspace；`cargo xtask check --profile workbench` 为现行门控。
@@ -17,7 +17,7 @@
 ## 3. 架构决策记录（ADR）
 | 编号 | 场景 → 决策 | 理由 / 代价 / 被否备选 / 状态 |
 | --- | --- | --- |
-| 0211 | 工作台命令单一目录与稳定标识命名（去版本化）→ `schemas/workbench/commands.json` 为命令唯一真源（name/domain/permission/ui 入口），`build.rs` 派生 manifest、`scripts/workbench-commands.mjs` 渲染权限 TOML、架构守卫按目录核对；阶段 3 命名定稿：proto `nai.studio.<domain>.v1`、命令去 `v561_`、二进制 `nai-workbench.exe`、capability/window `workbench`/`main`、identifier `cn.nai.workbench.voice`、env `NAI_WEBVIEW2_EXTRA_ARGS` 等 | 消除三份手工命令清单漂移与版本前缀耦合；合法保留 `%LOCALAPPDATA%\nai-v561`、`tests/v561`、`check-v561-p3-*`、`nai.workbench.v1` 交付契约与历史文档；不保留双名兼容。被否：保留 `v561` 前缀（版本耦合）、双名兼容（违反不向前兼容）、按页面命名命令（耦合 UI）。阶段 2–3 已落地（契约/命令/进程界面三个提交）；后端模块与 `V561*` 类型留阶段 4 |
+| 0211 | 工作台命令单一目录与稳定标识命名（去版本化）→ `schemas/workbench/commands.json` 为命令唯一真源（name/domain/permission/ui 入口），`build.rs` 派生 manifest、`scripts/workbench-commands.mjs` 渲染权限 TOML、架构守卫按目录核对；阶段 3 命名定稿：proto `nai.studio.<domain>.v1`、命令去 `v561_`、二进制 `nai-workbench.exe`、capability/window `workbench`/`main`、identifier `cn.nai.workbench.voice`、env `NAI_WEBVIEW2_EXTRA_ARGS` 等 | 消除三份手工命令清单漂移与版本前缀耦合；合法保留 `%LOCALAPPDATA%\nai-v561`、`tests/v561`、`check-v561-p3-*`、`nai.workbench.v1` 交付契约与历史文档；不保留双名兼容。被否：保留 `v561` 前缀（版本耦合）、双名兼容（违反不向前兼容）、按页面命名命令（耦合 UI）。阶段 2–3 已落地，阶段 4 域库抽取时同步去除桌面 `v561_*.rs` 模块前缀；`V561*` 持久化类型因 SQLite 格式与跨 crate 接口保持不变 |
 | 0210 | V6.1 六入口与统一播放导演归属 → `implement-v61-night-studio` 仅定义跨阶段约束；每阶段独立实施包只写细化增量；无向前兼容 | 避免与 8 个在途 `v60-*` 一事两处定义；代价是包数量增加。被否：直接修改总规格并一次提交全部阶段（边界不清、无法逐包验证）。已接受 |
 | P1 实施包 | `introduce-live-director` → 纯 `LiveDirector` 状态机 + 单调时钟 + 单一许可 + 五态回执；依赖倒置（宿主装配设备） | 可用虚拟时钟覆盖突发/让位/撤权；代价是宿主需显式申报许可与回执。被否：继续在 `narration_ready` 上加布尔条件（不可测、持续饥饿）。已接受 |
 | P2 实施包 | `add-narrative-library` → 纯 `NarrativeLibrary` + `LibraryStore` trait + `workbench.narrative_library` CAS；正文归一化内容身份；仅 `Complete` 提交断点 | 同文多路径去重、授权可撤、崩溃后未知位置显式处置。被否：文件名去重 + 内存游标（换路径重复、重启丢失）。已接受并归档（2026-12-27） |
@@ -56,7 +56,7 @@
 | `bind-director-to-avatar` | 进行中 | 1.1/1.2/2.1/2.2 已勾；2.3 真机场次待操作员 |
 | `qualify-autonomous-live` | 进行中 | 1.1/1.2、2.1–2.3 已勾；3.1 的 10 分钟纯语音基线已于 2026-12-28 真机执行（`scripts/check-v561-p8-baseline.mjs`，600 秒 `[p8-baseline] ok`、`history_delta=83`、`problems=[]`）；3.1 其余三步（30 分钟混合/2 小时干预/4–8 小时长稳）与 3.2/3.3 待操作员 |
 | 夜航工作台 UI（`ui/night/`） | 已完成（首批闭合已落地；二/三批待定；旧 UI 已删除） | `core/session/nav/ui/shell/live/pages-*/panels` 与纯函数模型（`draft`/`guard`/`skills-model`/`policy-trial`/`gift-trial-model`/`persona-trial-model`/`task-routing-model`/`settings-model`/`studio-model`）；深色 6 入口 16 页；统一未保存离开守卫（7 面板 + 页签切换）；闭合第一批：导航深链 `go(page, tab?)`、故事闸门、无人值守视图、内容库确认；2026-12-28 旧界面 62 文件、旧入口构建配置与旧 `tests/ui` 30 文件随阶段 1 退役，命令面由架构守卫守住（注册 38 / manifest 38 / 授权 38 / 前端字面量 37） |
-| 工作台命令目录与架构守卫 | 已完成（阶段 0–2；阶段 3 待启动） | `scripts/check-workbench-architecture.mjs`（注册=manifest=授权⊇UI、命名冻结、域 crate 边界、旧壳退役）+ `schemas/workbench/commands.json` 38 条命令（3 组手工权限 + 1 组自动）+ `scripts/workbench-commands.mjs --check/--write`；`build.rs` 读目录派生 `AppManifest::commands`；`tests/v561/workbench-architecture.test.cjs` 10 项 |
+| 工作台命令目录与架构守卫 | 已完成（阶段 0–4） | `scripts/check-workbench-architecture.mjs`（注册=manifest=授权⊇UI、命名冻结、域 crate 边界、旧壳退役）+ `schemas/workbench/commands.json` 38 条命令（3 组手工权限 + 1 组自动）+ `scripts/workbench-commands.mjs --check/--write`；`build.rs` 读目录派生 `AppManifest::commands`；`tests/v561/workbench-architecture.test.cjs` 10 项 |
 | 策略修订与试算 | 已完成（含 2026-12-28 私有彩排与真实文本模型真机部分证据） | 运行中修订/生效点/旧修订拒绝、互动模式运行中生效、草稿试算→显式应用、致谢草稿试算与校验、角色试读与回复规则编辑；`v561_trial_*` 真机 128 项覆盖试听完播/候选失效/撤权/迟到回复/ACL 互斥与偏好修订持久化（`[p3-trial] ok`）；真实文本模型混答 `[p3-llm] ok 30`（无 FAQ 聊天→真实 TTS 完播、业务缺依据 `no_material`、注入不泄露不播、迟到回复 `stop` 后无决策无播报、trial 语义命中/未命中）；技能权限（授权/撤权）与人工例外超时 `[p3-perm] ok 51`（未授权/过期/未知引用拒绝、授权两文件目录→真实讲述→播放中撤权→`NARRATIVE_UNAUTHORIZED`→`unknown` 检查点→`NARRATIVE_UNKNOWN_POSITION`→`clear-unknown` 后仍 `NARRATIVE_REFERENCE_UNAVAILABLE`；`speak_refusal:false` 下真实模型 `human`→`needs_human` 不播报、30 s 评论过期、过期后 `preview`/`confirm` 拒绝、无晚到处置；无人值守 `open-exception` 真实墙钟 `end` 静音结束 183 ms / `skip` 保运行） |
 | 设备电平与采样 | 已完成 | 输出回执峰值/RMS、`ProgressPump` 约 100ms 进度、界面静态电平与设备采样进度；无回执显示不可用 |
 | 观察与只读界面 | 已完成 | 逐请求台账（`session_evidence` status/trace）、技能管理 7 卡、任务分配总览、系统设置快捷键/数据位置 |
@@ -83,7 +83,7 @@
 - 命令目录约定（2026-12-28 阶段 2）：`schemas/workbench/commands.json` 是命令唯一真源（38 条：name/domain/permission/ui 入口；`cargo_target=nai-workbench`）；`build.rs` 只从目录派生 manifest 且禁止硬编码数组；`permissions/workbench.toml` 由 `node scripts/workbench-commands.mjs --write` 渲染（3 组手工权限），自动权限仍由 tauri-build 生成；`node scripts/workbench-commands.mjs --check` 与架构守卫拒绝漂移、未登记命令、UI 入口声明不符；`live_config` 无直接 UI 字面量故 `ui: []`。
 - 稳定标识命名（2026-12-28 阶段 3，ADR 0211）：proto `schemas/studio/*.proto` / `nai.studio.<domain>.v1`、`nai_contracts::studio`；38 条命令与权限标识无 `v561_` 前缀，架构守卫禁止任何版本前缀命令；二进制 `nai-workbench.exe` 等、管道 `\\.\pipe\nai-*`、环境变量 `NAI_WEBVIEW2_EXTRA_ARGS` / `NAI_AVATAR_PYTHON` / `NAI_AUDIO_TOKEN` / `NAI_AVATAR_TOKEN`、capability `workbench`、窗口 label `main`、identifier `cn.nai.workbench.voice`、标题 `nai · 夜航工作台`、前端入口 `ui/workbench.tsx` / `ui/workbench.css` / `workbench.html` / `vite.workbench.config.mjs`；旧名退役清单（29 条）由守卫禁止回归。保留 `%LOCALAPPDATA%\nai-v561`、`tests/v561` 基线、历史报告与 ADR。
 
-## 6. 验证基线（2026-12-28，工作台去版本化阶段 3）
+## 6. 验证基线（2026-12-28，工作台去版本化阶段 4）
 | 检查 | 结果 |
 | --- | --- |
 | `node scripts/workbench-commands.mjs --check` | 通过：38 条命令、4 组权限、`permissions/workbench.toml` 无漂移；桌面 `cargo build --bin nai-workbench` 与全工作区 `cargo check --workspace` 通过 |
@@ -91,11 +91,12 @@
 | `node scripts/check-workbench-architecture.mjs` | 通过：命令目录 38 条（注册 38 / manifest 38 / 授权 38 / 前端字面量 37），禁止 `v561_` 命令，旧名退役清单 29 条 |
 | `node scripts/workbench-frontend.mjs` / `node scripts/frontend-gate.mjs` / `node scripts/build-workbench-ui.mjs` | 通过（前端门控 4 步；产物 `workbench-CyGKbdtN.js` 466.22 kB / `workbench-CT3tAG2A.css` 41.20 kB，哈希同前） |
 | storage `cargo test -p nai-foundation-sqlite migration` / `v561 -- --skip rejects_symlink_escape_when_parent_exists` | 21/0、15/0（未过滤时该 symlink 项因本机无特权 `Os error 1314` 失败，断言未放宽） |
-| `cargo xtask check-deps` / `cargo test -p nai-xtask --lib` | 18 workspace packages 通过；62 passed / 0 failed |
+| `cargo xtask check-deps` / `cargo test -p nai-xtask --lib` | 19 workspace packages 通过（含 `crates/nai-studio` `domain` 层）；62 passed / 0 failed |
 | `tests/v561/*.test.cjs`（`NAI_CONTRACT_PYTHON` 指向本机 venv、`CARGO_TARGET_DIR=target-windows/build`） | **70 passed / 0 failed / 0 skipped**（阶段 3 去版本化同步后保持） |
 | 双宿主走查 `check-workbench-pages.mjs --host both` | **32/32 clean**（`s3c-pages`，browser 16/16 + WebView2 16/16，`runtime exceptions: 0`） |
 | 双宿主视口 `check-workbench-viewports.mjs --host both` | **36/36 通过**（`s3c-viewports`，`bad 0`，溢出/越界/遮挡/异常 0） |
-| 桌面串行 Rust 单测（`--bin nai-workbench`） | **172 passed / 0 failed / 6 ignored**（17.98s） |
+| 域库 `cargo test -p nai-studio --locked -- --test-threads 1` | **105 passed / 0 failed / 0 ignored**（不链接 Tauri） |
+| 桌面串行 Rust 单测（`--bin nai-workbench`） | **67 passed / 0 failed / 6 ignored**（与域库合计 172/0/6，同阶段 3 基线） |
 | host `cargo test -p nai-workbench-host --lib` | **21 passed / 0 failed** |
 | 引擎 `--lib` | 147 passed / 0 failed / 10 ignored（沿用，上轮读数） |
 | `cargo clippy --offline --manifest-path apps/workbench-desktop/Cargo.toml --all-targets -- -D warnings` | 通过；storage `cargo clippy -p nai-foundation-sqlite --lib --bins -- -D warnings` 通过 |
@@ -139,11 +140,12 @@
 - 按用途路由（任务分配）尚无后端字段；界面只读总览，不能按用途选模型。
 - 根与桌面 workspace 存在存量 rustfmt 差异与偶发 `LNK1104`（无 lock 报错，重试即过）；本机 `target-windows/tool-cache/cargo/bin/rustfmt.exe` 为 0 字节会导致 Node spawnSync `EFTYPE`，`schema --check` 需 PATH 指向 rustup 工具链 rustfmt 与 `protoc-review/bin`。
 - WebView2 走查需 `NAI_WEBVIEW2_EXTRA_ARGS=--no-sandbox`；改前端后未重编 exe 会测到旧内嵌前端。
+- 本机批量门控还须设 `NAI_CONTRACT_PYTHON` / `NAI_AVATAR_PYTHON` 指向含 `protobuf`/`numpy`/`soxr` 的解释器（当前 `target-windows/flashhead-venv/Scripts/python.exe`），否则 `tests/v561` 三语言互操作与 `nai-workbench-engine` 原生传输两项会失败；CI 由 workflow 建 `.nai-python` venv 注入。
 - 界面闭合第一批（2026-12-28）已落地但不等于安全恢复闭环：顶栏安全簇仍按本地状态与回执显示，未以 `live_inbox status` 回填 `muted/takeover`，也无「恢复自动」；该动作需宿主新增 `LiveSafetyAction::Resume`（或 `v561_live_resume`）并触及命令面/权限/单测，**待用户批准**。第三批界面项（记忆中心与复盘证据操作员化、方案页脏标记与离开守卫、通知中心、过时文案清理如指南弹层「模拟弹幕、剧情投票与模型任务路由尚未接入本机引擎」）仍未做。「提交已播」按钮未加（宿主已按 `Complete` 回执逐句自动提交）。
 - 批量门控首跑桌面测试偶发 `LNK1104`（测试 exe 被上次残留/占用）；清 `target-windows/build/debug/deps/nai_workbench-*.exe` 后重跑即可，不代表代码回归。
 - 架构守卫（2026-12-28）口径：命令面为 `invoke_handler` = `build.rs` manifest = 权限授予 ⊇ 前端字面量；受控文件现 3,961、`ui/` 仅余 `night/`、`workbench.tsx`、`workbench.css` 与 `vite.workbench.config.mjs`，`tests/ui` 与 `apps/workbench-desktop/tests` 已删；旧 `tauri.conf.json` 删除后 `build.rs` 必须保留 `.config_path("workbench/tauri.conf.json")`。
 - 命令目录（阶段 2）实现约定：`build.rs` 以 `serde_json` 读取 `../../schemas/workbench/commands.json` 并用 `String::leak` 满足 tauri-build `AppManifest::commands(&'static [&'static str])`；修改目录后须同步 `permissions/workbench.toml`（`node scripts/workbench-commands.mjs --write`），`scripts/workbench-commands.mjs --check` 与守卫会拒绝漂移；`tests/v561/voice-desktop-boundary.test.cjs` 已改为断言目录与注册集合一致。
-- 去版本化进度：阶段 0–3 已落地；阶段 4–6 未启动。后端 Rust 模块文件名（`v561_*.rs`）与 `V561*` 类型、`check-v561-p*` 真机脚本名保留（前者与持久化/跨 crate 接口耦合，建议并入阶段 4；后者属冻结验收基线）；`%LOCALAPPDATA%\nai-v561` 数据根按 ADR 0211 保留；阶段 4 抽 `crates/nai-studio` 域库、阶段 5 拆前端、阶段 6 收口硬编码与性能/脚本 harness。
+- 去版本化进度：阶段 0–4 已落地；阶段 5–6 未启动。桌面 `v561_*.rs` 模块前缀已清除并抽出 `crates/nai-studio`；`V561*` 持久化类型、`adapters/storage-sqlite::v561` 模块名与 `check-v561-p*` 真机脚本名保留（前者与 SQLite 格式/跨 crate 接口耦合，后者属冻结验收基线）；`%LOCALAPPDATA%\nai-v561` 数据根按 ADR 0211 保留；阶段 5 拆前端，阶段 6 收口硬编码与性能/脚本 harness。
 - `scripts/contracts/*` 历史元门控表（`npm-scripts.mjs` 等）在当前仓库已漂移（`tests/contracts/npm-scripts.test.mjs` 基线即 5 失败，宿主 `xtask/src/registry.rs`/`engineering_checks` 不存在），未纳入本轮门控、未修改，重启需单独排期。
 - 旧配置不迁移（阶段 1b）：`video-references.json`、`video-model-directory.json`、`live-portrait-selection.json` 与旧 `application`/`channel` 聊天草稿不再被读取；`v561_chat::save` 在旧文件无法解析时以「无当前设置」为比较基线，允许一次显式保存写回新格式（CAS 仍拒绝覆盖已有当前设置）。
 - WebView2 CDP 巡检偶发瞬态（2026-12-28 阶段 2 首次双宿主同跑时 policy trial `CDP timeout: Runtime.evaluate`、persona trial `Illegal invocation`，单跑 webview2 16/16 与重跑双宿主 32/32 clean）；未改运行代码，复跑即恢复，报告与读数如实记录。
@@ -155,7 +157,7 @@
 3. 夜航工作台界面闭合第二批/第三批待排期：第二批「恢复自动」需先决定是否允许新增宿主动作（`LiveSafetyAction::Resume` 或 `v561_live_resume`），随后以 `live_inbox status` 回填顶栏；第三批为记忆中心/复盘证据操作员化、方案页脏标记与离开守卫、通知中心、过时文案清理。
 4. TTS/数字人全链路实机界面截图待补。
 5. 34 ACC 放行（2/1/31）需按 T/E/U 组合核查；任何越权、双播、错分支、重复结算、部分冒充完播、泄露或停后复活均阻断放行。
-6. 去版本化阶段 4–6：阶段 0–3 已完成；阶段 4（抽 `crates/nai-studio` 域库，并同批收敛后端 `v561_*.rs` 模块与 `V561*` 类型、保持持久化格式不变）、阶段 5（拆 `panels.tsx`/`api.ts`/`usePolling`/CSS、常量收口与 `Status` 只读修复）、阶段 6（抽 `scripts/lib/workbench-harness.mjs`、性能测量与元门控重启）待排期。
+6. 去版本化阶段 4–6：阶段 0–4 已完成（阶段 4 交付 `crates/nai-studio`、`adapters/storage-sqlite::studio` 与 1,224 行桌面壳，`V561*` 持久化类型保持不变）；阶段 5（拆 `panels.tsx`/`api.ts`/`usePolling`/CSS）、阶段 6（常量收口、读接口写库修复、抽 `scripts/lib/workbench-harness.mjs` 与性能测量、元门控重启）待排期。
 
 ## 约束锚（防漂移）
 - 不切换 V5.6.1 执行基线、不改 34 ACC、无向前兼容、不新增云依赖或第二套内核；安全控制（静音/接管/结束）始终可抢占；仅 `Complete` 提交播放游标与历史。
