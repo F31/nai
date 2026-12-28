@@ -42,8 +42,13 @@ test('V561 night studio window keeps project-local assets and a closed command A
     const text = fs.readFileSync(path.join('apps/workbench-desktop/permissions', name), 'utf8');
     return [...text.matchAll(/commands\.allow\s*=\s*(\[[^\]]+\])/g)].flatMap(m => JSON.parse(m[1]));
   }))];
+  // 阶段 2：manifest 由 schemas/workbench/commands.json 单一目录派生，build.rs 不得再抄命令清单。
+  const catalog = JSON.parse(fs.readFileSync('schemas/workbench/commands.json', 'utf8'));
+  const catalogCommands = catalog.commands.map(command => command.name);
+  assert.deepEqual([...registered].sort(), [...catalogCommands].sort());
+  assert.match(build, /schemas\/workbench\/commands\.json/);
+  assert.doesNotMatch(build, /AppManifest::new\(\)\s*\.commands\(\s*&?\s*\[/);
   for (const command of registered) {
-    assert.ok(build.includes(`"${command}"`), `command missing from build.rs manifest: ${command}`);
     assert.ok(manifests.includes(command), `command missing from permission grants: ${command}`);
   }
 });

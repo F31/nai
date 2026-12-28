@@ -19,6 +19,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CATALOG_PATH, catalogCommands, loadCatalog, permissionsDrift, validateCatalog } from './workbench-commands.mjs';
+export { validateCatalog };
 
 /** 已审计的 38 条版本前缀命令。只允许收缩（阶段 3 重命名），不允许新增。 */
 export const LEGACY_V561_COMMANDS = [
@@ -127,11 +129,22 @@ export function parseRegisteredCommands(source) {
   return [...new Set([...match[1].matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)].map(m => m[0]))];
 }
 
-/** 解析 `build.rs` 中 `AppManifest::new().commands(&[...])` 的命令名。 */
-export function parseManifestCommands(source) {
-  const match = source.match(/commands\(\s*&\[([\s\S]*?)\]\s*\)/);
-  if (!match) return [];
-  return [...new Set([...match[1].matchAll(/"([^"]+)"/g)].map(m => m[1]))];
+/** `build.rs` 必须从命令目录派生 manifest，而不是再抄一份命令清单。 */
+export function buildManifestWiringErrors(source) {
+  const errors = [];
+  if (!source.includes('schemas/workbench/commands.json')) {
+    errors.push('命令目录：build.rs 未读取 schemas/workbench/commands.json');
+  }
+  if (!source.includes('cargo:rerun-if-changed=../../schemas/workbench/commands.json')) {
+    errors.push('命令目录：build.rs 缺少对 schemas/workbench/commands.json 的 rerun-if-changed');
+  }
+  if (/AppManifest::new\(\)\s*\.commands\(\s*&?\s*\[/.test(source)) {
+    errors.push('命令目录：build.rs 不得硬编码 manifest 命令清单，必须从命令目录派生');
+  }
+  if (!/AppManifest::new\(\)[\s\S]{0,120}?\.commands\(\s*[A-Za-z_]/.test(source)) {
+    errors.push('命令目录：build.rs 缺少从变量派生 AppManifest::commands 的调用');
+  }
+  return errors;
 }
 
 /** 解析权限 TOML 中所有 `commands.allow = [...]` 的并集（`sources` 为 `[{path, text}]`）。 */
@@ -145,6 +158,23 @@ export function parseGrantedCommands(sources) {
   return [...out];
 }
 
+/** 逐文件收集前端可能调用的命令名，返回 `{命令名: [相对路径...]}`。 */
+export function collectUiCommandsByFile(sources) {
+  const out = new Map();
+  for (const { path: file, text } of sources) {
+    const code = stripComments(text);
+    const found = new Set();
+    for (const m of code.matchAll(/['"`](v561_[a-z0-9_]+)['"`]/g)) found.add(m[1]);
+    for (const m of code.matchAll(/\binvoke\s*(?:<[^>]*>)?\s*\(\s*['"`]([a-z][a-z0-9_]*)['"`]/g)) found.add(m[1]);
+    for (const m of code.matchAll(/\bcommand\s*:\s*['"`]([a-z][a-z0-9_]*)['"`]/g)) found.add(m[1]);
+    for (const name of found) {
+      if (!out.has(name)) out.set(name, []);
+      out.get(name).push(file);
+    }
+  }
+  return Object.fromEntries([...out.entries()].map(([name, files]) => [name, [...new Set(files)].sort()]));
+}
+
 /**
  * 收集前端可能调用的命令名。
  * - 任意 `'v561_<name>'` 字面量（技能卡片等数据驱动命令）；
@@ -152,14 +182,7 @@ export function parseGrantedCommands(sources) {
  * - `command: '<name>'` 字段（数据表声明）。
  */
 export function collectUiCommands(sources) {
-  const out = new Set();
-  for (const { text } of sources) {
-    const code = stripComments(text);
-    for (const m of code.matchAll(/['"`](v561_[a-z0-9_]+)['"`]/g)) out.add(m[1]);
-    for (const m of code.matchAll(/\binvoke\s*(?:<[^>]*>)?\s*\(\s*['"`]([a-z][a-z0-9_]*)['"`]/g)) out.add(m[1]);
-    for (const m of code.matchAll(/\bcommand\s*:\s*['"`]([a-z][a-z0-9_]*)['"`]/g)) out.add(m[1]);
-  }
-  return [...out];
+  return Object.keys(collectUiCommandsByFile(sources)).sort();
 }
 
 function difference(a, b) {
@@ -187,7 +210,41 @@ export function commandSurfaceErrors({ ui, registered, manifest, granted }) {
   return errors;
 }
 
+/** 命令目录对照：目录即唯一真源，注册面、权限授予面与前端调用面都必须落在目录内。 */
+export function commandCatalogErrors({ catalog, registered, granted, ui }) {
+  const errors = validateCatalog(catalog);
+  const names = catalogCommands(catalog);
+  const nameSet = new Set(names);
+  const reg = new Set(registered);
+  const missingFromCatalog = [...reg].filter(name => !nameSet.has(name)).sort();
+  if (missingFromCatalog.length) errors.push(`命令目录：已注册但未登记的命令 ${missingFromCatalog.join(', ')}`);
+  const notRegistered = names.filter(name => !reg.has(name));
+  if (notRegistered.length) errors.push(`命令目录：已登记但未在 invoke_handler 注册的命令 ${notRegistered.join(', ')}`);
+  const notGranted = names.filter(name => !new Set(granted).has(name));
+  if (notGranted.length) errors.push(`命令目录：目录命令未获权限授予 ${notGranted.join(', ')}`);
+  const ghostGrant = [...new Set(granted)].filter(name => !nameSet.has(name)).sort();
+  if (ghostGrant.length) errors.push(`命令目录：权限授予了目录外命令 ${ghostGrant.join(', ')}`);
+  const uiGhost = [...new Set(ui)].filter(name => !nameSet.has(name)).sort();
+  if (uiGhost.length) errors.push(`命令目录：前端调用了目录外命令 ${uiGhost.join(', ')}`);
+  return errors;
+}
+
+/** 命令目录声明的 UI 入口必须与实际调用文件逐一相符（`v561_live_config` 这类间接命令应为空）。 */
+export function uiDeclarationErrors({ catalog, uiByCommand }) {
+  const errors = [];
+  for (const command of catalog.commands ?? []) {
+    const declared = [...new Set(command.ui ?? [])].sort();
+    const actual = [...new Set(uiByCommand[command.name] ?? [])].sort();
+    if (declared.join('\n') === actual.join('\n')) continue;
+    const missing = actual.filter(file => !declared.includes(file));
+    const extra = declared.filter(file => !actual.includes(file));
+    errors.push(`命令目录：${command.name} 的 ui 入口与前端调用不符（遗漏 ${missing.join(', ') || '无'}；多出 ${extra.join(', ') || '无'}）`);
+  }
+  return errors;
+}
+
 /** 版本前缀冻结：遗留基线可收缩，但新增命令不得带 `v561_` 前缀。 */
+
 export function namingErrors(registered) {
   const baseline = new Set(LEGACY_V561_COMMANDS);
   const errors = [];
@@ -265,9 +322,15 @@ function walkFiles(dir, extension) {
 export function checkRepository(root) {
   const errors = [];
   const bin = readIfExists(root, 'apps/workbench-desktop/src/bin/v561_voice_workbench.rs');
-  const build = readIfExists(root, 'apps/workbench-desktop/build.rs');
+  const build = readIfExists(root, 'apps/workbench-desktop/build.rs') ?? '';
   const registered = bin === null ? [] : parseRegisteredCommands(bin);
-  const manifest = build === null ? [] : parseManifestCommands(build);
+
+  let catalog = null;
+  try {
+    catalog = loadCatalog(root);
+  } catch (error) {
+    errors.push(`命令目录：无法读取 ${CATALOG_PATH}（${error.message}）`);
+  }
 
   const permissionDir = path.join(root, 'apps/workbench-desktop/permissions');
   const permissionFiles = [];
@@ -292,11 +355,18 @@ export function checkRepository(root) {
     ...walkFiles(path.join(uiDir, 'night'), '.ts'),
     ...(fs.existsSync(path.join(uiDir, 'v561-voice.tsx')) ? [path.join(uiDir, 'v561-voice.tsx')] : []),
   ];
-  const ui = collectUiCommands(
-    uiFiles.map(file => ({ path: path.relative(root, file), text: fs.readFileSync(file, 'utf8') })),
-  );
+  const appRoot = path.join(root, 'apps/workbench-desktop');
+  const uiSources = uiFiles.map(file => ({ path: path.relative(appRoot, file).replaceAll('\\', '/'), text: fs.readFileSync(file, 'utf8') }));
+  const uiByCommand = collectUiCommandsByFile(uiSources);
+  const ui = Object.keys(uiByCommand).sort();
 
-  errors.push(...commandSurfaceErrors({ ui, registered, manifest, granted }));
+  const manifest = catalog ? catalogCommands(catalog) : [];
+  if (catalog) {
+    errors.push(...commandCatalogErrors({ catalog, registered, granted, ui }));
+    errors.push(...uiDeclarationErrors({ catalog, uiByCommand }));
+    errors.push(...permissionsDrift(root, catalog));
+  }
+  errors.push(...buildManifestWiringErrors(build));
   errors.push(...namingErrors(registered));
 
   for (const crate of DOMAIN_CRATES) {
@@ -323,7 +393,7 @@ export function checkRepository(root) {
     errors,
     counts: { registered: registered.length, manifest: manifest.length, granted: granted.length, ui: ui.length },
     summary:
-      `命令面：注册 ${registered.length} / manifest ${manifest.length} / 授权 ${granted.length} / 前端字面量 ${ui.length}；` +
+      `命令目录 ${manifest.length} 条（注册 ${registered.length} / manifest ${manifest.length} / 授权 ${granted.length} / 前端字面量 ${ui.length}）；` +
       `域 crate 边界与旧壳退役检查完成`,
   };
 }

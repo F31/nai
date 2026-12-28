@@ -2,6 +2,7 @@ use std::{env, fs, path::PathBuf};
 fn main() {
     println!("cargo:rerun-if-changed=v561-voice/tauri.conf.json");
     println!("cargo:rerun-if-changed=../../target-windows/v561-voice-ui");
+    println!("cargo:rerun-if-changed=../../schemas/workbench/commands.json");
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest directory"));
     // Original source-generated icon, not a downloaded or unlicensed asset.
     let icons = root.join("icons");
@@ -37,47 +38,35 @@ fn main() {
     ico.extend_from_slice(&22u32.to_le_bytes());
     ico.extend_from_slice(&png);
     fs::write(icons.join("icon.ico"), ico).expect("write Windows icon");
-    tauri_build::try_build(tauri_build::Attributes::new().config_path("v561-voice/tauri.conf.json").app_manifest(
-        tauri_build::AppManifest::new().commands(&[
-            "v561_live_status",
-            "v561_trial_enter",
-            "v561_trial_control",
-            "v561_trial_semantic",
-            "v561_semantic_settings",
-            "v561_tts_settings",
-            "v561_tts_voices",
-            "v561_voice_library",
-            "v561_voice_record",
-            "v561_trial_status",
-            "v561_live_prepare",
-            "v561_live_begin_local",
-            "v561_live_begin_audio",
-            "v561_live_begin_library",
-            "v561_narrative_library",
-            "v561_story_skill",
-            "v561_memory",
-            "v561_playback_checkpoint_command",
-            "v561_unattended_safety",
-            "v561_session_evidence",
-            "v561_local_scene",
-            "v561_live_start",
-            "v561_live_prepare_content",
-            "v561_live_play_prepared",
-            "v561_live_ask",
-            "v561_faq_preview",
-            "v561_faq_drill",
-            "v561_faq_replay",
-            "v561_chat_config",
-            "v561_confirmed_faq_catalog",
-            "v561_live_inbox",
-            "v561_live_safety",
-            "v561_live_stop",
-            "v561_live_config",
-            "v561_live_default_config",
-            "v561_live_setup_checks",
-            "v561_video_catalog",
-            "v561_live_import_knowledge",
-        ]),
-    ))
+    // 命令单一真源：manifest 只从 schemas/workbench/commands.json 派生，build.rs 不再维护第二份清单。
+    // tauri-build 的 AppManifest::commands 要求 &'static [&'static str]；构建脚本进程生命周期即编译生命周期，
+    // 这里按编译期常量泄漏，避免在构建脚本里再抄一份命令名。
+    let catalog_path = root.join("../../schemas/workbench/commands.json");
+    let catalog: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&catalog_path).expect("read workbench command catalog"),
+    )
+    .expect("parse workbench command catalog");
+    assert_eq!(catalog["schema_version"], 1, "unsupported command catalog schema");
+    let mut commands: Vec<&'static str> = Vec::new();
+    for item in catalog["commands"]
+        .as_array()
+        .expect("workbench command catalog commands array")
+    {
+        let name = item["name"].as_str().expect("workbench command name").to_owned();
+        assert!(!name.is_empty(), "workbench command name must not be empty");
+        assert!(
+            !commands.contains(&name.as_str()),
+            "duplicate workbench command in catalog: {name}"
+        );
+        let leaked: &'static str = String::leak(name);
+        commands.push(leaked);
+    }
+    assert!(!commands.is_empty(), "workbench command catalog must not be empty");
+    let manifest_commands: &'static [&'static str] = Box::leak(commands.into_boxed_slice());
+    tauri_build::try_build(
+        tauri_build::Attributes::new()
+            .config_path("v561-voice/tauri.conf.json")
+            .app_manifest(tauri_build::AppManifest::new().commands(manifest_commands)),
+    )
     .expect("build bootstrap ACL and assets");
 }

@@ -90,3 +90,106 @@ test('the real repository passes the workbench architecture guards', async () =>
   assert.equal(result.counts.registered, result.counts.manifest);
   assert.equal(result.counts.registered, result.counts.granted);
 });
+
+test('command catalog is the single source and rejects dangling or unregistered entries', async () => {
+  const g = await guard();
+  const fixed = {
+    schema_version: 1,
+    cargo_target: 'target',
+    source: 'src.rs',
+    permissions: [
+      { identifier: 'allow-a', description: 'A', manual: true },
+      { identifier: 'allow-b', description: 'B', manual: false },
+    ],
+    commands: [
+      { name: 'a', domain: 'd', permission: 'allow-a', ui: [] },
+      { name: 'b', domain: 'd', permission: 'allow-b', ui: ['ui/x.tsx'] },
+    ],
+  };
+  assert.deepEqual(g.commandCatalogErrors({
+    catalog: fixed, registered: ['a', 'b'], granted: ['a', 'b'], ui: ['b'],
+  }), []);
+
+  const mismatch = {
+    ...fixed,
+    permissions: [
+      { identifier: 'allow-a', description: 'A', manual: true },
+      { identifier: 'allow-other', description: 'B', manual: false },
+    ],
+    commands: [
+      { name: 'a', domain: 'd', permission: 'allow-a', ui: [] },
+      { name: 'b', domain: 'd', permission: 'allow-other', ui: ['ui/x.tsx'] },
+    ],
+  };
+  assert.ok(g.validateCatalog(mismatch).some(e => e.includes('allow-other')), '自动权限标识符须等于 allow-<命令>');
+
+  const dup = { ...fixed, commands: [...fixed.commands, fixed.commands[0]] };
+  assert.ok(g.validateCatalog(dup).some(e => e.includes('命令重复')));
+  const dangling = { ...fixed, commands: fixed.commands.map(c => ({ ...c, permission: 'allow-missing' })) };
+  assert.ok(g.validateCatalog(dangling).some(e => e.includes('未定义权限')));
+  const emptyManual = {
+    ...fixed,
+    permissions: [...fixed.permissions, { identifier: 'allow-empty', description: 'E', manual: true }],
+  };
+  assert.ok(g.validateCatalog(emptyManual).some(e => e.includes('没有任何命令')));
+
+  const drift = g.commandCatalogErrors({
+    catalog: fixed,
+    registered: ['a', 'b', 'ghost'],
+    granted: ['a'],
+    ui: ['b', 'ui_ghost'],
+  });
+  assert.ok(drift.some(e => e.includes('未登记的') && e.includes('ghost')), drift.join('\n'));
+  assert.ok(drift.some(e => e.includes('未获权限授予') && e.includes('b')), drift.join('\n'));
+  assert.ok(drift.some(e => e.includes('目录外命令') && e.includes('ui_ghost')), drift.join('\n'));
+});
+
+test('catalog ui entries must match the files that actually call each command', async () => {
+  const g = await guard();
+  const catalog = { commands: [
+    { name: 'a', ui: ['ui/one.tsx'] },
+    { name: 'b', ui: [] },
+  ] };
+  assert.deepEqual(g.uiDeclarationErrors({ catalog, uiByCommand: { a: ['ui/one.tsx'] } }), []);
+  const errors = g.uiDeclarationErrors({ catalog, uiByCommand: { a: ['ui/one.tsx', 'ui/two.tsx'], b: ['ui/one.tsx'] } });
+  assert.ok(errors.some(e => e.includes('a') && e.includes('ui/two.tsx')), errors.join('\n'));
+  assert.ok(errors.some(e => e.includes('b') && e.includes('ui/one.tsx')), errors.join('\n'));
+});
+
+test('permissions toml is rendered from the catalog and detects drift', async () => {
+  const g = await guard();
+  const commands = await import(pathToFileURL(path.resolve(__dirname, '../../scripts/workbench-commands.mjs')).href);
+  const catalog = {
+    schema_version: 1,
+    cargo_target: 'target',
+    source: 'src.rs',
+    permissions: [
+      { identifier: 'allow-a', description: 'A', manual: true },
+      { identifier: 'allow-b', description: 'B', manual: false },
+    ],
+    commands: [
+      { name: 'alpha', domain: 'd', permission: 'allow-a', ui: [] },
+      { name: 'beta', domain: 'd', permission: 'allow-a', ui: [] },
+      { name: 'allow-b', domain: 'd', permission: 'allow-b', ui: [] },
+    ],
+  };
+  const toml = commands.renderPermissionsToml(catalog);
+  assert.match(toml, /identifier = "allow-a"/);
+  assert.match(toml, /commands\.allow = \["alpha", "beta"\]/);
+  assert.ok(!toml.includes('allow-b'), '自动权限不得写入手工权限文件');
+  const repo = path.resolve(__dirname, '../..');
+  assert.deepEqual(commands.permissionsDrift(repo, commands.loadCatalog(repo)), []);
+});
+
+test('build.rs manifest is wired to the command catalog instead of a hardcoded list', async () => {
+  const g = await guard();
+  const wired = [
+    'println!("cargo:rerun-if-changed=../../schemas/workbench/commands.json");',
+    'let catalog_path = root.join("../../schemas/workbench/commands.json");',
+    'AppManifest::new().commands(manifest_commands)',
+  ].join('\n');
+  assert.deepEqual(g.buildManifestWiringErrors(wired), []);
+  const hardcoded = wired.replace('AppManifest::new().commands(manifest_commands)', 'AppManifest::new().commands(&["v561_live_status"])');
+  assert.ok(g.buildManifestWiringErrors(hardcoded).some(e => e.includes('硬编码')), '硬编码清单必须被拒绝');
+  assert.ok(g.buildManifestWiringErrors('AppManifest::new().commands(manifest_commands)').some(e => e.includes('未读取')), '缺少目录路径必须被拒绝');
+});
