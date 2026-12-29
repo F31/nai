@@ -134,3 +134,10 @@ A 的执行顺序按依赖图：**内容层 → 命令面（`xtask-commands`）�
 | 配置键级消费台账（原 39） | 1 失败 | `CONFIG_SCHEMAS` 的 runtime/backup/provider/upgrade-package 键级读取点全部锚定在已删除的 `nai-storage` / `nai-runtime` / `nai-upgrade-core`；删除 `scripts/contracts/config-consumption.mjs` 与测试（runtime/backup/provider schema 文件本身保留，供 AJV 校验与样例测试使用） |
 
 本轮未改生产代码、命令面、权限、ACC；`cosyvoice-stream.yaml` 只增 `x-` 扩展，生成的 TS 路径类型与 `cosyvoice_http.rs` DTO 不含扩展字段（已核对生成物）。
+
+## 8. P6 接线（元门控套件进入 `workbench_checks`）
+
+- `xtask/src/lib.rs::workbench_checks` 的 `schema::node(--test …)` 由 5 个套件扩为 **22 个**：除 `descriptor.test.mjs`（需 protoc 3.21.12 与编译产物，仍留 CI `contracts` 套件）外，`tests/contracts/` 全部 `.test.mjs` 均在 workbench 门控内执行。
+- `scripts/contracts/test-reachability.mjs`：`TEST_REGISTRATION_SITES` 增 17 个 `workbench` 站点（host `xtask/src/lib.rs`，marker 为对应文件路径）；`LOCALLY_UNREACHABLE` 自清理删去 17 条，余下 descriptor（待产物/工具链）、`tests/legacy` / `tests/platform` / `tests/registry.test.mjs` 3 个历史手工套件与 27 个 V5.6.1 人工套件（`.mjs` 8 + `.cjs` 19）。
+- 读数：22 个契约套件合计 **276/276**（本地 17.4 s）；`tests/v561/*.test.cjs` **71/0**（`.test.mjs` 中 `avatar-stream-contract` / `avatar-worker-contract` 2 项需 `contracts/descriptor.bin`，本机未生成产物，非本轮引入）；`cargo check -p nai-xtask --locked` 通过；`schema --check` 与完整双平台门控以 CI 为准。
+- 状态：元门控契约套件现已受 `workbench_checks` 保护；`descriptor.test.mjs` 与 V5.6.1 人工套件仍按台账明确不在门控内，不被当作已覆盖。

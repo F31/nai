@@ -86,6 +86,125 @@ export const TEST_REGISTRATION_SITES = [
     tier: 'workbench',
   },
   {
+    id: 'xtask-workbench-archived-proposal',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/contracts/archived-proposal.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    id: 'xtask-workbench-avatar-worker-steps',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/contracts/avatar-worker-steps.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    id: 'xtask-workbench-doc-links',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/contracts/doc-links.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    id: 'xtask-workbench-gate-coverage',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/contracts/gate-coverage.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    id: 'xtask-workbench-npm-scripts',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/contracts/npm-scripts.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    id: 'xtask-workbench-pending-registration',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/contracts/pending-registration.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    id: 'xtask-workbench-personal-live-policy',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/contracts/personal-live-policy.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    id: 'xtask-workbench-personal-policy-migration-journal',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/contracts/personal-policy-migration-journal.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    id: 'xtask-workbench-schema',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/contracts/schema.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    id: 'xtask-workbench-spec-merge',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/contracts/spec-merge.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    id: 'xtask-workbench-step-config',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/contracts/step-config.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    id: 'xtask-workbench-step-overlap',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/contracts/step-overlap.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    id: 'xtask-workbench-step-target',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/contracts/step-target.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    id: 'xtask-workbench-tier-payment',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/contracts/tier-payment.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    id: 'xtask-workbench-workflow-triggers',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/contracts/workflow-triggers.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    id: 'xtask-workbench-workflow',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/contracts/workflow.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    id: 'xtask-workbench-xtask-commands',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/contracts/xtask-commands.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
     // `test --suite contracts`（CI Linux-only 步）→ dispatch arm `schema::contracts(root)`
     // → `schema.rs` 里的 `tests/contracts/workbench-interop.mjs`（三语言往返夹具）。
     // 这个文件不在 `workbench_checks` 里 ⇒ 是真正的 ci 层站点。
@@ -103,29 +222,14 @@ export const TEST_REGISTRATION_SITES = [
 /// `reachabilityErrors` 会验证每条**确实**未被覆盖——一条已经可达的条目会**立刻红**
 /// （否则台账会变成「加进去就再也不用管」的垃圾桶）。
 ///
-/// 现行台账记录两件事实（元门控重启期间）：① 元门控自身的契约测试尚未接进 `workbench_checks`；
-/// ② V5.6.1 验收/界面套件由人工命令运行、不属于工程门控。全部条目按路径逐条列出，
-/// 以便每接一条站点就删掉对应条目（自清理）。空台账是**合法**的，但它使「两集不相交」
-/// 退化成恒真——因此本条**必须**与「覆盖集非空」这条断言**成对**存在。
+/// 现行台账记录三类事实（2026-12-29 P6 接线后）：① `descriptor.test.mjs` 需要 protoc 3.21.12
+/// 与编译产物，留在 CI 的 contracts 套件；② 历史/手工套件（`tests/legacy`、`tests/platform`、
+/// `tests/registry.test.mjs`）未被工程门控接线；③ V5.6.1 验收/界面套件由人工命令运行、
+/// 不属于工程门控。全部条目按路径逐条列出，以便每接一条站点就删掉对应条目（自清理）。
+/// 空台账是**合法**的，但它使「两集不相交」退化成恒真——因此本条**必须**与「覆盖集非空」
+/// 这条断言**成对**存在。
 export const LOCALLY_UNREACHABLE = [
-  {path: 'tests/contracts/archived-proposal.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
-  {path: 'tests/contracts/avatar-worker-steps.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
   {path: 'tests/contracts/descriptor.test.mjs', reason: 'needs protoc 3.21.12 and generated artifacts; not wired into workbench_checks or the contracts suite yet'},
-  {path: 'tests/contracts/doc-links.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
-  {path: 'tests/contracts/gate-coverage.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
-  {path: 'tests/contracts/npm-scripts.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
-  {path: 'tests/contracts/pending-registration.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
-  {path: 'tests/contracts/personal-live-policy.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
-  {path: 'tests/contracts/personal-policy-migration-journal.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
-  {path: 'tests/contracts/schema.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
-  {path: 'tests/contracts/spec-merge.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
-  {path: 'tests/contracts/step-config.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
-  {path: 'tests/contracts/step-overlap.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
-  {path: 'tests/contracts/step-target.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
-  {path: 'tests/contracts/tier-payment.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
-  {path: 'tests/contracts/workflow-triggers.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
-  {path: 'tests/contracts/workflow.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
-  {path: 'tests/contracts/xtask-commands.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
   {path: 'tests/legacy/v311/registry.test.mjs', reason: 'archived V4.8 registry test kept as a historical snapshot; not part of any current gate'},
   {path: 'tests/platform/platform-matrix.test.mjs', reason: 'V4.3 platform-matrix contract left outside workbench_checks after the workbench gate convergence; pending re-wire or retirement'},
   {path: 'tests/registry.test.mjs', reason: 'V4.8 access-registry suite; the current access source is tests/v561/registry.yaml checked by scripts/check-v561-registry.mjs; not wired into workbench_checks'},

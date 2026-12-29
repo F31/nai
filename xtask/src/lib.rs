@@ -47,15 +47,34 @@ fn workbench_checks(root: &Path) -> Result<(), String> {
             "--locked",
         ],
     )?;
+    // 元门控契约套件（2026-12-29 P6 接入）：全部在 workbench 门控内执行。
+    // `descriptor.test.mjs` 需要 protoc 3.21.12 与编译产物，仍留在 CI 的 contracts 套件。
     schema::node(
         root,
         &[
             "--test",
-            "tests/contracts/workbench-source.test.mjs",
+            "tests/contracts/archived-proposal.test.mjs",
+            "tests/contracts/avatar-worker-steps.test.mjs",
+            "tests/contracts/doc-links.test.mjs",
             "tests/contracts/foundation.test.mjs",
+            "tests/contracts/gate-coverage.test.mjs",
+            "tests/contracts/npm-scripts.test.mjs",
+            "tests/contracts/pending-registration.test.mjs",
+            "tests/contracts/personal-live-policy.test.mjs",
+            "tests/contracts/personal-policy-migration-journal.test.mjs",
             "tests/contracts/preparation.test.mjs",
             "tests/contracts/publication.test.mjs",
+            "tests/contracts/schema.test.mjs",
+            "tests/contracts/spec-merge.test.mjs",
+            "tests/contracts/step-config.test.mjs",
+            "tests/contracts/step-overlap.test.mjs",
+            "tests/contracts/step-target.test.mjs",
+            "tests/contracts/tier-payment.test.mjs",
             "tests/contracts/workbench-ci.test.mjs",
+            "tests/contracts/workbench-source.test.mjs",
+            "tests/contracts/workflow-triggers.test.mjs",
+            "tests/contracts/workflow.test.mjs",
+            "tests/contracts/xtask-commands.test.mjs",
         ],
     )?;
     // 域库单测不链接 Tauri；串行运行（danmaku_bridge 的端口探测使用实时时钟）。
