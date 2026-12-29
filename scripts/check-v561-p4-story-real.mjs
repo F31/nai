@@ -173,6 +173,9 @@ async function launch(tag) {
       NAI_TRACE_STORY: '1',
       NAI_TRACE_VOICE: '1',
       LOCALAPPDATA: profileDir,
+      // WebView2 ignores LOCALAPPDATA for its default user data folder; pin an
+      // isolated EBWebView per launch so forced kills never wedge a shared profile.
+      WEBVIEW2_USER_DATA_FOLDER: profileDir,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}${extraArgs ? ' ' + extraArgs : ''}`,
     },
   });
@@ -225,7 +228,15 @@ try {
 
   // ---- Launch 1: real outlines, real paragraph attempt, vote/fallback flows ----
   session = await launch(`l${++launcher}-story`);
-  const models = expectOk(await invoke(session, 'semantic_settings', {request: {action: 'read'}}), 'semantic settings read');
+  // Startup may briefly hold the importing lock; retry only the transient BUSY signal.
+  const modelsDeadline = Date.now() + 4000;
+  let modelsRes;
+  for (;;) {
+    modelsRes = await invoke(session, 'semantic_settings', {request: {action: 'read'}});
+    if (modelsRes.ok || String(modelsRes.error || '').includes('BUSY') === false || Date.now() >= modelsDeadline) break;
+    await sleep(50);
+  }
+  const models = expectOk(modelsRes, 'semantic settings read');
   transcript.models = models;
   assert('active text model configured', !!models?.active && !!models.models?.[models.active], models);
   const modelConfig = models.models[models.active];
@@ -390,6 +401,9 @@ try {
         && done.view.last_failure === null && done.view.prefetch === null
         && done.view.active_branch === 'b-1-1' && committed === sentences.length,
       done.view);
+    // 播报完成后显式停止实时语音模式（等同操作员结束收听），释放语音互斥，
+    // 再验证旧分支播放必须被 STORY_STALE_BRANCH 拒绝。
+    expectOk(await invoke(session, 'live_inbox', {action: 'stop'}), 'stop live inbox after story playback');
     const afterInbox = await inbox(session, 'live inbox status after story narration');
     assert('narration slot freed after last sentence', afterInbox.narration === null, afterInbox.narration);
     lastSuccessView = done.view;
@@ -466,19 +480,8 @@ try {
   const staleTake = expectOk(await storyCall(session, 'take-prefetch', {branch_id: 'b-1-1', version: 1}),
     'stale take-prefetch returns empty');
   assert('stale prefetch returns no sentences', staleTake.sentences === null, staleTake);
-  // 投票切换分支时上一段播放可能仍在收尾；仅对 LIVE_VOICE_ACTIVE 做有界等待，
-  // 仍要求最终拒绝码为 STORY_STALE_BRANCH，不放宽判据。
-  let stalePlay;
-  const staleDeadline = Date.now() + 5000;
-  for (;;) {
-    stalePlay = await storyCall(session, 'play-paragraph', {branch_id: 'b-1-1', version: 1});
-    if (String(stalePlay.error || '').includes('LIVE_VOICE_ACTIVE') && Date.now() < staleDeadline) {
-      await sleep(50);
-      continue;
-    }
-    break;
-  }
-  expectErr(stalePlay, 'stale play-paragraph rejected', 'STORY_STALE_BRANCH');
+  expectErr(await storyCall(session, 'play-paragraph', {branch_id: 'b-1-1', version: 1}),
+    'stale play-paragraph rejected', 'STORY_STALE_BRANCH');
   expectErr(await storyCall(session, 'commit-played', {branch_id: 'b-1-1', version: 1, paragraph_index: 0, sentence_index: 0}),
     'stale commit-played rejected', 'STORY_STALE_BRANCH');
 

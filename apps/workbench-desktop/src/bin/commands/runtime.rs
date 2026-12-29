@@ -154,19 +154,28 @@ pub(super) fn normalize_story_sentences(items: Vec<String>) -> Vec<String> {
     let mut out = Vec::new();
     for item in items {
         let mut start = 0;
+        let mut parts = Vec::new();
         for (idx, ch) in item.char_indices() {
             if matches!(ch, '。' | '！' | '？' | '；' | '!' | '?') {
                 let end = idx + ch.len_utf8();
                 let sentence = item[start..end].trim();
                 if !sentence.is_empty() {
-                    out.push(sentence.to_owned());
+                    parts.push(sentence.to_owned());
                 }
                 start = end;
             }
         }
         let tail = item[start..].trim();
         if !tail.is_empty() {
-            out.push(tail.to_owned());
+            parts.push(tail.to_owned());
+        }
+        // 纯标点归一化：补齐缺失的句末中文句号以稳定 TTS 句间停顿，
+        // 不改动任何文字内容；句长与总时长仍由 StorySkill::validate_candidates 判定。
+        for mut part in parts {
+            if !part.ends_with(['。', '！', '？', '；', '!', '?']) {
+                part.push('。');
+            }
+            out.push(part);
         }
     }
     out
@@ -174,7 +183,7 @@ pub(super) fn normalize_story_sentences(items: Vec<String>) -> Vec<String> {
 
 pub(super) fn story_paragraph_prompt() -> String {
     format!(
-        "你是直播故事电台的撰稿人。只输出 JSON 对象 {{\"sentences\":[\"...\"]}}，按给定段落标题原创一段 20 到 40 秒中文口播：严格输出 {count} 句。硬性格式：sentences 数组恰好 {count} 个字符串元素，每个元素只放 1 句并以中文句号结尾，禁止把多句合并进同一元素，也禁止把一句拆成多个元素；每句 {min} 到 {max} 个汉字（不含标点），整段 {total_min} 到 {total_max} 个汉字，下限不可少于，必须写满；不得编造业务事实、价格或承诺；不要输出 JSON 以外的文字。",
+        "你是直播故事电台的撰稿人。只输出 JSON 对象 {{\"sentences\":[\"...\"]}}，按给定段落标题原创一段 20 到 40 秒中文口播：严格输出 {count} 句，不多不少。硬性格式：sentences 数组恰好 {count} 个字符串元素，每个元素只放 1 句且必须以中文句号「。」结束，句末句号不可省略，禁止把多句合并进同一元素，也禁止把一句拆成多个元素；每句 {min} 到 {max} 个汉字（不含标点），整段 {total_min} 到 {total_max} 个汉字，下限不可少于，必须写满；不得编造业务事实、价格或承诺；不要输出 JSON 以外的文字。",
         count = STORY_PARAGRAPH_SENTENCE_COUNT,
         min = STORY_PARAGRAPH_SENTENCE_MIN_CHARS,
         max = STORY_PARAGRAPH_SENTENCE_MAX_CHARS,
@@ -209,6 +218,7 @@ impl StoryGenerator for ConfiguredStoryGenerator<'_> {
                 "hanzi_per_sentence_min": STORY_PARAGRAPH_SENTENCE_MIN_CHARS,
                 "hanzi_per_sentence_max": STORY_PARAGRAPH_SENTENCE_MAX_CHARS,
                 "total_hanzi_min": STORY_PARAGRAPH_SENTENCE_COUNT * STORY_PARAGRAPH_SENTENCE_MIN_CHARS,
+                "sentence_ending": "。",
             },
         })
         .to_string();
@@ -825,6 +835,13 @@ mod tests {
         assert_eq!(
             normalize_story_sentences(vec!["  第一句。  ".into(), "第二句。".into()]),
             vec!["第一句。", "第二句。"]
+        );
+        assert_eq!(
+            normalize_story_sentences(vec![
+                "没有句末标点的第一句".into(),
+                "第二句，也没有句号".into()
+            ]),
+            vec!["没有句末标点的第一句。", "第二句，也没有句号。"]
         );
         assert_eq!(normalize_story_sentences(vec!["   ".into()]), Vec::<String>::new());
     }

@@ -1,3 +1,7 @@
+## 2026-12-30 V6.1 P4 2.3/2.4 真机闭环（409/409 全绿）
+
+按用户授权「约束句末标点与句长」完成 [P4 闭环报告](reports/2026-12-30-v61-p4-story-real-closed.md)：`normalize_story_sentences` 补齐句末中文句号、段落提示词与输入加 `sentence_ending` 约束（纯标点归一化，不放宽 `validate_candidates`）；真机脚本在播报后显式停止 `live_inbox` 并恢复旧分支 `STORY_STALE_BRANCH` 精确判据，另以 `WEBVIEW2_USER_DATA_FOLDER` 隔离 WebView2 profile、对启动瞬时 `BUSY` 做有界重试。最终 `v61-p4-story-real-full-green4` **409/409 全绿**：5 句 `[47,49,45,46,44]` 全部设备 `COMPLETED`（`samples=223640..442122`，voice-only 上限 480000），历史提交、投票切换、撤销/备用/回滚、三次重启持久化与知识隔离全部通过；此前 395/396 的 `STORY_IO` 归因于共享 WebView2 profile 强杀后卡死而非 SQLite 缺陷，307/308 为上游瞬时 `WORKBENCH_ERROR_OUTCOME_UNKNOWN`，31/32 为 CosyVoice 偶发超长合成（>480000 样本）。34 ACC 仍 `2 passed / 1 blocked / 31 pending`，其余 ACC 点验与活动实施包归档待操作员授权推进。
+
 ## 2026-12-30 V6.1 P4 口播时长口径调整与真机复核（段落达成，播放受 TTS 上限波动）
 
 按用户授权以 `agnes-3.0-flash` + `disable_thinking` 为基线调整真机口径（[报告](reports/2026-12-30-v61-p4-audio-baseline-real-verdict.md)）：`scripts/check-v561-p4-story-real.mjs` 的 `DEFAULT_CONFIG` 改为段 10–40 秒、句 2–8 秒（16 字/秒不变），`duration_secs` 断言改引用同一真源，并对播放期 `BUSY` / `LIVE_VOICE_ACTIVE` 加有界轮询容错（不放宽业务判据）。真机段落生成已达成（`duration_secs=15`、5 句全部通过 `validate_candidates`），完整链最高 **319/320**（此前一轮 4 条 `voice-check` 全部 `COMPLETED` 且 237/238），但最近两次复跑在首句触发本机 CosyVoice `TTS_SAMPLE_LIMIT`（144000 样本）导致 `STORY_PLAYBACK_INCOMPLETE`。不凭单次成功勾选 2.3/2.4，34 ACC 保持 `2 passed / 1 blocked / 31 pending`。
