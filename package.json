@@ -17,13 +17,16 @@
     "check:v561-registry": "node scripts/check-v561-registry.mjs"
   },
   "devDependencies": {
-    "@fission-ai/openspec": "1.14.1",
     "@apidevtools/swagger-parser": "13.1.0",
+    "@fission-ai/openspec": "1.14.1",
     "ajv": "8.20.0",
     "json-schema-to-typescript": "16.0.0",
     "openapi-typescript": "7.13.0",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
     "ts-proto": "2.13.0",
     "ts-proto-descriptors": "2.1.0",
+    "typescript": "5.9.3",
     "yaml": "2.9.1"
   }
 }
