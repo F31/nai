@@ -152,5 +152,5 @@ test('the untracked reader fails with a named reason instead of an empty set', a
 test('the shipped site table covers every test file the index holds', async () => {
   // 与 ① 成对的方向：补集判据绿了，不代表**已跟踪**那一半也绿。这条只钉「本表非空且能解析」，
   // 真正的闭世界仍由 `tests/registry.test.mjs` 的 F0 判（同一件事 MUST NOT 两处定义）。
-  assert.ok(TEST_REGISTRATION_SITES.length >= 16, `expected at least sixteen sites, got ${TEST_REGISTRATION_SITES.length}`);
+  assert.ok(TEST_REGISTRATION_SITES.length >= 6, `expected at least six sites, got ${TEST_REGISTRATION_SITES.length}`);
 });

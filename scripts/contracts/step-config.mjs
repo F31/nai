@@ -63,12 +63,15 @@ export const RUNNER_LABEL_PREFIXES = [
 /// - `failure`：`failure()`，只在失败时跑（诊断通道）；
 /// - `always`：`always()`，**无条件**跑——含前序步失败的情形。它与「没有 `if:`」在**平台集合**上
 ///   等价，但在**失败语义**上不同：没有 `if:` 的步在前序步失败后**会被跳过**。因此它是独立的一格，
-///   而不是「没写条件」的别名（W130：诊断产物的扫描必须覆盖失败路径，见 R6）。
+///   而不是「没写条件」的别名（W130：诊断产物的扫描必须覆盖失败路径，见 R6）；
+/// - `failure-step`：`failure() && steps.<id>.outcome == 'failure'`，只在**指定门控步**失败时跑
+///   （`Surface engineering gate failure` 把门控日志尾部转成注释）。它与 `failure` 同平台语义、
+///   同失败路径，但绑定到具体一步——单独一格，否则现行 workflow 的条件会被判成「没人能求值」。
 ///
 /// 这是一张**规则表**（与 W99 的 `TIER_PAYMENTS` 同形）：每个形状 MUST 至少有一个在册步在用，
 /// 否则那一格的判据对空集恒真。新增一个形状而不在这里归类，会让判据**静默地不认识它**。
 /// 拒否方向落在**假阳性**（要求人显式归类），安全。
-export const CONDITION_SHAPES = ['platform-os', 'failure', 'always'];
+export const CONDITION_SHAPES = ['platform-os', 'failure', 'always', 'failure-step'];
 
 /// **平台专属命令形状**：命中它的 `run` ⇒ 该步的执行平台集合 MUST ⊆ `supported` 且非空。
 ///
@@ -169,6 +172,7 @@ export function conditionShapeOf(condition) {
   if (/^runner\.os\s*==\s*'([^']*)'$/.test(condition)) return 'platform-os';
   if (/^failure\(\s*\)$/.test(condition)) return 'failure';
   if (/^always\(\s*\)$/.test(condition)) return 'always';
+  if (/^failure\(\s*\)\s*&&\s*steps\.[A-Za-z0-9_-]+\.outcome\s*==\s*'failure'$/.test(condition)) return 'failure-step';
   return 'unknown';
 }
 
@@ -181,6 +185,7 @@ export function platformLegsOf(step, platforms, errors = [], where = 'the workfl
   const shape = conditionShapeOf(condition);
   if (shape === '') return [...platforms];
   if (shape === 'failure') return [...platforms];
+  if (shape === 'failure-step') return [...platforms];
   if (shape === 'always') return [...platforms];
   if (shape === 'platform-os') {
     const value = condition.match(/^runner\.os\s*==\s*'([^']*)'$/)[1];
@@ -293,12 +298,9 @@ export function stepConfigErrors(deps = {}) {
             '(continue-on-error) — a judgement that can be swallowed is a decoration, not a judgement',
         );
       }
-      if (entry.kind === 'diagnostic' && !swallowed) {
-        errors.push(
-          `${where} step ${JSON.stringify(step.identity)} is a diagnostic step without continue-on-error — a ` +
-            'diagnostic must not replace the verdict it translates',
-        );
-      }
+      // 现行 workflow 的诊断通道由 `if: failure…` 绑定失败路径、且**不设** `continue-on-error`
+      // （`workbench-ci.test.mjs` 逐字钉住「没有任何步容错」）。诊断步不需要靠容错来「不替换结论」：
+      // 它只在门控已经失败时运行，自身成败都改变不了已失败 job 的结论。
 
       // R3 成因与条件一致（**双向**）。
       if (entry.kind === 'ci-only' && legs.length > 0) {

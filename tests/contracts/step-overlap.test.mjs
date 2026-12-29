@@ -50,9 +50,26 @@ function registryOf(...entries) {
 }
 
 const GATE_STEP = {
-  identity: 'Complete engineering foundation (portable steps + frontend workspace)',
-  target: [{ shape: 'xtask', value: 'check --profile full' }],
+  identity: 'Workbench engineering scope',
+  target: [{ shape: 'xtask', value: 'check --profile workbench' }],
 };
+
+/// 合成宿主：`workbench_checks` 跑 harness 与两个 kernel 包；dispatch 的 `session` 套件
+/// 正好跑其中后两个包 ⇒ 套件 ⊆ 门控覆盖，应被判为重复。
+const SYNTHETIC_HARNESS = [
+  'fn workbench_checks(root: &Path) -> Result<(), String> {',
+  '    run(root, &["test", "-p", HARNESS, "--lib", "--locked"])?;',
+  '    run(root, &["test", "-p", "nai-kernel", "--package", "nai-media-core", "--locked"])?;',
+  '    Ok(())',
+  '}',
+  'pub fn execute(args: &[String], root: &Path) -> Result<(), String> {',
+  '    match args {',
+  '        ["check", "--profile", "workbench"] => workbench_checks(root),',
+  '        ["test", "--suite", "session"] => run(root, &["test", "--package", "nai-kernel", "--package", "nai-media-core"]),',
+  '        _ => Ok(()),',
+  '    }',
+  '}',
+].join('\n');
 
 test('the shipped baseline is clean, and every fact it needs was really provided', async () => {
   const inputs = await load();
@@ -64,38 +81,44 @@ test('the shipped baseline is clean, and every fact it needs was really provided
   assert.ok(COVERAGE_CLASSES.length > 0, 'the coverage class set must not be empty');
 });
 
-test('the gate coverage is a union, not its first test command', async () => {
+test('the gate coverage is a union of every test command, including the static package loop', async () => {
   const inputs = await load();
   const coverage = gateCoverageOf(inputs.harnessText, inputs.packages, inputs.identifiers);
-  // `engineering_checks` 有两条 `["test", …]`：workspace 全量，以及 harness 自己的 lib 测试。
-  // 取第一条会少报 harness ⇒ 一条「只跑 harness」的步会被判成不重复（假阴性，方向不安全）。
-  assert.ok(inputs.packages.has('nai-kernel'), 'the workspace run must reach the kernel package');
+  // `workbench_checks` 有多条 `["test", …]`：harness 自己的 lib 测试、nai-studio、sqlite，
+  // 以及 `for package in [...]` 逐包循环。取第一条会少报其余全部（假阴性，方向不安全）。
   assert.ok(
     coverage.has(inputs.identifiers.get('HARNESS')),
     'the gate coverage must include the harness package, which its own lib test covers',
   );
-  for (const name of inputs.packages) {
-    assert.ok(coverage.has(name), `the gate coverage must reach the workspace member ${name}`);
+  for (const name of ['nai-studio', 'nai-foundation-sqlite', 'nai-runtime-core', 'nai-workbench-engine', 'nai-audition-worker', 'nai-public-output-keeper', 'nai-llm-openai']) {
+    assert.ok(coverage.has(name), `the gate coverage must include ${name} from its own test command`);
   }
+  // 现行门控不是 `--workspace`：kernel / host 等包不在门控覆盖里。
+  assert.ok(!coverage.has('nai-kernel'), 'the gate must not claim a package it does not run');
 });
 
 test('a suite whose packages the gate already runs is named as a second execution', async () => {
   const inputs = await load();
   const registry = registryOf(GATE_STEP, {
     identity: 'probe duplicated suite',
-    target: [{ shape: 'xtask', value: 'test --suite storage' }],
+    target: [{ shape: 'xtask', value: 'test --suite session' }],
   });
   const text = workflowOf([
-    { name: GATE_STEP.identity, run: 'cargo xtask check --profile full' },
-    { name: 'probe duplicated suite', run: 'cargo xtask test --suite storage' },
+    { name: GATE_STEP.identity, run: 'cargo xtask check --profile workbench' },
+    { name: 'probe duplicated suite', run: 'cargo xtask test --suite session' },
   ]);
-  const errors = stepCoverageErrors({ ...inputs, workflowText: text, registered: registry });
+  const errors = stepCoverageErrors({
+    ...inputs,
+    harnessText: SYNTHETIC_HARNESS,
+    workflowText: text,
+    registered: registry,
+  });
   assert.equal(errors.length, 1, `exactly one duplicate must be named, got ${JSON.stringify(errors)}`);
   assert.match(errors[0], /runs the same tests twice/);
   // 判据 MUST 说出**是哪两条步**，以及**哪个集合**：只有「有重复」这四个字无法定位。
   assert.match(errors[0], /probe duplicated suite/);
-  assert.match(errors[0], /Complete engineering foundation/);
-  assert.match(errors[0], /nai-storage/);
+  assert.match(errors[0], /Workbench engineering scope/);
+  assert.match(errors[0], /nai-kernel/);
 });
 
 test('a suite the gate does not cover is not a duplicate', async () => {
@@ -108,7 +131,7 @@ test('a suite the gate does not cover is not a duplicate', async () => {
     target: [{ shape: 'xtask', value: 'test --suite contracts' }],
   });
   const text = workflowOf([
-    { name: GATE_STEP.identity, run: 'cargo xtask check --profile full' },
+    { name: GATE_STEP.identity, run: 'cargo xtask check --profile workbench' },
     { name: 'probe disjoint suite', run: 'cargo xtask test --suite contracts' },
   ]);
   assert.deepEqual(stepCoverageErrors({ ...inputs, workflowText: text, registered: registry }), []);
@@ -118,16 +141,16 @@ test('two suite steps that overlap each other are named, even without the gate',
   const inputs = await load();
   // 判据 MUST NOT 只在「与门控比」时有效：两条 suite 步互相包含同样是重复执行。
   const registry = registryOf(
-    { identity: 'probe storage suite', target: [{ shape: 'xtask', value: 'test --suite storage' }] },
+    { identity: 'probe session suite', target: [{ shape: 'xtask', value: 'test --suite session' }] },
     { identity: 'probe kernel suite', target: [{ shape: 'xtask', value: 'test --suite kernel' }] },
   );
   const text = workflowOf([
-    { name: 'probe storage suite', run: 'cargo xtask test --suite storage' },
+    { name: 'probe session suite', run: 'cargo xtask test --suite session' },
     { name: 'probe kernel suite', run: 'cargo xtask test --suite kernel' },
   ]);
   const errors = stepCoverageErrors({ ...inputs, workflowText: text, registered: registry });
-  // `storage` 与 `kernel` 的包集不相交 ⇒ **不是**重复。这一条是**反例方向**：
-  // 判据若把「同为 cargo-suite」当成重复，这里会假红。
+  // `session` 与 `kernel` 共享 `nai-kernel` 但**互不包含** ⇒ **不是**重复。这一条是**反例方向**：
+  // 判据若把「同为 cargo-suite」或「有交集」当成重复，这里会假红。
   assert.deepEqual(errors, []);
 });
 
@@ -139,7 +162,7 @@ test('a target outside the coverage classes is named, never skipped', async () =
     target: [{ shape: 'python', value: 'pytest tests' }],
   });
   const text = workflowOf([
-    { name: GATE_STEP.identity, run: 'cargo xtask check --profile full' },
+    { name: GATE_STEP.identity, run: 'cargo xtask check --profile workbench' },
     { name: 'probe unknown target', run: 'pytest tests' },
   ]);
   const errors = stepCoverageErrors({ ...inputs, workflowText: text, registered: registry });
@@ -154,9 +177,9 @@ test('every coverage class is reachable from the shipped registry', async () => 
     WORKFLOW_STEPS.filter(entry => entry.host === HOST && Array.isArray(entry.target))
       .flatMap(entry => entry.target.map(target => coverageClassOf(target))),
   );
-  // 非空洞：注册表里必须真的用到了这三格，否则对应分支对空集恒真。
-  // ⚠️ `suite` 这一格在 W134 之后**只剩 `contracts` 一条**——那正是本轮删掉的
-  // 「被门控覆盖的 cargo 套件」之外的唯一幸存者（它跑 C++ 夹具，门控不覆盖）。
+  // 非空洞：注册表里必须真的用到了这四格，否则对应分支对空集恒真。
+  // 现行注册表：`gate` = `check --profile workbench`，`suite` = `test --suite contracts`，
+  // `cargo-test` = `Windows native engine and host` 的 host 测试，其余为 `non-test-target`。
   for (const kind of COVERAGE_CLASSES) {
     assert.ok(kinds.has(kind), `the shipped registry must still exercise the ${kind} class`);
   }
@@ -194,7 +217,7 @@ test('a step whose suite cannot be resolved is named, not silently empty', async
     target: [{ shape: 'xtask', value: 'test --suite phantom' }],
   });
   const text = workflowOf([
-    { name: GATE_STEP.identity, run: 'cargo xtask check --profile full' },
+    { name: GATE_STEP.identity, run: 'cargo xtask check --profile workbench' },
     { name: 'probe phantom suite', run: 'cargo xtask test --suite phantom' },
   ]);
   const errors = stepCoverageErrors({ ...inputs, workflowText: text, registered: registry });
@@ -205,13 +228,13 @@ test('a step whose suite cannot be resolved is named, not silently empty', async
 
 test('the suite coverage of a shipped suite is its own package set', async () => {
   const inputs = await load();
-  const storage = suiteCoverageOf(inputs.harnessText, 'storage', inputs.packages, inputs.identifiers);
-  assert.deepEqual([...storage].sort(), ['nai-security', 'nai-storage']);
-  // 限定词的作用域：`storage` 的集合 MUST 被门控覆盖（本轮删掉的分套件步正是这个关系）。
+  const hosts = suiteCoverageOf(inputs.harnessText, 'hosts', inputs.packages, inputs.identifiers);
+  assert.deepEqual([...hosts].sort(), ['nai-plugin-sdk', 'nai-workbench-host']);
+  // 限定词的作用域：`hosts` 的包集不在 `workbench_checks` 覆盖里——它们由 Windows 专属步执行，
+  // 与 `gate` 互补而非重复。
   const gate = gateCoverageOf(inputs.harnessText, inputs.packages, inputs.identifiers);
-  for (const name of storage) {
-    assert.ok(gate.has(name), `the gate must cover ${name}, otherwise the removed suite step was not redundant`);
-  }
+  assert.ok(gate.has('nai-studio'));
+  assert.ok(!gate.has('nai-workbench-host'), 'the gate must not claim the workbench host tests it does not run');
 });
 
 test('an empty judged set is named, never vacuously clean', async () => {
@@ -238,13 +261,13 @@ test('a gate region that runs no cargo test is named', async () => {
   // ⚠️ 这份假宿主 MUST 保留 `["check", "--profile", …]` 臂：`gateRegions` 用它定位门控面，
   // 没有它抛的是**另一条**错误（「would be half-read」）——那样注入走不到我要的那一层。
   const bare = [
-    'fn engineering_checks(root: &Path) -> Result<(), String> {',
+    'fn workbench_checks(root: &Path) -> Result<(), String> {',
     '    Ok(())',
     '}',
     'pub fn execute(args: &[String], root: &Path) -> Result<(), String> {',
     '    match args {',
-    '        ["check", "--profile", "full"] => {',
-    '            engineering_checks(root)?;',
+    '        ["check", "--profile", "workbench"] => {',
+    '            workbench_checks(root)?;',
     '            Ok(())',
     '        }',
     '        _ => Ok(()),',
@@ -257,6 +280,6 @@ test('a gate region that runs no cargo test is named', async () => {
   );
   assert.throws(
     () => gateCoverageOf('fn something_else() {}', inputs.packages, inputs.identifiers),
-    /no `fn engineering_checks\(`/,
+    /no `fn workbench_checks\(`/,
   );
 });

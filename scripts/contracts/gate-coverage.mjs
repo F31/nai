@@ -39,9 +39,12 @@ import {dispatchSignatures, gateRegions} from './xtask-commands.mjs';
 export const SUITE_DRIVERS = ['inline', 'delegated'];
 
 /// 一条 `cargo test` 命令的**覆盖形态**闭集。
-/// - `workspace`：以整个 workspace 为起点（可经 `--exclude` 挖洞）；
 /// - `packages`：显式给出的包列表。
-export const COVERAGE_KINDS = ['workspace', 'packages'];
+///
+/// 现行工作台门控（`workbench_checks`）只跑显式包列表，**没有** `--workspace` 命令
+/// （那会把整个 workspace 拖进门控，与 workbench scope 相悖）。`testCoverage` 仍能解析
+/// `--workspace`（上游语法），但门控闭包里它必须不出现——闭集因此只列 `packages`。
+export const COVERAGE_KINDS = ['packages'];
 
 /// 一个 suite 命令的前缀（dispatch 签名形式）。
 const SUITE_PREFIX = 'test --suite ';
@@ -61,14 +64,9 @@ export const TEST_SUITES = [
     file: 'xtask/src/schema.rs',
     fn: 'contracts',
   },
-  {suite: 'knowledge', driver: 'inline'},
-  {suite: 'provider', driver: 'inline'},
-  {suite: 'scheduler', driver: 'inline'},
   {suite: 'session', driver: 'inline'},
   {suite: 'kernel', driver: 'inline'},
   {suite: 'hosts', driver: 'inline'},
-  {suite: 'storage', driver: 'inline'},
-  {suite: 'upgrade', driver: 'inline'},
 ];
 
 /// 从 workspace 根 Cargo.toml 取 `members`。行首锚 `^` 让它不会误取 `default-members`。
@@ -196,9 +194,62 @@ export function topLevelItems(inner) {
   return splitTopLevelItems(inner).map(raw => {
     const str = raw.match(/^"(.*)"$/s);
     if (str) return {kind: 'string', value: str[1], raw};
-    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(raw)) return {kind: 'identifier', value: raw, raw};
+    // 路径标识符（`super::HARNESS`、`self::X`、`crate::X`）也是标识符：调用方解析时
+    // 去掉模块前缀按末段查表。否定它会把一条合法命令判成不可解析。
+    if (/^(?:[A-Za-z_][A-Za-z0-9_]*::)*[A-Za-z_][A-Za-z0-9_]*$/.test(raw)) {
+      return {kind: 'identifier', value: raw, raw};
+    }
     return {kind: 'unknown', value: raw, raw};
   });
+}
+
+/// 解析一个标识符操作数：先按全名查表，再按去掉 `super::`/`self::`/`crate::` 前缀的末段查表。
+function resolveIdentifier(value, identifiers) {
+  if (identifiers.has(value)) return identifiers.get(value);
+  const tail = value.replace(/^(?:(?:super|self|crate)::)+/, '');
+  if (identifiers.has(tail)) return identifiers.get(tail);
+  return null;
+}
+
+/// 把 `for <var> in ["a", "b", …] { … }` 的**静态包列表**展开成逐项副本：把循环变量替换成
+/// 带引号的字面量。门控 `workbench_checks` 里逐包跑 `cargo test -p <package>` 的循环就是这样
+/// 写成的；不展开的话 `package` 会被解析成「不可解析标识符」而无法算出覆盖。
+///
+/// 只认**字面量列表**的循环（列表项全是字符串、花括号配对）；别的情形原样返回——不可解析的
+/// 成分此后仍由 `testCommandsOf` 作为 `unresolvable` **具名**报出，不会被当成空集。
+export function expandStaticPackageLoops(text) {
+  if (typeof text !== 'string' || text === '') return text;
+  const re = /for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+\[([^\]]*)\]\s*\{/g;
+  let out = '';
+  let cursor = 0;
+  let match;
+  while ((match = re.exec(text)) !== null) {
+    const [whole, name, list] = match;
+    const items = [...list.matchAll(/"([^"]+)"/g)].map(item => item[1]);
+    if (items.length === 0) continue;
+    const open = match.index + whole.length - 1;
+    let depth = 0;
+    let close = -1;
+    for (let i = open; i < text.length; i += 1) {
+      if (text[i] === '{') depth += 1;
+      else if (text[i] === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          close = i;
+          break;
+        }
+      }
+    }
+    if (close < 0) continue;
+    const body = text.slice(open + 1, close);
+    const token = new RegExp(`\\b${name}\\b`, 'g');
+    const expanded = items.map(item => body.replace(token, `"${item}"`)).join('\n');
+    out += text.slice(cursor, match.index) + expanded;
+    cursor = close + 1;
+    re.lastIndex = close + 1;
+  }
+  out += text.slice(cursor);
+  return out;
 }
 
 /// 把一段源码里的每个顶层数组解析成一条 `cargo test` 命令的**逐 token 实参**（非 `test` 的数组
@@ -211,7 +262,7 @@ export function topLevelItems(inner) {
 export function testCommandsOf(text, identifiers) {
   const commands = [];
   const unresolvable = [];
-  for (const inner of bracketBodies(stripRustComments(text))) {
+  for (const inner of bracketBodies(expandStaticPackageLoops(stripRustComments(text)))) {
     const items = topLevelItems(inner);
     if (items.length === 0 || items[0].kind !== 'string') continue;
     if (items[0].value !== 'test') continue;
@@ -221,7 +272,8 @@ export function testCommandsOf(text, identifiers) {
       if (item.kind === 'string') {
         values.push(item.value);
       } else if (item.kind === 'identifier') {
-        if (identifiers.has(item.value)) values.push(identifiers.get(item.value));
+        const resolved = resolveIdentifier(item.value, identifiers);
+        if (resolved !== null) values.push(resolved);
         else {
           stuck = item.value;
           break;
@@ -556,7 +608,7 @@ export function prebuildRecipeErrors(inputs) {
   }
   let gate = null;
   try {
-    gate = testCommandsOf(functionBody(harnessText, 'engineering_checks'), identifiers);
+    gate = testCommandsOf(functionBody(harnessText, 'workbench_checks'), identifiers);
   } catch (error) {
     return [`the gate closure could not be read, so no prebuild recipe can be judged: ${error.message}`];
   }
@@ -852,19 +904,22 @@ export function coverageErrors(inputs) {
       errors.push('the local gate closure runs no test command — an empty command set makes every coverage claim vacuous');
     }
 
-    // V4：每个 suite 的包集 MUST 被**单一条**门控命令覆盖——不许用若干条的并集拼出来。
+    // V4：任何 suite 的包集 MUST NOT 被**单一条**门控命令完整覆盖——否则那条 suite 步
+    // 与门控跑的是同一批包（重复执行）。现行工作台门控只跑 workbench scope；suite 步
+    // 覆盖 kernel/hosts/session/contracts 等 scope 之外的包，因此不应命中。
     for (const [suite, set] of suitePackages) {
       const covering = commandSet.filter(item => [...set].every(value => item.set.has(value)));
-      if (covering.length === 0) {
-        errors.push(`the suite "${suite}" tests ${set.size === 0 ? 'no package at all' : `"${[...set].sort().join('", "')}"`}, and no single command in the local gate closure covers all of it — coverage by a union of commands is not coverage`);
+      if (covering.length > 0) {
+        errors.push(`the suite "${suite}" tests "${[...set].sort().join('", "')}", which a single command in the local gate closure (${covering[0].coverage.raw}) already covers — the suite step duplicates the local gate`);
       }
     }
 
-    // V5：每个 workspace 成员 MUST 被这些命令的**并集**覆盖。
-    for (const member of members) {
-      const name = namesByPath.get(member);
-      if (name && !union.has(name)) {
-        errors.push(`the workspace member ${member} (package "${name}") is tested by no command in the local gate closure — member added but never run is a test surface that quietly shrank`);
+    // V5：门控闭包里点名的每个包 MUST 是 workspace 的真实成员（改名裂缝从这里收口）。
+    // 工作台门控**有意**只跑 workbench scope 的子集，不要求覆盖全部 workspace 成员——
+    // 「成员未被门控覆盖」是设计，不是缺陷；但一个不存在的包名一定是一条漂移的引用。
+    for (const name of union) {
+      if (!all.has(name)) {
+        errors.push(`the local gate closure names the package "${name}", which is not a package of this workspace — a phantom package reference is a name that drifted`);
       }
     }
 

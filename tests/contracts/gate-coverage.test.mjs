@@ -99,12 +99,12 @@ test('the shipped baseline is clean, and every fact it needs was really provided
 test('a suite that is dispatched but not declared is named', async () => {
   const inputs = await load();
   const dropped = registryOf(copy => {
-    const at = copy.findIndex(entry => entry.suite === 'storage');
+    const at = copy.findIndex(entry => entry.suite === 'hosts');
     copy.splice(at, 1);
   });
   assert.ok(
     coverageErrors(withInputs(inputs, {suiteRegistry: dropped})).some(error =>
-      error.includes('the suite "storage"') && error.includes('nobody declares'),
+      error.includes('the suite "hosts"') && error.includes('nobody declares'),
     ),
     'a dispatched suite with no declaration must be named',
   );
@@ -181,87 +181,69 @@ test('a delegated suite whose source was not provided is named, never skipped', 
 
 test('a phantom package reference is named', async () => {
   const inputs = await load();
-  const renamed = inputs.harnessText.replace('"nai-security"', '"nai-phantom"');
+  const renamed = inputs.harnessText.replace('"nai-studio"', '"nai-phantom"');
+  assert.notEqual(renamed, inputs.harnessText, 'the gate must name nai-studio for this probe to hit');
   assert.ok(
     coverageErrors(withInputs(inputs, {harnessText: renamed})).some(error =>
       error.includes('"nai-phantom"') && error.includes('not a package of this workspace'),
     ),
-    'a suite referencing a package that is not in the workspace must be named',
+    'a gate command referencing a package that is not in the workspace must be named',
   );
 });
 
-test('shrinking the gate to one package breaks every suite by name', async () => {
+test('a suite the local gate already covers in full is named as a duplicate', async () => {
   const inputs = await load();
-  const shrunk = inputs.harnessText.replace(
-    WORKSPACE_RUN,
-    '&["test", "--locked", "--package", "nai-storage"],',
+  // 往 workbench_checks 注入一条覆盖 `kernel` 套件全部包的本地命令 ⇒ 该 suite 与本地门控
+  // 跑的是同一批包，必须被点名。
+  const anchor = '    schema::node(root, &["scripts/workbench-frontend.mjs"])?;';
+  const injected = inputs.harnessText.replace(
+    anchor,
+    `    run(root, &["test", "-p", "nai-kernel", "-p", "nai-plugin-sdk", "--locked"])?;\n${anchor}`,
   );
-  assert.notEqual(shrunk, inputs.harnessText, 'the injection must really change the harness');
-  const errors = coverageErrors(withInputs(inputs, {harnessText: shrunk}));
-  // 每个失去覆盖的 suite 都被点名，而不是笼统地报一次。
-  for (const suite of ['contracts', 'knowledge', 'provider', 'kernel', 'hosts', 'upgrade']) {
-    assert.ok(
-      errors.some(error => error.includes(`the suite "${suite}"`)),
-      `losing coverage must name the suite "${suite}"`,
-    );
-  }
+  assert.notEqual(injected, inputs.harnessText, 'the injection must really change the harness');
+  const errors = coverageErrors(withInputs(inputs, {harnessText: injected}));
   assert.ok(
-    errors.some(error => error.includes('tested by no command')),
-    'members that are no longer run must be named too',
+    errors.some(error => error.includes('the suite "kernel"') && error.includes('duplicates the local gate')),
+    `a suite duplicated by the local gate must be named, saw ${JSON.stringify(errors)}`,
   );
 });
 
-test('coverage by a union of commands is not coverage', async () => {
+test('a suite covered only across two gate commands is not a duplicate', async () => {
   const inputs = await load();
-  // 把全 workspace 那条拆成两条各测一半：`kernel` 的包集只能被**并集**覆盖 ⇒ 必须红。
+  const anchor = '    schema::node(root, &["scripts/workbench-frontend.mjs"])?;';
+  // 两条门控命令各覆盖 `kernel` 的一半：并集覆盖但没有任何**单条**命令覆盖全部 ⇒ 不是重复。
   const split = inputs.harnessText.replace(
-    WORKSPACE_RUN,
-    '&["test", "--locked", "--package", "nai-kernel"],\n        &["test", "--locked", "--package", "nai-plugin-sdk"],',
+    anchor,
+    `    run(root, &["test", "-p", "nai-kernel", "--locked"])?;\n    run(root, &["test", "-p", "nai-plugin-sdk", "--locked"])?;\n${anchor}`,
   );
-  const errors = coverageErrors(withInputs(inputs, {harnessText: split}));
-  assert.ok(
-    errors.some(error => error.includes('the suite "kernel"') && error.includes('union')),
-    `a suite covered only by a union must be named, saw ${JSON.stringify(errors.filter(e => e.includes('union')))}`,
+  assert.notEqual(split, inputs.harnessText, 'the injection must really change the harness');
+  assert.deepEqual(
+    coverageErrors(withInputs(inputs, {harnessText: split})),
+    [],
+    'coverage by a union of two commands is not a single-command duplicate',
   );
 });
 
-test('a workspace run adapts to new members; an explicit list that forgets one is named', async () => {
+test('an added workspace member is not claimed by the workbench gate, and causes no false alarm', async () => {
   const inputs = await load();
   const memberTomls = new Map([...inputs.memberTomls, ['crates/nai-newcomer', 'name = "nai-newcomer"\n']]);
   const extra = inputs.rootToml.replace(', "xtask"]', ', "xtask", "crates/nai-newcomer"]');
   assert.notEqual(extra, inputs.rootToml, 'the injection must really add a member');
 
-  // 情形 A：`--workspace` 形态**自适应**于成员集合——`cargo test --workspace` 真的会跑到新成员。
-  // ⇒ 这不是缝隙，判据 MUST NOT 报警（把「自适应」误报成「没覆盖」会把工具教坏）。
+  // 工作台门控只跑 workbench scope 的显式子集：新增 workspace 成员**不需要**门控自动覆盖它。
   assert.deepEqual(
     coverageErrors(withInputs(inputs, {rootToml: extra, memberTomls})),
     [],
-    'a workspace run must cover a newly added member without any change to the registry',
-  );
-
-  // 情形 B：门控改用**显式**包列表并漏掉某个成员 ⇒ 那个成员 MUST 被点名。
-  // 这是 V5 真正有懈可乘的地方：`workspace` 形态消失后，成员集合与列表不再自动对齐。
-  const explicit = inputs.harnessText.replace(
-    WORKSPACE_RUN,
-    '&["test", "--locked", "--package", "nai-kernel"],',
-  );
-  const errors = coverageErrors(withInputs(inputs, {
-    rootToml: extra,
-    memberTomls,
-    harnessText: explicit,
-  }));
-  assert.ok(
-    errors.some(error => error.includes('crates/nai-newcomer') && error.includes('tested by no command')),
-    `a member an explicit list forgot must be named, saw ${JSON.stringify(errors.filter(e => e.includes('no command')))}`,
+    'the workbench gate is an explicit subset, so a new member must not be reported as missing coverage',
   );
 });
 
 test('a CI command that the harness does not dispatch is named', async () => {
   const inputs = await load();
-  const anchor = '      - name: Validate schemas and API contract\n';
+  const anchor = '      - name: Check generated contracts\n';
   const ghost = inputs.workflowText.replace(
     anchor,
-    '      - name: W97 ghost probe\n        run: cargo xtask check --audit\n      - name: Validate schemas and API contract\n',
+    '      - name: W97 ghost probe\n        run: cargo xtask check --audit\n      - name: Check generated contracts\n',
   );
   // 锚点 MUST 真的命中：锚在一处**已改名/已删除**的步上时，`replace` 是静默 no-op，
   // 于是注入根本没发生、断言却照样跑——W134 删掉 7 条分套件步时正是这样红了两条。
@@ -277,17 +259,17 @@ test('a CI command that the harness does not dispatch is named', async () => {
 test('shell syntax around a CI command must not change its identity', async () => {
   const inputs = await load();
   // 同一条命令带上 `2>&1 | tee …` 与一个 defanging 后缀，签名必须还是 `check --profile full`。
-  const anchor = '      - name: Validate schemas and API contract\n';
+  const anchor = '      - name: Check generated contracts\n';
   const piped = inputs.workflowText.replace(
     anchor,
-    '      - name: W97 piped probe\n        run: cargo xtask check --profile full 2>&1 | tee "$RUNNER_TEMP/x.log"\n      - name: Validate schemas and API contract\n',
+    '      - name: W97 piped probe\n        run: cargo xtask check --profile workbench 2>&1 | tee "$RUNNER_TEMP/x.log"\n      - name: Check generated contracts\n',
   );
   assert.notEqual(piped, inputs.workflowText, 'the anchor step must exist in the workflow');
   const commands = ciXtaskCommands(piped);
-  assert.ok(commands.includes('check --profile full'), 'a piped command must normalise to its signature');
+  assert.ok(commands.includes('check --profile workbench'), 'a piped command must normalise to its signature');
   const errors = coverageErrors(withInputs(inputs, {workflowText: piped}));
   assert.ok(
-    !errors.some(error => error.includes('check --profile full')),
+    !errors.some(error => error.includes('check --profile workbench')),
     `the normalised command must be recognised, saw ${JSON.stringify(errors)}`,
   );
 });
@@ -307,7 +289,8 @@ test('a member manifest that was not provided is named', async () => {
 test('an operand that cannot be resolved is a failure, not an empty set', async () => {
   const inputs = await load();
   // 把 `HARNESS` 换成另一个没人解析得出的标识符： bromine ⇒ 覆盖多算一个包 ⇒ 掩盖缝隙。
-  const unresolved = inputs.harnessText.replace('--exclude", HARNESS]', '--exclude", SOMETHING_ELSE]');
+  const unresolved = inputs.harnessText.replace('            HARNESS,\n', '            SOMETHING_ELSE,\n');
+  assert.notEqual(unresolved, inputs.harnessText, 'the injection must really rewrite the harness operand');
   assert.ok(
     coverageErrors(withInputs(inputs, {harnessText: unresolved})).some(error =>
       error.includes('SOMETHING_ELSE') && error.includes('resolved'),
@@ -317,7 +300,10 @@ test('an operand that cannot be resolved is a failure, not an empty set', async 
   // 反向：显式给出映射 ⇒ 解析成功，且这一条随之消失。
   const supplied = withInputs(inputs, {
     harnessText: unresolved,
-    identifiers: new Map([['SOMETHING_ELSE', 'nai-xtask']]),
+    identifiers: new Map([
+      ['HARNESS', 'nai-xtask'],
+      ['SOMETHING_ELSE', 'nai-xtask'],
+    ]),
   });
   assert.ok(
     !coverageErrors(supplied).some(error => error.includes('SOMETHING_ELSE')),
@@ -413,14 +399,16 @@ test('array items are classified, and an unknown shape is not silently dropped',
   assert.deepEqual(unresolvable[0].token, 'ok(1)');
 });
 
-test('the gate really runs both coverage kinds', async () => {
+test('the gate closure runs explicit package commands, and losing them is named', async () => {
   const inputs = await load();
-  // 非空洞：把 `--workspace` 那条拿掉 ⇒ `workspace` 形态消失 ⇒ 它的规则对空集恒真 ⇒ 必须红。
-  const gone = inputs.harnessText.replace(WORKSPACE_RUN, '');
+  assert.deepEqual(COVERAGE_KINDS, ['packages'], 'the workbench gate uses explicit package lists only');
+  // 非空洞：把门控区域的 test 命令全拿掉 ⇒ 空命令集必须具名，而不是对空集恒真。
+  const gone = inputs.harnessText.replaceAll('"test",', '"probe",');
+  assert.notEqual(gone, inputs.harnessText, 'the injection must really remove the test commands');
   const errors = coverageErrors(withInputs(inputs, {harnessText: gone}));
   assert.ok(
-    errors.some(error => error.includes('is of the "workspace" kind')),
-    `losing a coverage kind must be named, saw ${JSON.stringify(errors)}`,
+    errors.some(error => error.includes('runs no test command')),
+    `losing every gate test command must be named, saw ${JSON.stringify(errors)}`,
   );
 });
 
@@ -446,8 +434,8 @@ test('prose is not operands: a bracket shape inside a comment must not be parsed
   const inputs = await load();
   // 注释里写一个 `["test", "…"]` 的形状是很自然的写法；判据 MUST 把它当散文，不当实参。
   const prose = inputs.harnessText.replace(
-    'fn engineering_checks(root: &Path) -> Result<(), String> {',
-    'fn engineering_checks(root: &Path) -> Result<(), String> {\n    // 举例：这里本该有一条 `["test", "--workspace"]` 却故意不写。\n    /* 块注释同理：["test", "-p", "none"] */',
+    'fn workbench_checks(root: &Path) -> Result<(), String> {',
+    'fn workbench_checks(root: &Path) -> Result<(), String> {\n    // 举例：这里本该有一条 `["test", "--workspace"]` 却故意不写。\n    /* 块注释同理：["test", "-p", "none"] */',
   );
   assert.deepEqual(
     coverageErrors(withInputs(inputs, {harnessText: prose})),
@@ -456,8 +444,8 @@ test('prose is not operands: a bracket shape inside a comment must not be parsed
   );
   // 反向：字符串字面量里的 `//` MUST NOT 被当成注释起点（Windows 下常见 PATH 写法）。
   const url = inputs.harnessText.replace(
-    'fn engineering_checks(root: &Path) -> Result<(), String> {',
-    'fn engineering_checks(root: &Path) -> Result<(), String> {\n    let _note = "https://example.test/x";',
+    'fn workbench_checks(root: &Path) -> Result<(), String> {',
+    'fn workbench_checks(root: &Path) -> Result<(), String> {\n    let _note = "https://example.test/x";',
   );
   assert.deepEqual(
     coverageErrors(withInputs(inputs, {harnessText: url})),
@@ -513,7 +501,7 @@ function withRecipe(inputs, mutate) {
 function gateStepsOf(harnessText) {
   // 与判据走同一个解析器：`functionBody` 由被测模块导出，测试不另写一份括号计数。
   return testCommandsOf(
-    functionBody(harnessText, 'engineering_checks'),
+    functionBody(harnessText, 'workbench_checks'),
     new Map([['HARNESS', 'nai-xtask']]),
   );
 }
@@ -557,7 +545,7 @@ test('a recipe line without --no-run is named', async () => {
 test('a recipe line that changes one flag matches no gate step', async () => {
   const inputs = await load();
   const drifted = withRecipe(inputs, lines => {
-    lines[0] = lines[0].replace('--exclude', '--skip');
+    lines[0] = lines[0].replace('--lib', '--bins');
     return lines;
   });
   const errors = prebuildRecipeErrors(drifted);
@@ -576,8 +564,8 @@ test('a gate step that changes its coverage shape is named', async () => {
   // 门控侧把 `--workspace` 换成 `-p <一个包>`：包集合守卫（`coverageErrors`）会另有一整层
   // 报错，但那一层**看不见**「预构建处方已经对不上」——它们管的是不同的问题。
   const narrowed = inputs.harnessText.replace(
-    WORKSPACE_RUN,
-    '&["test", "-p", "nai-storage", "--locked"],',
+    '"nai-foundation-sqlite", "v561", "--locked"',
+    '"nai-foundation-sqlite", "not-v561", "--locked"',
   );
   assert.notEqual(narrowed, inputs.harnessText, 'the gate step must have been rewritten');
   const errors = prebuildRecipeErrors({...inputs, harnessText: narrowed});
@@ -591,8 +579,8 @@ test('a gate step that prebuilds is named, not silently matched', async () => {
   const inputs = await load();
   // 门控自己带 `--no-run` ⇒ 「编译了什么」有两处定义，而处方存在的意义是把那个决定留在门控之外。
   const prebuilding = inputs.harnessText.replace(
-    '&["test", "--locked", "--package", HARNESS, "--lib"]',
-    '&["test", "--locked", "--package", HARNESS, "--lib", "--no-run"]',
+    '            "workbench_tests",\n            "--locked",',
+    '            "workbench_tests",\n            "--locked",\n            "--no-run",',
   );
   assert.notEqual(prebuilding, inputs.harnessText, 'the gate step must have been rewritten');
   assert.ok(

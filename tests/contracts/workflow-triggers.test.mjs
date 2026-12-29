@@ -31,7 +31,7 @@ const HOST = '.github/workflows/foundation.yml';
 /// 夹具锚点：一条**单行 `- name:`** 的步。W134 删掉了 7 条分套件步（它们的包集全被门控步
 /// 覆盖，见 `scripts/contracts/step-overlap.mjs`），原先锚在 `Kernel registration and binding`
 /// 上的夹具会变成**静默 no-op** ⇒ 注入没发生、断言前提没了。锚点 MUST 现测命中。
-const SCHEMA_STEP = 'Validate schemas and API contract';
+const SCHEMA_STEP = 'Check generated contracts';
 const GATE = 'xtask/src/lib.rs';
 
 /// 凭据文件的**内容**从兑付表自己派生（不写第二份文件清单）。读不到的不抛——

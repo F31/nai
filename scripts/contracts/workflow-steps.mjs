@@ -242,11 +242,9 @@ export const WORKFLOW_STEPS = [
   {
     host: '.github/workflows/foundation.yml',
     // `if: runner.os == 'Windows'`：`node scripts/build-workbench-ui.mjs` 生成
-    // `target-windows/workbench-ui`（桌面 crate 编译前提，CI 专属）。
+    // `target-windows/workbench-ui`（桌面 crate 的编译前提，不产生判定结论）。
     identity: 'Build workbench desktop frontend',
-    kind: 'ci-only',
-    reason: 'platform-toolchain',
-    target: [{shape: 'node-script', value: 'scripts/build-workbench-ui.mjs'}],
+    kind: 'infra',
   },
   {
     host: '.github/workflows/foundation.yml',

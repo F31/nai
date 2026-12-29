@@ -141,8 +141,8 @@ test('the shipped baseline is clean, and every fact it needs was really provided
 test('the driver executable limit applies to the driver table only', async () => {
   const inputs = await load();
   const packages = packageScripts(inputs.packageFiles);
-  assert.equal(packages.get(ROOT_DIR).scripts['test:control-smoke'].startsWith('cargo '), true);
-  assert.ok(!driverExecutables(inputs.driverText).includes('cargo'), 'cargo is not a driver executable');
+  assert.equal(packages.get(ROOT_DIR).scripts['spec:validate'].startsWith('openspec '), true);
+  assert.ok(!driverExecutables(inputs.driverText).includes('openspec'), 'openspec is not a driver executable');
   assert.deepEqual(scriptErrors(inputs), [], 'a non-driver script must not be measured by the driver limit');
 });
 
@@ -175,12 +175,12 @@ test('a disposition whose script no longer exists is named', async () => {
   const inputs = await load();
   const packageFiles = new Map(inputs.packageFiles);
   const manifest = JSON.parse(packageFiles.get(ROOT_DIR));
-  assert.ok(manifest.scripts['test:engine-smoke'], 'the deleted script must exist before injection');
-  delete manifest.scripts['test:engine-smoke'];
+  assert.ok(manifest.scripts['check:v561-registry'], 'the deleted script must exist before injection');
+  delete manifest.scripts['check:v561-registry'];
   packageFiles.set(ROOT_DIR, JSON.stringify(manifest));
   const errors = scriptErrors(withInputs(inputs, { packageFiles }));
   assert.ok(
-    errors.some(error => error.includes('"test:engine-smoke"') && error.includes('silently disappeared')),
+    errors.some(error => error.includes('"check:v561-registry"') && error.includes('silently disappeared')),
     `a script deleted without touching the table must be named, saw ${JSON.stringify(errors)}`,
   );
 });
@@ -274,7 +274,7 @@ test('a filter that resolves to no package is named', async () => {
 test('a driver claim that is not a real step is named', async () => {
   const inputs = await load();
   const registered = dispositionsOf(list => {
-    find(list, 'apps/workbench-desktop', 'test').consumer.step = { dir: 'apps/workbench-desktop', script: 'tests' };
+    find(list, 'apps/workbench-desktop', 'build').consumer.step = { dir: 'apps/workbench-desktop', script: 'tests' };
   });
   const errors = scriptErrors(withInputs(inputs, { registered }));
   assert.ok(
@@ -286,7 +286,7 @@ test('a driver claim that is not a real step is named', async () => {
 test('a consumer without a pair is named', async () => {
   const inputs = await load();
   const registered = dispositionsOf(list => {
-    find(list, 'apps/workbench-desktop', 'test').consumer = { kind: 'driver', step: 'apps/workbench-desktop:test' };
+    find(list, 'apps/workbench-desktop', 'build').consumer = { kind: 'driver', step: 'apps/workbench-desktop:build' };
   });
   const errors = scriptErrors(withInputs(inputs, { registered }));
   assert.ok(
@@ -310,7 +310,7 @@ test('a pnpm consumer whose marker is missing is named', async () => {
 test('a consumer kind outside the closed set is named', async () => {
   const inputs = await load();
   const registered = dispositionsOf(list => {
-    find(list, 'apps/workbench-desktop', 'test').consumer = { kind: 'magic' };
+    find(list, 'apps/workbench-desktop', 'build').consumer = { kind: 'magic' };
   });
   const errors = scriptErrors(withInputs(inputs, { registered }));
   assert.ok(
@@ -326,7 +326,7 @@ test('a consumer kind outside the closed set is named', async () => {
 test('a cause outside the closed set is named', async () => {
   const inputs = await load();
   const registered = dispositionsOf(list => {
-    find(list, ROOT_DIR, 'test:engine-smoke').cause = 'because';
+    find(list, ROOT_DIR, 'check:v561-registry').cause = 'because';
   });
   const errors = scriptErrors(withInputs(inputs, { registered }));
   assert.ok(
@@ -384,7 +384,7 @@ test('a script that is not a recursive delegation cannot claim driver coverage',
 test('a manual-evidence file that is not a document is refused', async () => {
   const inputs = await load();
   const registered = dispositionsOf(list => {
-    find(list, ROOT_DIR, 'test:control-smoke').docEvidence = {
+    find(list, 'apps/workbench-desktop', 'dev').docEvidence = {
       file: 'scripts/control-smoke.mjs',
       marker: 'control-smoke',
     };
@@ -399,7 +399,7 @@ test('a manual-evidence file that is not a document is refused', async () => {
 test('a manual script with no document blessing is named', async () => {
   const inputs = await load();
   const registered = dispositionsOf(list => {
-    find(list, ROOT_DIR, 'test:engine-smoke').docEvidence.marker = 'pnpm test:engine-smoke --watch';
+    find(list, 'apps/workbench-desktop', 'dev').docEvidence.marker = 'pnpm --filter @nai/workbench-desktop dev --watch';
   });
   const errors = scriptErrors(withInputs(inputs, { registered }));
   assert.ok(
@@ -438,7 +438,7 @@ test('an orphan with no cause at all is named', async () => {
 
 test('a driver step naming a script the package does not declare is named', async () => {
   const inputs = await load();
-  const driverText = inputs.driverText.replace("['apps/workbench-desktop', 'test'],", "['apps/workbench-desktop', 'tests'],");
+  const driverText = inputs.driverText.replace("['apps/workbench-desktop', 'build'],", "['apps/workbench-desktop', 'tests'],");
   assert.notEqual(driverText, inputs.driverText, 'the driver injection must really change something');
   const errors = scriptErrors(withInputs(inputs, { driverText }));
   assert.ok(
@@ -564,7 +564,7 @@ test('a cause table that no disposition exercises is named', async () => {
 
 test('the disposition table rejects a duplicate pair', async () => {
   const inputs = await load();
-  const registered = dispositionsOf(list => list.push({ ...find(list, 'apps/workbench-desktop', 'test') }));
+  const registered = dispositionsOf(list => list.push({ ...find(list, 'apps/workbench-desktop', 'build') }));
   const errors = scriptErrors(withInputs(inputs, { registered }));
   assert.ok(
     errors.some(error => error.includes('declared twice')),

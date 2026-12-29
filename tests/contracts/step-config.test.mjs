@@ -35,7 +35,7 @@ const HOST = '.github/workflows/foundation.yml';
 /// 夹具锚点：一条**单行 `- name:`** 的步。W134 删掉了 7 条分套件步（它们的包集全被门控步
 /// 覆盖，见 `scripts/contracts/step-overlap.mjs`），原先锚在 `Kernel registration and binding`
 /// 上的夹具会变成**静默 no-op** ⇒ 注入没发生、断言前提没了。锚点 MUST 现测命中。
-const SCHEMA_STEP = 'Validate schemas and API contract';
+const SCHEMA_STEP = 'Check generated contracts';
 const GATE = 'xtask/src/lib.rs';
 
 /// 判据的输入**全部显式注入**：本模块自己不读磁盘（遍历工作区是 W75 的 F2 根因）。
@@ -85,7 +85,7 @@ const patch = (text, from, to) => {
 };
 
 // ---------------------------------------------------------------------------
-// 合成世界：一个两腿矩阵的单 job，八步覆盖四种 kind 与三种条件形状
+// 合成世界：一个两腿矩阵的单 job，九步覆盖四种 kind 与四种条件形状
 // ---------------------------------------------------------------------------
 
 const SYNTHETIC_WORKFLOW = [
@@ -121,6 +121,9 @@ const SYNTHETIC_WORKFLOW = [
   '      - name: Credential scan',
   '        if: always()',
   '        run: cargo xtask check --secrets',
+  '      - name: Gate summary',
+  "        if: failure() && steps.gate.outcome == 'failure'",
+  '        run: echo summarize',
   '',
 ].join('\n');
 
@@ -133,6 +136,7 @@ const SYNTHETIC_REGISTRY = [
   {host: HOST, identity: 'Spec', kind: 'ci-only', reason: 'not-in-profile'},
   {host: HOST, identity: 'Diagnose', kind: 'diagnostic'},
   {host: HOST, identity: 'Credential scan', kind: 'ci-only', reason: 'ci-produced-artifact'},
+  {host: HOST, identity: 'Gate summary', kind: 'diagnostic'},
 ];
 
 const synthetic = (workflowText = SYNTHETIC_WORKFLOW) =>
@@ -166,7 +170,7 @@ test('F1 a step whose execution platform set is empty is named', () => {
   );
 });
 
-test('F2 a judgement that can be swallowed is named, and a diagnostic that is not tolerated is named', () => {
+test('F2 a judgement that can be swallowed is named', () => {
   const swallowed = synthetic(
     patch(SYNTHETIC_WORKFLOW, '      - name: Gate\n        run:', '      - name: Gate\n        continue-on-error: true\n        run:'),
   );
@@ -183,13 +187,6 @@ test('F2 a judgement that can be swallowed is named, and a diagnostic that is no
     `a swallowable ci-only judgement must be named, saw ${JSON.stringify(ciSwallowed)}`,
   );
 
-  const strictDiagnostic = synthetic(
-    patch(SYNTHETIC_WORKFLOW, '        run: node scripts/ci-diagnose.mjs log\n        continue-on-error: true\n', '        run: node scripts/ci-diagnose.mjs log\n'),
-  );
-  assert.ok(
-    named(strictDiagnostic, 'Diagnose', 'diagnostic step without continue-on-error'),
-    `a diagnostic that can replace the verdict must be named, saw ${JSON.stringify(strictDiagnostic)}`,
-  );
 });
 
 test('F3 the ci-only cause must agree with the platform condition, in both directions', () => {
@@ -374,6 +371,7 @@ test('F8 the shape and platform helpers are pure and closed', () => {
   assert.equal(conditionShapeOf("runner.os == 'Linux'"), 'platform-os');
   assert.equal(conditionShapeOf('failure()'), 'failure');
   assert.equal(conditionShapeOf('always()'), 'always');
+  assert.equal(conditionShapeOf("failure() && steps.gate.outcome == 'failure'"), 'failure-step');
   // 仍未归类的形状 MUST 报 `unknown`——它是「静默地不认识」的唯一出口。
   assert.equal(conditionShapeOf('success()'), 'unknown');
 
@@ -397,6 +395,10 @@ test('F8 the shape and platform helpers are pure and closed', () => {
     platformLegsOf({identity: 'x', condition: 'failure()'}, platforms, errors, 'job'),
     ['ubuntu-24.04', 'macos-14', 'windows-latest'],
   );
+  assert.deepEqual(
+    platformLegsOf({identity: 'x', condition: "failure() && steps.gate.outcome == 'failure'"}, platforms, errors, 'job'),
+    ['ubuntu-24.04', 'macos-14', 'windows-latest'],
+  );
   for (const command of PLATFORM_COMMAND_SHAPES) {
     assert.ok(
       command.supported.every(os => RUNNER_OS_VALUES.includes(os)),
@@ -405,7 +407,7 @@ test('F8 the shape and platform helpers are pure and closed', () => {
   }
   assert.deepEqual(RUNNER_OS_VALUES, ['Linux', 'Windows', 'macOS']);
   assert.deepEqual(RUNNER_LABEL_PREFIXES.map(entry => entry.os), RUNNER_OS_VALUES);
-  assert.deepEqual(CONDITION_SHAPES, ['platform-os', 'failure', 'always']);
+  assert.deepEqual(CONDITION_SHAPES, ['platform-os', 'failure', 'always', 'failure-step']);
   // `continue-on-error` 只认布尔字面量或「没写」。
   assert.equal(continueOnErrorOf({continueOnError: undefined}, [], 'x'), false);
   assert.equal(continueOnErrorOf({continueOnError: false}, [], 'x'), false);
@@ -461,19 +463,21 @@ test('the real repository pays for every step execution configuration', async ()
   assert.ok(platforms.length >= 2, 'the real matrix must have at least two legs, or reachability is vacuous');
   const restricted = steps.filter(step => step.condition.includes('runner.os'));
   assert.ok(restricted.length >= 1, 'the real workflow must exercise a platform condition');
-  assert.ok(
-    steps.some(step => step.continueOnError === true),
-    'the real workflow must exercise a tolerated failure, or the diagnostic rule is vacuous',
-  );
+  for (const shape of CONDITION_SHAPES) {
+    assert.ok(
+      steps.some(step => conditionShapeOf(step.condition) === shape),
+      `the real workflow must exercise the ${shape} condition shape, or its rule is vacuous`,
+    );
+  }
 });
 
-test('the real workflow keeps the failure switch off the judged steps only', async () => {
+test('the real workflow keeps the failure switch off every step', async () => {
   const { workflowText } = await load();
   const steps = workflowStepsOf(workflowText);
   const tolerated = steps.filter(step => step.continueOnError === true).map(step => step.identity);
-  // 唯一的容错步就是诊断通道——把断言写成**清单**，而不是「数量为 1」：
-  // 数量会随合法新增漂移，名字不会。
-  assert.deepEqual(tolerated.sort(), ['Publish the gate failure summary as annotations']);
+  // 现行 workflow 没有任何容错步（`workbench-ci.test.mjs` 同样逐字钉住）；「容错判定必被拦」
+  // 由合成世界（F2）证明，这里钉住真实宿主事实——写成清单而不是数量，便于按步名审阅。
+  assert.deepEqual(tolerated, []);
 });
 
 test('the judge is orthogonal to W95, which reads the step set rather than its configuration', async () => {
@@ -535,7 +539,7 @@ test('the judge shares the condition field with W95 without duplicating its verd
   const { workflowText, gateSources, reasonInput } = await load();
   // 删掉诊断步的失败条件：两条判据都会红，但**断言不同**——
   // W95 判「该步的角色与它的条件是否一致」，W100 判「条件形状表是否还有实例」。
-  const dropped = patch(workflowText, '      - name: Publish the gate failure summary as annotations\n        if: failure()\n', '      - name: Publish the gate failure summary as annotations\n');
+  const dropped = patch(workflowText, '      - name: Upload engineering gate diagnostics\n        if: failure()\n', '      - name: Upload engineering gate diagnostics\n');
   const w95 = workflowStepErrors(HOST, dropped, WORKFLOW_STEPS, gateSources, reasonInput);
   const w100 = stepConfigErrors({host: HOST, workflowText: dropped});
   assert.ok(

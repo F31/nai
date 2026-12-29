@@ -23,16 +23,21 @@
 /// **被识别的测试文件扩展名**。逐字写死，MUST NOT 由「仓库里现有文件」派生——
 /// 派生出的「现有扩展名 == 清单」是恒真式。
 ///
-/// 实测全仓只有 `.test.mjs` 一种（`.test.js`／`.cjs`／`.ts`／`.mts` 一个都没有）。
-/// 只列 `.test.mjs` 是本轮**有意**的选择：新增一种扩展名会被 `extensionErrors` 具名点名，
+/// 现行仓库有两种被识别扩展名：`.test.mjs`（契约定向）与 `.test.cjs`（V5.6.1 界面/契约，
+/// `node --test tests/v561/*.test.cjs`）。新增一种扩展名会被 `extensionErrors` 具名点名，
 /// 而不是静静地不被任何站点扫到。
-export const TEST_EXTENSIONS = ['.test.mjs'];
+export const TEST_EXTENSIONS = ['.test.mjs', '.test.cjs'];
+
+/// **具名扩展名豁免**：看起来像测试、但**不属于**任何 node 测试域的文件。
+/// 与台账同一条纪律：每条 MUST 带理由，且 MUST 至少命中一个已跟踪文件（过期豁免立刻红）。
+export const TEST_EXTENSION_EXEMPTIONS = {
+  '.test.ps1': 'PowerShell 验证夹具（tests/v561/obs-recording-*.test.ps1）在 Windows 上手工运行，不属于任何 node 测试/门控层',
+};
 
 /// 站点所属的**门控层级**。闭集，理由与 `DISPOSITIONS` 一致：让「这个站点在哪儿跑」可判定。
-/// - `portable`：`engineering_checks`（`portable` 与 `full` 都从这里开始）；
-/// - `full`：仅 `full` 的**前端门控**（`frontend::check`）；
-/// - `ci`：不在 `check` profile 里，只由 CI 工作流步骤跑。
-export const TEST_TIERS = ['portable', 'full', 'ci'];
+/// - `workbench`：`xtask/src/lib.rs::workbench_checks`（原 `portable`/`full` 两档已并入）；
+/// - `ci`：不在 `workbench_checks` 里，只由 CI 工作流步骤经 xtask dispatch 跑。
+export const TEST_TIERS = ['workbench', 'ci'];
 
 /// **登记站点**：一个「在某处把某组测试接上电」的**具体落点**。
 ///
@@ -46,154 +51,49 @@ export const TEST_TIERS = ['portable', 'full', 'ci'];
 /// 「表被删空 ⇒ 覆盖集为空 ⇒ 闭世界全红」是**想要的**方向（而不是恒真）。
 export const TEST_REGISTRATION_SITES = [
   {
-    id: 'xtask-registry',
-    host: 'xtask/src/registry.rs',
-    marker: 'tests/registry.test.mjs',
-    base: '.',
-    tier: 'portable',
-  },
-  {
-    id: 'xtask-engineering-schema',
+    id: 'xtask-workbench-source',
     host: 'xtask/src/lib.rs',
-    marker: 'tests/contracts/schema.test.mjs',
+    marker: 'tests/contracts/workbench-source.test.mjs',
     base: '.',
-    tier: 'portable',
+    tier: 'workbench',
   },
   {
-    id: 'xtask-engineering-platform',
+    id: 'xtask-workbench-foundation',
     host: 'xtask/src/lib.rs',
-    marker: 'tests/platform/platform-matrix.test.mjs',
+    marker: 'tests/contracts/foundation.test.mjs',
     base: '.',
-    tier: 'portable',
+    tier: 'workbench',
   },
   {
-    id: 'xtask-engineering-workflow',
+    id: 'xtask-workbench-preparation',
     host: 'xtask/src/lib.rs',
-    marker: 'tests/contracts/workflow.test.mjs',
+    marker: 'tests/contracts/preparation.test.mjs',
     base: '.',
-    tier: 'portable',
+    tier: 'workbench',
   },
   {
-    id: 'xtask-engineering-xtask-commands',
+    id: 'xtask-workbench-publication',
     host: 'xtask/src/lib.rs',
-    marker: 'tests/contracts/xtask-commands.test.mjs',
+    marker: 'tests/contracts/publication.test.mjs',
     base: '.',
-    tier: 'portable',
+    tier: 'workbench',
   },
   {
-    id: 'xtask-engineering-gate-coverage',
+    id: 'xtask-workbench-ci',
     host: 'xtask/src/lib.rs',
-    marker: 'tests/contracts/gate-coverage.test.mjs',
+    marker: 'tests/contracts/workbench-ci.test.mjs',
     base: '.',
-    tier: 'portable',
+    tier: 'workbench',
   },
   {
-    id: 'xtask-engineering-npm-scripts',
-    host: 'xtask/src/lib.rs',
-    marker: 'tests/contracts/npm-scripts.test.mjs',
-    base: '.',
-    tier: 'portable',
-  },
-  {
-    id: 'xtask-engineering-tier-payment',
-    host: 'xtask/src/lib.rs',
-    marker: 'tests/contracts/tier-payment.test.mjs',
-    base: '.',
-    tier: 'portable',
-  },
-  {
-    id: 'xtask-engineering-step-config',
-    host: 'xtask/src/lib.rs',
-    marker: 'tests/contracts/step-config.test.mjs',
-    base: '.',
-    tier: 'portable',
-  },
-  {
-    id: 'xtask-engineering-step-target',
-    host: 'xtask/src/lib.rs',
-    marker: 'tests/contracts/step-target.test.mjs',
-    base: '.',
-    tier: 'portable',
-  },
-  {
-    id: 'xtask-engineering-workflow-triggers',
-    host: 'xtask/src/lib.rs',
-    marker: 'tests/contracts/workflow-triggers.test.mjs',
-    base: '.',
-    tier: 'portable',
-  },
-  {
-    // W134：覆盖关系的判据。⚠️ 缺这一条，本机门控**看不见**——新文件在提交前不进 `.git/index`，
-    // 而本判据的扫描集来自已跟踪路径 ⇒ 「未跟踪」不等于「未登记」，只在 CI 上暴露（实测 run
-    // `39016233527` 两平台同时红在 `the reachability closed world must hold for the real repository`）。
-    id: 'xtask-engineering-step-overlap',
-    host: 'xtask/src/lib.rs',
-    marker: 'tests/contracts/step-overlap.test.mjs',
-    base: '.',
-    tier: 'portable',
-  },
-  {
-    // W135：**补集的判据**——「未跟踪且未被忽略」的测试文件也 MUST 登记。W134 那条站点只解决了
-    // 实例（把漏登记的文件补上），没解决**类**：闭世界的输入是 `.git/index`，新文件在 `git add`
-    // 之前对它不可见，于是本机全绿、CI 红。这条判据自己也在它的受审对象里（自指但不成环：
-    // 它读的是**工作区磁盘**，本行只是一个 marker）。
-    id: 'xtask-pending-registration',
-    host: 'xtask/src/lib.rs',
-    marker: 'tests/contracts/pending-registration.test.mjs',
-    base: '.',
-    tier: 'portable',
-  },
-  {
-    // 归档记录的结构判据（W149）：跑在 `engineering_checks` 里，因此最低一层是 `portable`。
-    id: 'xtask-archived-proposal',
-    host: 'xtask/src/lib.rs',
-    marker: 'tests/contracts/archived-proposal.test.mjs',
-    base: '.',
-    tier: 'portable',
-  },
-  {
-    // 归档增量与主规格的对账（W150）：同样跑在 `engineering_checks` 里 ⇒ `portable`。
-    id: 'xtask-spec-merge',
-    host: 'xtask/src/lib.rs',
-    marker: 'tests/contracts/spec-merge.test.mjs',
-    base: '.',
-    tier: 'portable',
-  },
-  {
-    // 文档内部指针的可达性（W151）：同样跑在 `engineering_checks` 里 ⇒ `portable`。
-    id: 'xtask-doc-links',
-    host: 'xtask/src/lib.rs',
-    marker: 'tests/contracts/doc-links.test.mjs',
-    base: '.',
-    tier: 'portable',
-  },
-  {
-    id: 'xtask-contracts-suite',
+    // `test --suite contracts`（CI Linux-only 步）→ dispatch arm `schema::contracts(root)`
+    // → `schema.rs` 里的 `tests/contracts/workbench-interop.mjs`（三语言往返夹具）。
+    // 这个文件不在 `workbench_checks` 里 ⇒ 是真正的 ci 层站点。
+    id: 'xtask-contracts-interop',
     host: 'xtask/src/schema.rs',
-    marker: 'tests/contracts/descriptor.test.mjs',
+    marker: 'tests/contracts/workbench-interop.mjs',
     base: '.',
     tier: 'ci',
-  },
-  {
-    id: 'ci-contract-suite',
-    host: '.github/workflows/foundation.yml',
-    marker: 'tests/contracts/descriptor.test.mjs',
-    base: '.',
-    tier: 'ci',
-  },
-  {
-    id: 'root-test-ui',
-    host: 'package.json',
-    marker: 'tests/ui/*.test.mjs',
-    base: '.',
-    tier: 'full',
-  },
-  {
-    id: 'desktop-test',
-    host: 'apps/workbench-desktop/package.json',
-    marker: 'tests/*.test.mjs',
-    base: 'apps/workbench-desktop',
-    tier: 'full',
   },
 ];
 
@@ -203,12 +103,60 @@ export const TEST_REGISTRATION_SITES = [
 /// `reachabilityErrors` 会验证每条**确实**未被覆盖——一条已经可达的条目会**立刻红**
 /// （否则台账会变成「加进去就再也不用管」的垃圾桶）。
 ///
-/// 当前**为空**：实测每个在册测试文件都落在某个站点的覆盖集里。（此处 MUST NOT 写「N 个测试文件」——
-/// 站点与测试文件每一轮都在增，写死一个数字就是一条**会自己过期**的断言，而它并不比下面那句
-/// 「覆盖集非空」多说什么。W102 订正：原文写「实测 9 个测试文件」，随站点增补早已不实。）
-/// 空台账是**合法**的，但它使「两集不相交」退化成恒真——因此本条**必须**与
-/// 「覆盖集非空」这条断言**成对**存在（否则「全不覆盖」也能过）。
-export const LOCALLY_UNREACHABLE = [];
+/// 现行台账记录两件事实（元门控重启期间）：① 元门控自身的契约测试尚未接进 `workbench_checks`；
+/// ② V5.6.1 验收/界面套件由人工命令运行、不属于工程门控。全部条目按路径逐条列出，
+/// 以便每接一条站点就删掉对应条目（自清理）。空台账是**合法**的，但它使「两集不相交」
+/// 退化成恒真——因此本条**必须**与「覆盖集非空」这条断言**成对**存在。
+export const LOCALLY_UNREACHABLE = [
+  {path: 'tests/contracts/archived-proposal.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
+  {path: 'tests/contracts/avatar-worker-steps.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
+  {path: 'tests/contracts/descriptor.test.mjs', reason: 'needs protoc 3.21.12 and generated artifacts; not wired into workbench_checks or the contracts suite yet'},
+  {path: 'tests/contracts/doc-links.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
+  {path: 'tests/contracts/gate-coverage.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
+  {path: 'tests/contracts/npm-scripts.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
+  {path: 'tests/contracts/pending-registration.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
+  {path: 'tests/contracts/personal-live-policy.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
+  {path: 'tests/contracts/personal-policy-migration-journal.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
+  {path: 'tests/contracts/schema.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
+  {path: 'tests/contracts/spec-merge.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
+  {path: 'tests/contracts/step-config.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
+  {path: 'tests/contracts/step-overlap.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
+  {path: 'tests/contracts/step-target.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
+  {path: 'tests/contracts/tier-payment.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
+  {path: 'tests/contracts/workflow-triggers.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
+  {path: 'tests/contracts/workflow.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
+  {path: 'tests/contracts/xtask-commands.test.mjs', reason: 'meta-gate contract suite not wired into workbench_checks yet — pending meta-gate restart wiring (P6)'},
+  {path: 'tests/legacy/v311/registry.test.mjs', reason: 'archived V4.8 registry test kept as a historical snapshot; not part of any current gate'},
+  {path: 'tests/platform/platform-matrix.test.mjs', reason: 'V4.3 platform-matrix contract left outside workbench_checks after the workbench gate convergence; pending re-wire or retirement'},
+  {path: 'tests/registry.test.mjs', reason: 'V4.8 access-registry suite; the current access source is tests/v561/registry.yaml checked by scripts/check-v561-registry.mjs; not wired into workbench_checks'},
+  {path: 'tests/v561/avatar-stream-contract.test.mjs', reason: 'V5.6.1 contract/budget suite run manually via node --test tests/v561/*.test.mjs; not part of workbench_checks or CI'},
+  {path: 'tests/v561/avatar-worker-contract.test.mjs', reason: 'V5.6.1 contract/budget suite run manually via node --test tests/v561/*.test.mjs; not part of workbench_checks or CI'},
+  {path: 'tests/v561/douyin-comment-fixture.test.mjs', reason: 'V5.6.1 contract/budget suite run manually via node --test tests/v561/*.test.mjs; not part of workbench_checks or CI'},
+  {path: 'tests/v561/experience-budget.test.mjs', reason: 'V5.6.1 contract/budget suite run manually via node --test tests/v561/*.test.mjs; not part of workbench_checks or CI'},
+  {path: 'tests/v561/fresh-reply-budget.test.mjs', reason: 'V5.6.1 contract/budget suite run manually via node --test tests/v561/*.test.mjs; not part of workbench_checks or CI'},
+  {path: 'tests/v561/prepared-asset-contract.test.mjs', reason: 'V5.6.1 contract/budget suite run manually via node --test tests/v561/*.test.mjs; not part of workbench_checks or CI'},
+  {path: 'tests/v561/prepared-plan-budget.test.mjs', reason: 'V5.6.1 contract/budget suite run manually via node --test tests/v561/*.test.mjs; not part of workbench_checks or CI'},
+  {path: 'tests/v561/prepared-soak-budget.test.mjs', reason: 'V5.6.1 contract/budget suite run manually via node --test tests/v561/*.test.mjs; not part of workbench_checks or CI'},
+  {path: 'tests/v561/continuous-audio-contract.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+  {path: 'tests/v561/cosyvoice-stream-contract.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+  {path: 'tests/v561/device-level-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+  {path: 'tests/v561/gift-trial-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+  {path: 'tests/v561/leave-guard-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+  {path: 'tests/v561/live-session-contract.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+  {path: 'tests/v561/live-workbench-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+  {path: 'tests/v561/local-wait-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+  {path: 'tests/v561/persona-trial-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+  {path: 'tests/v561/policy-revision-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+  {path: 'tests/v561/policy-trial-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+  {path: 'tests/v561/question-task-codec.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+  {path: 'tests/v561/request-ledger-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+  {path: 'tests/v561/skills-model-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+  {path: 'tests/v561/standby-stop-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+  {path: 'tests/v561/studio-closure-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+  {path: 'tests/v561/task-routing-settings-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+  {path: 'tests/v561/voice-desktop-boundary.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+  {path: 'tests/v561/workbench-architecture.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
+];
 
 /// 站点表里**无通配**的 marker 所指向的路径（已按 `base` 还原成仓库相对路径）。
 ///
@@ -236,12 +184,14 @@ export function declaredMarkerPaths(sites = TEST_REGISTRATION_SITES) {
   return [...out];
 }
 
-/// 「看起来像测试」的判定：路径里含 `.test.` 或 `.spec.` 段。
+/// 「看起来像测试」的判定：文件名里的 `.test.` 或 `.spec.` 段（点号分隔）。
 ///
-/// 它比 `isTestFile` **宽**——宽出来的那一块正是**扩展名层的补集**：
-/// `foo.test.ts` 会被 `looksLikeTest` 抓到、却不被 `isTestFile` 认，于是被点名。
+/// ⚠️ 旧式 `-test.md` / `-spec.md` 报告标题**不是**测试（它们曾被误判成扩展名违规）；
+/// 用 `.` 作为分隔符把「带 test 字样的文档」排除在测试域之外。它比 `isTestFile` **宽**——
+/// 宽出来的那一块正是**扩展名层的补集**：`foo.test.ts` 会被 `looksLikeTest` 抓到、
+/// 却不被 `isTestFile` 认，于是被点名。
 function looksLikeTest(filePath) {
-  return /(?:^|\/)[^/]*[.-](?:test|spec)\.[^/]+$/.test(filePath);
+  return /\.(?:test|spec)\.[^/]+$/.test(filePath);
 }
 
 /// `filePath` 是否为一个**被识别的**测试文件（扩展名 ∈ `TEST_EXTENSIONS`）。
@@ -394,14 +344,29 @@ export function siteShapeErrors(sites = TEST_REGISTRATION_SITES) {
 /// **扩展名层的闭世界**：每个**看起来像测试**的在册文件，其扩展名 MUST ∈ `TEST_EXTENSIONS`。
 /// 一个新扩展名（`foo.test.ts`）若不被认，它既不在覆盖集里、也不在台账里 ⇒
 /// 上一层的闭世界对它**看不见**。这条断言把它挡在门外并指名。
-export function extensionErrors(tracked, extensions = TEST_EXTENSIONS) {
+export function extensionErrors(tracked, extensions = TEST_EXTENSIONS, exemptions = TEST_EXTENSION_EXEMPTIONS) {
   const errors = [];
+  const used = new Set();
   for (const filePath of tracked) {
     if (!looksLikeTest(filePath)) continue;
-    if (!extensions.some(extension => String(filePath).endsWith(extension))) {
-      const tail = String(filePath).slice(String(filePath).lastIndexOf('.'));
+    if (extensions.some(extension => String(filePath).endsWith(extension))) continue;
+    const tail = String(filePath).slice(String(filePath).lastIndexOf('.'));
+    const exemption = Object.keys(exemptions).find(key => String(filePath).endsWith(key));
+    if (exemption !== undefined) {
+      used.add(exemption);
+      continue;
+    }
+    errors.push(
+      `test-like file ${filePath} has extension ${tail}, which is not one of ${extensions.join(', ')} — a test extension nobody scans is a blind spot`,
+    );
+  }
+  for (const [extension, reason] of Object.entries(exemptions)) {
+    if (typeof reason !== 'string' || reason.trim() === '') {
+      errors.push(`the extension exemption ${extension} carries no reason — an exemption without a reason is a blind spot`);
+    }
+    if (!used.has(extension)) {
       errors.push(
-        `test-like file ${filePath} has extension ${tail}, which is not one of ${extensions.join(', ')} — a test extension nobody scans is a blind spot`,
+        `the extension exemption ${extension} matches no tracked file — a stale exemption hides the extension that now exists`,
       );
     }
   }

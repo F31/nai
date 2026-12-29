@@ -27,20 +27,31 @@ import {STEP_KINDS, WORKFLOW_STEPS, workflowStepsOf} from './workflow-steps.mjs'
 /// **「同一件事 MUST NOT 两处定义」**（xtask 那一支复用 W97 的 `ciXtaskCommands`）。
 
 /// **目标形状闭集**。域外取值 ⇒ 具名失败（W90：一个未知形状是一个标签，不是一个分类）。
-/// 三个取值由**实测**得出，各有活实例：`xtask` 10、`node-test` 1、`pnpm` 2。
+/// 当前 workflow 的活实例：`xtask`（`schema --check` / `check --profile workbench` /
+/// `test --suite contracts` / `check --secrets`）、`pnpm`（`--filter @nai/contracts build` /
+/// `spec:validate`）、`cargo`（两条 Windows 判定步里的 `cargo build` / `cargo test`）、
+/// `script`（`./scripts/test-workbench-desktop.ps1 …`）。`node-test` 由合成世界与后续若回归的
+/// 契约步保持；`node <脚本>` **不是**目标形状——诊断脚本（`node scripts/ci-diagnose.mjs`）
+/// 与构建脚本（`node scripts/build-workbench-ui.mjs`）都不是判定。
 ///
 /// 与 `WORKFLOW_STEPS.JUDGE_COMMAND_SHAPES` 的关系：那张表判「**这条命令像不像一条判定**」，
 /// 本表判「**它的目标是什么**」。对象不同，两条纪律各自成立。
-export const TARGET_SHAPES = ['xtask', 'node-test', 'pnpm'];
+export const TARGET_SHAPES = ['xtask', 'node-test', 'pnpm', 'cargo', 'script'];
 
 /// `node --test` 的目标：`node <可选旗标> --test <文件…>`。旗标留在值里——否则
 /// `--experimental-strip-types --test x` 与 `--test x` 会塌成同一个目标。
 const NODE_TEST = /\bnode\s+((?:--[\w-]+(?:=\S+)?\s+)*)--test\s+([^\n]+)/g;
 
-/// `pnpm <脚本>` 的目标。**`pnpm install` 不算目标**——它是环境准备（`Install frontend and
-/// OpenSpec dependencies` 是 `infra`）。与 `JUDGE_COMMAND_SHAPES` 的 `/^pnpm\s+(?!install\b)/`
-/// 同一条纪律，但对象不同：那条问「像不像判定」，本条问「目标是什么」。
+/// `pnpm <脚本>` 的目标。**`pnpm install` 不算目标**——它是环境准备（`Install dependencies`
+/// 是 `infra`）。与 `JUDGE_COMMAND_SHAPES` 的 `/^pnpm\s+(?!install\b)/` 同一条纪律，
+/// 但对象不同：那条问「像不像判定」，本条问「目标是什么」。
 const PNPM = /\bpnpm\s+([^\n]+)/g;
+
+/// `cargo <子命令>` 的目标（**不含 `cargo xtask`**：那归 `xtask` 一格，避免一条命令两个身份）。
+const CARGO = /\bcargo\s+(?!xtask\b)([^\n]+)/g;
+
+/// 仓库内脚本调用（`./scripts/<…>.ps1|sh|py|mjs …`）的目标：值含脚本路径与参数。
+const SCRIPT = /(?:^|\s)(\.\/[^\n]+)/g;
 
 /// 一条规范化目标的比较键。判定单元 MUST 是「**(形状, 取值)**」这个身份，
 /// MUST NOT 是取值本身——`--suite kernel` 这样的串在别的形状里也可能出现。
@@ -84,6 +95,16 @@ export function targetsOf(run) {
       const value = stripShellSyntax(match[1]);
       if (value === '' || /^install\b/.test(value)) continue;
       out.push({shape: 'pnpm', value});
+    }
+    for (const match of segment.matchAll(CARGO)) {
+      const value = stripShellSyntax(match[1]);
+      if (value === '') continue;
+      out.push({shape: 'cargo', value});
+    }
+    for (const match of segment.matchAll(SCRIPT)) {
+      const value = stripShellSyntax(match[1]);
+      if (value === '') continue;
+      out.push({shape: 'script', value});
     }
   }
   return out;

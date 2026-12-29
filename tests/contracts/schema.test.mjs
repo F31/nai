@@ -1166,7 +1166,7 @@ const CODE_EXTENSIONS = [...CODE_LANGUAGES.keys()];
 
 /// 具名排除：**为什么这个目录不算仓库内容**。证据就是 `.gitignore`——一个目录被声明为
 /// 「不是仓库的一部分」，把它排除掉就不可能藏起仓库内容。⇒ 排除不是豁免，是有证据的陈述。
-const EXCLUDED_DIRS = ['node_modules', 'target', 'graphify-out', 'dist'];
+const EXCLUDED_DIRS = ['node_modules', 'target', 'target-windows', 'target-check', 'graphify-out', 'dist'];
 
 async function codeFiles(dir = '.', extensions = CODE_EXTENSIONS, skipDotDirs = true, out = []) {
   for (const entry of await readdir(dir, {withFileTypes: true})) {

@@ -19,7 +19,7 @@ const HOST = '.github/workflows/foundation.yml';
 /// 夹具锚点：一条**单行 `- name:`** 的步。W134 删掉了 7 条分套件步（它们的包集全被门控步
 /// 覆盖，见 `scripts/contracts/step-overlap.mjs`），原先锚在 `Kernel registration and binding`
 /// 上的夹具会变成**静默 no-op** ⇒ 注入没发生、断言前提没了。锚点 MUST 现测命中。
-const SCHEMA_STEP = 'Validate schemas and API contract';
+const SCHEMA_STEP = 'Check generated contracts';
 const GATE = 'xtask/src/lib.rs';
 
 /// 凭据文件的**内容**从兑付表自己派生（不写第二份文件清单）。读不到的不抛——
@@ -70,7 +70,7 @@ const named = (errors, ...needles) =>
   errors.some(error => needles.every(needle => error.includes(needle)));
 
 // ---------------------------------------------------------------------------
-// 合成世界：七步覆盖 1 个 infra、5 个判定步（**三个形状都有**）、1 个 diagnostic
+// 合成世界：九步覆盖 1 个 infra、7 个判定步（**五个形状都有**）、1 个 diagnostic
 // ---------------------------------------------------------------------------
 
 const SYNTHETIC_WORKFLOW = [
@@ -96,6 +96,10 @@ const SYNTHETIC_WORKFLOW = [
   '        run: pnpm spec:validate',
   '      - name: OpenSpec',
   '        run: pnpm exec openspec validate --archived --no-interactive',
+  '      - name: Native',
+  '        run: cargo build -p nai-sample --locked',
+  '      - name: Smoke',
+  '        run: ./scripts/smoke.ps1 -Desktop x',
   '      - name: Diagnose',
   '        if: failure()',
   '        run: node scripts/ci-diagnose.mjs log',
@@ -140,6 +144,20 @@ const SYNTHETIC_REGISTRY = [
     reason: 'not-in-profile',
     target: [{shape: 'pnpm', value: 'exec openspec validate --archived --no-interactive'}],
   },
+  {
+    host: HOST,
+    identity: 'Native',
+    kind: 'ci-only',
+    reason: 'platform-toolchain',
+    target: [{shape: 'cargo', value: 'build -p nai-sample --locked'}],
+  },
+  {
+    host: HOST,
+    identity: 'Smoke',
+    kind: 'ci-only',
+    reason: 'platform-toolchain',
+    target: [{shape: 'script', value: './scripts/smoke.ps1 -Desktop x'}],
+  },
   {host: HOST, identity: 'Diagnose', kind: 'diagnostic'},
 ];
 
@@ -160,7 +178,7 @@ const entry = (registry, identity) => registry.find(item => item.identity === id
 
 test('F0 the synthetic world is green and each of its steps is actually judged', () => {
   assert.deepEqual(synthetic(), [], 'the synthetic world must be green');
-  // 非空洞：三个目标形状都在合成世界里出现过，否则某一条解析规则是凭空的。
+  // 非空洞：五个目标形状都在合成世界里出现过，否则某一条解析规则是凭空的。
   const shapes = new Set(workflowStepsOf(SYNTHETIC_WORKFLOW).flatMap(step => targetsOf(step.run).map(target => target.shape)));
   assert.deepEqual(
     [...shapes].sort(),
@@ -306,6 +324,15 @@ test('the parser reads the step\'s own run, not the whole workflow', () => {
   ]);
   // `pnpm install` 是环境准备，不是目标——与 W95 的 `(?!install\b)` 同一条纪律。
   assert.deepEqual(targetsOf('pnpm install --frozen-lockfile'), []);
+  // 现行 workflow 的另外两种形状：cargo 子命令、仓库内脚本调用。
+  assert.deepEqual(targetsOf('cargo build -p nai-sample --locked'), [
+    {shape: 'cargo', value: 'build -p nai-sample --locked'},
+  ]);
+  assert.deepEqual(targetsOf('./scripts/smoke.ps1 -Desktop x'), [
+    {shape: 'script', value: './scripts/smoke.ps1 -Desktop x'},
+  ]);
+  // `node <脚本>` 不是目标：诊断/构建脚本不属于判定目标。
+  assert.deepEqual(targetsOf('node scripts/ci-diagnose.mjs log'), []);
   // 空 / 非字符串 ⇒ 空列表（不是抛，也不是「一个空目标」）。
   assert.deepEqual(targetsOf(''), []);
   assert.deepEqual(targetsOf(undefined), []);
@@ -384,7 +411,7 @@ test('the judge is orthogonal to W95, which reads the step set rather than its t
     'the W95 step-set judge must not read which target a step runs',
   );
   assert.ok(
-    named(stepTargetErrors({host: HOST, workflowText: retargeted}), '"Full three-language', 'test --suite upgrade'),
+    named(stepTargetErrors({host: HOST, workflowText: retargeted}), '"Three-language contract interoperability"', 'test --suite upgrade'),
     'the target judge must be the one that notices a swapped target',
   );
   // 反向：只改**身份**。目标一个字没动 ⇒ 目标判据沉默，步集判据具名。
@@ -403,7 +430,7 @@ test('the judge is orthogonal to W95, which reads the step set rather than its t
 
 test('the target judge is the single home for "which instance of the gate runs"', async () => {
   const { workflowText } = await load();
-  const retargeted = patch(workflowText, 'cargo xtask check --profile full', 'cargo xtask check --profile portable');
+  const retargeted = patch(workflowText, 'cargo xtask check --profile workbench', 'cargo xtask check --profile portable');
   assert.ok(
     named(stepTargetErrors({host: HOST, workflowText: retargeted}), 'xtask:check --profile portable'),
     'the target judge must name the swapped gate profile',
@@ -433,7 +460,7 @@ test('the judge is orthogonal to W84, which reads the tracked set and not the wo
     'the reachability judge must not read the workflow body',
   );
   assert.ok(
-    named(stepTargetErrors({host: HOST, workflowText: swapped}), '"Full three-language', 'test --suite upgrade'),
+    named(stepTargetErrors({host: HOST, workflowText: swapped}), '"Three-language contract interoperability"', 'test --suite upgrade'),
     'the target judge must be the one that notices a swapped target',
   );
 });

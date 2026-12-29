@@ -33,14 +33,17 @@ import {gateRegions} from './xtask-commands.mjs';
 /// 一个在册判定步的 `target` 在**覆盖关系**上的类别。闭集：域外取值 ⇒ 具名失败
 /// （W90：一个未知类别是一个标签，不是一个分类）。
 ///
-/// - `gate`：本机全量门控（`check --profile full`），覆盖 = `engineering_checks` 里
-///   全部 `["test", …]` 的并集；
+/// - `gate`：本机全量门控（`check --profile workbench`），覆盖 = `workbench_checks` 里
+///   全部 `["test", …]` 的并集（含 `for package in [...]` 静态循环展开后的逐包命令）；
 /// - `suite`：`test --suite X`。它的**包集**由 dispatch 臂的体解析出来：体是一条
 ///   `["test", …]` ⇒ 有包集（参与包含关系）；体交给别的函数（`contracts` 走
 ///   `schema::contracts`，跑 C++ 夹具）⇒ 没有 cargo 包集，**不参与**包含关系。
 ///   这两者的区分是**读源码得出的**，不是猜的：`suiteCoverageOf` 返回 `null` 就是后者；
-/// - `non-test-target`：`schema --check`、`check --secrets`、node 测试、pnpm 脚本。
-export const COVERAGE_CLASSES = ['gate', 'suite', 'non-test-target'];
+/// - `cargo-test`：`cargo test …`（`Windows native engine and host` 的 host 测试）。
+///   包集从命令的 `-p`/`--package` 实参解析；`cargo build …` 不是测试覆盖；
+/// - `non-test-target`：`schema --check`、`check --secrets`、node 测试、pnpm 脚本、
+///   `cargo build`、仓库内脚本调用。
+export const COVERAGE_CLASSES = ['gate', 'suite', 'cargo-test', 'non-test-target'];
 
 /// 判定步（产生结论的那些 kind）。`infra` / `diagnostic` 不产生判定，不进本判据。
 const JUDGED_KINDS = ['local', 'ci-only'];
@@ -53,11 +56,14 @@ export function coverageClassOf(target) {
   const {shape, value} = target;
   if (typeof value !== 'string' || value === '') return null;
   if (shape === 'xtask') {
-    if (/^check --profile (portable|full|windows-local)$/.test(value)) return 'gate';
+    if (value === 'check --profile workbench') return 'gate';
     if (/^test --suite [A-Za-z0-9_-]+$/.test(value)) return 'suite';
     return 'non-test-target';
   }
-  if (shape === 'node-test' || shape === 'pnpm') return 'non-test-target';
+  if (shape === 'cargo') {
+    return /^test\b/.test(value) ? 'cargo-test' : 'non-test-target';
+  }
+  if (shape === 'node-test' || shape === 'pnpm' || shape === 'script') return 'non-test-target';
   return null;
 }
 
@@ -72,8 +78,8 @@ export function gateCoverageOf(harnessText, packages, identifiers) {
     throw new Error('the harness source was not provided, so the gate coverage cannot be read');
   }
   const regions = gateRegions(harnessText);
-  const region = regions.find(candidate => candidate.name === 'engineering_checks');
-  if (!region) throw new Error('the harness carries no `engineering_checks` region');
+  const region = regions.find(candidate => candidate.name === 'workbench_checks');
+  if (!region) throw new Error('the harness carries no `workbench_checks` region');
   const {coverages, unresolvable} = coveragesOf(region.text, identifiers);
   if (unresolvable.length > 0) {
     // 不可解析的实参 MUST 具名上抛：把它当成「没有覆盖」会让包含关系对空集恒真。
@@ -88,6 +94,31 @@ export function gateCoverageOf(harnessText, packages, identifiers) {
     for (const name of resolveCoverage(coverage, packages)) union.add(name);
   }
   return union;
+}
+
+/// 一个 `cargo-test` 目标的覆盖包集：从命令的 `-p` / `--package` 实参取包名。
+/// 没有包名的 `cargo test` ⇒ 抛（「测试什么」没有单一回答，不许当成空集）。
+export function cargoTestCoverageOf(value) {
+  if (typeof value !== 'string' || !/^test\b/.test(value)) {
+    throw new Error(`the cargo target "${value}" is not a test command`);
+  }
+  const tokens = value.split(/\s+/).filter(Boolean);
+  const packages = [];
+  for (let i = 1; i < tokens.length; i += 1) {
+    if (tokens[i] === '--') break;
+    if (tokens[i] === '-p' || tokens[i] === '--package') {
+      const next = tokens[i + 1];
+      if (next === undefined || next === '' || next.startsWith('-')) {
+        throw new Error(`the cargo test command "${value}" carries "${tokens[i]}" with no package name`);
+      }
+      packages.push(next);
+      i += 1;
+    }
+  }
+  if (packages.length === 0) {
+    throw new Error(`the cargo test command "${value}" names no package, so its coverage cannot be determined`);
+  }
+  return new Set(packages);
 }
 
 /// 一个 `suite` 步的覆盖包集。体里**恰好一条** `["test", …]` ⇒ 结算它；
@@ -193,9 +224,10 @@ export function stepCoverageErrors({
       if (kind === 'non-test-target') continue;
       let coverage;
       try {
-        coverage = kind === 'gate'
-          ? gateCoverageOf(harnessText, packages, identifiers)
-          : suiteCoverageOf(harnessText, target.value.replace(/^test --suite /, ''), packages, identifiers);
+        if (kind === 'gate') coverage = gateCoverageOf(harnessText, packages, identifiers);
+        else if (kind === 'suite') {
+          coverage = suiteCoverageOf(harnessText, target.value.replace(/^test --suite /, ''), packages, identifiers);
+        } else coverage = cargoTestCoverageOf(target.value);
       } catch (error) {
         errors.push(`${host} step ${JSON.stringify(entry.identity)} has an unreadable coverage: ${error.message}`);
         continue;

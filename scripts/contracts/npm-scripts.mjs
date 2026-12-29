@@ -72,19 +72,12 @@ export const CONSUMER_KINDS = ['driver', 'pnpm'];
 /// ⚠️ **`.md` 里的命令是「说明」，不是「调用」**：`docs/control.md` 与 `docs/engine.md` 里那两行
 /// 只作为 `manual` 的证据形态出现，MUST NOT 被读成消费者。
 export const SCRIPT_DISPOSITIONS = [
-  {dir:ROOT_DIR,script:'check:workbench-frontend',disposition:'orphan',cause:'manual-alias',equivalentTo:{file:'xtask/src/lib.rs',marker:'scripts/workbench-frontend.mjs'}},
-  // ---------- invoked（7）----------
+  // ---------- invoked（5）----------
   {
     dir: ROOT_DIR,
     script: 'spec:validate',
     disposition: 'invoked',
     consumer: {kind: 'pnpm', file: CI_WORKFLOW, marker: 'pnpm spec:validate'},
-  },
-  {
-    dir: ROOT_DIR,
-    script: 'test:ui',
-    disposition: 'invoked',
-    consumer: {kind: 'driver', step: {dir: ROOT_DIR, script: 'test:ui'}},
   },
   {
     dir: 'packages/contracts-ts',
@@ -110,12 +103,6 @@ export const SCRIPT_DISPOSITIONS = [
     disposition: 'invoked',
     consumer: {kind: 'driver', step: {dir: 'apps/workbench-desktop', script: 'build'}},
   },
-  {
-    dir: 'apps/workbench-desktop',
-    script: 'test',
-    disposition: 'invoked',
-    consumer: {kind: 'driver', step: {dir: 'apps/workbench-desktop', script: 'test'}},
-  },
 
   // ---------- orphan（6）----------
   {
@@ -124,7 +111,6 @@ export const SCRIPT_DISPOSITIONS = [
     disposition: 'orphan',
     cause: 'covered-by-driver',
     // 根包的 `typecheck` 体是 `pnpm --recursive typecheck` ⇒ 覆盖**所有**包的 `typecheck`。
-    // 「脚本名一致」不是装饰：若这里写成 `build` 项，判据 MUST 红——不让「委托」变成万能通行证。
     coveredBy: [
       {dir: 'packages/contracts-ts', script: 'typecheck'},
       {dir: 'apps/workbench-desktop', script: 'typecheck'},
@@ -150,17 +136,17 @@ export const SCRIPT_DISPOSITIONS = [
   },
   {
     dir: ROOT_DIR,
-    script: 'test:control-smoke',
+    script: 'check:workbench-frontend',
     disposition: 'orphan',
-    cause: 'manual',
-    docEvidence: {file: 'docs/control.md', marker: 'pnpm test:control-smoke'},
+    cause: 'manual-alias',
+    equivalentTo: {file: 'xtask/src/lib.rs', marker: 'scripts/workbench-frontend.mjs'},
   },
   {
     dir: ROOT_DIR,
-    script: 'test:engine-smoke',
+    script: 'check:v561-registry',
     disposition: 'orphan',
-    cause: 'manual',
-    docEvidence: {file: 'docs/engine.md', marker: 'pnpm test:engine-smoke'},
+    cause: 'manual-alias',
+    equivalentTo: {file: 'xtask/src/lib.rs', marker: 'scripts/check-v561-registry.mjs'},
   },
   {
     dir: 'apps/workbench-desktop',
