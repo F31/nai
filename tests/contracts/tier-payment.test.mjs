@@ -330,7 +330,7 @@ test('the tier judge is orthogonal to the reachability judge', async () => {
 test('dropping a site reds the reachability judge but not the tier judge', async () => {
   const inputs = await load();
   const tracked = new Set([...inputs.tracked, ...declaredMarkerPaths()]);
-  const dropped = inputs.sites.filter(site => site.id !== 'xtask-workbench-ci');
+  const dropped = inputs.sites.filter(site => site.id !== 'workbench-suite-ci');
 
   assert.ok(
     reachabilityErrors({
