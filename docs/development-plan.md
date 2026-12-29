@@ -1,3 +1,7 @@
+## 2026-12-29 V6.1 P4 文本模型输出上限放宽至 2048（真机受上游 TLS 阻断）
+
+经用户批准采纳 [P4 报告](reports/2026-12-28-v61-p4-story-real.md) 解阻塞路径 1：适配器 `OutputLimit::AtMost(2048)`、`semantic.rs` 校验 `256..=2048` 与故事默认 2048、`live-session.schema.json` 及契约单测同步（[本轮报告](reports/2026-12-29-v61-p4-output-limit-2048.md)）。真机复跑在 2048/1536/1024 三档均 ~5 s 报 `WORKBENCH_ERROR_OUTCOME_UNKNOWN`（`in_tokens=0`），无凭据 curl 直连与绕代理均 `schannel: failed to receive handshake`，判定上游 `apihub.agnes-ai.com` 当前不可达；**未宣称 2.3/2.4 闭环**，34 ACC 与实施包状态不变。读数：宿主单测 70/70、契约+平台 306/306、V5.6.1 97/97、OpenSpec 207/207、凭据扫描 0 命中。
+
 ## 2026-12-29 V6.1 ADR 0211 保留面白名单守卫（方案 A）
 
 按建议顺序先落地零风险的方案 A，把 ADR 0211 / 工程档案 §7 合法保留的 669 个 `v561` 跟踪文件冻结为可执行白名单（[报告](reports/2026-12-29-v61-preserved-v561-surface-guard.md)）：`scripts/check-workbench-architecture.mjs` 新增第 5 组判据（6 个保留锚点防误删、`V561_FREE_SURFACES` 禁止历史标识进入桌面/proto/命令目录、白名单外新增即报错），配套合成夹具单测；不改任何保留项、不改生产命令名/权限表/protobuf/34 ACC。读数：架构守卫 **38/38/38/37 + 669 保留项**、架构单测 **12/12**、契约+平台 **306/306**、V5.6.1 **97/97（0 skip）**、OpenSpec **207/207**、凭据扫描 4011 文件 0 命中；CI run `52533008171`（head `b3b4384`）双平台 24 步全 `success`。P4 模型上限阻塞与 31 项 ACC 真机点验仍在原优先级队列，需操作员授权/在场。

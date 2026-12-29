@@ -54,7 +54,7 @@ cargo xtask check --secrets
 - **音色标识的书写形式是契约**：不合形式会被端点以显式错误码拒绝；按端点要求书写后返回音频。冒烟不做静默归一化。实测对照（`NAI_TTS_MODEL=FunAudioLLM/CosyVoice2-0.5B`）：裸名 `alex` → `400` `20047 Invalid voice.`；完整形式 `FunAudioLLM/CosyVoice2-0.5B:alex` → `200` `audio/mpeg`。
 - **文本请求的轮次**：`permitted_context` 作为**恰好一条 `user` 轮**发出，适配器不自拟提示文本（ADR 0039）。**系统轮不构成「用户查询」**——严格网关会以 `400 No user query found in messages` 拒绝只有系统轮的请求，故两处冒烟都发 `user` 轮。
 - **SSE 帧形状**：`data: <json>` 的增量帧，流以 `data: [DONE]` 这一**非 JSON** 帧终止。适配器消费的正是这个形状。**增量帧的键集随模型而异**：普通模型为 `role`/`content`；**推理模型**另有 `reasoning_content`（先流思考、再流可见 `content`）。证据记**所有增量帧的键并集**，不取单帧采样。
-- **推理模型与 token 上限**：可见 `content` 可能为空——若上限只够 `reasoning_content`，流以 `finish_reason: length` 结束而**没有任何可见输出**，此时「链路成功」是**空心**的。冒烟的 `max_tokens` 取 256 以容纳思考（32 时实测为空、256 时有可见输出）。**不**把「可见输出为空」做成失败判据：那是参数与模型的交互，不是连通性。
+- **推理模型与 token 上限**：可见 `content` 可能为空——若上限只够 `reasoning_content`，流以 `finish_reason: length` 结束而**没有任何可见输出**，此时「链路成功」是**空心**的。冒烟的 `max_tokens` 取 256 以容纳思考（32 时实测为空、256 时有可见输出）。**不**把「可见输出为空」做成失败判据：那是参数与模型的交互，不是连通性。故事技能调用的配置范围为 `max_output_tokens ∈ 256..=2048`、默认 2048，适配器同上限；即便放宽，推理模型的思考仍可能耗尽预算，须以真机 `content` 非空与设备 `Complete` 回执判据，不以上限数值本身宣称闭环。
 - **用量字段名随模型而异**：基础为 `prompt_tokens`/`completion_tokens`/`total_tokens`；推理模型另带 `completion_tokens_details`（`reasoning_tokens`/`text_tokens`）与 `prompt_tokens_details`（`cached_tokens`）。映射进同一封闭单位表，**字段名以响应为准**。
 - **块数不稳定**：同一请求两次运行的音频块数可不同（实测 12 与 33），字节数量级稳定。**不要**把块数当断言。
 

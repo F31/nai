@@ -49,7 +49,7 @@ pub fn run_with_connect_budget(
         cancel,
         allow_loopback,
         connect_ms,
-        OutputLimit::AtMost(1024),
+        OutputLimit::AtMost(2048),
     )
 }
 enum OutputLimit {

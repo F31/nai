@@ -156,7 +156,7 @@ impl Config {
             return Err("LLM_MODEL_INVALID");
         }
         if !(100..=15000).contains(&self.deadline_ms)
-            || !(256..=1024).contains(&self.max_output_tokens.unwrap_or(256))
+            || !(256..=2048).contains(&self.max_output_tokens.unwrap_or(256))
             || (self._max_answer_chars != 0 && !(8..=128).contains(&self._max_answer_chars))
         {
             return Err("LLM_CONFIG_INVALID");
@@ -485,7 +485,7 @@ pub fn story_completion(
         .deadline_ms
         .min(op.remaining_ms().map_err(|_| "STORY_TIMEOUT")?);
     let key = config.read_credential()?;
-    let max_output_tokens = config.max_output_tokens.unwrap_or(1024);
+    let max_output_tokens = config.max_output_tokens.unwrap_or(2048);
     let result = nai_llm_openai::run_with_connect_budget(
         LlmWorkerRequest {
             task_id: "storytelling-skill".into(),
