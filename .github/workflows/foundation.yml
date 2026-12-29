@@ -46,6 +46,7 @@ jobs:
       # Studio 原生传输用例通过 NAI_AVATAR_PYTHON 拉起 tests/v561/avatar_stream_pipe_child.py，
       # 该脚本只依赖 protobuf/numpy/soxr。变量缺席时用例直接 panic（不是跳过），
       # 所以门控之前必须准备好解释器；两个平台用同一段脚本，避免只在一边成立。
+      # 同一解释器同时导出为 NAI_CONTRACT_PYTHON，供 tests/v561 的跨语言编解码用例使用。
       - name: Prepare studio avatar transport interpreter
         shell: bash
         run: |
@@ -57,6 +58,7 @@ jobs:
           fi
           "$interpreter" -m pip install --quiet --disable-pip-version-check protobuf numpy soxr
           echo "NAI_AVATAR_PYTHON=$interpreter" >> "$GITHUB_ENV"
+          echo "NAI_CONTRACT_PYTHON=$interpreter" >> "$GITHUB_ENV"
       - name: Workbench engineering scope
         id: gate
         shell: bash

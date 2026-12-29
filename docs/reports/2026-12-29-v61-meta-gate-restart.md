@@ -142,3 +142,25 @@ A 的执行顺序按依赖图：**内容层 → 命令面（`xtask-commands`）�
 - 读数：22 个契约套件合计 **276/276**（本地 17.4 s）；`tests/v561/*.test.cjs` **71/0**（`.test.mjs` 中 `avatar-stream-contract` / `avatar-worker-contract` 2 项需 `contracts/descriptor.bin`，本机未生成产物，非本轮引入）；`cargo check -p nai-xtask --locked` 通过；`schema --check` 与完整双平台门控以 CI 为准。
 - 状态：元门控契约套件现已受 `workbench_checks` 保护；`descriptor.test.mjs` 与 V5.6.1 人工套件仍按台账明确不在门控内，不被当作已覆盖。
 - CI 验证（run `52460921482`，head `75cade6`）：双平台（windows-latest / ubuntu-24.04）24 步全 `success`，step 12 `Workbench engineering scope` 含 22 个契约套件通过。此前的 run `52459473226`（head `49a56fb`）ubuntu 步 12–17 通过、步 18 `cargo xtask check --secrets` 失败，原因：新增站点 id（旧前缀 `xtask-workbench-` 接 `personal-policy-migration-journal`）在 `xtask` 尾部与 `-workbench` 之间形成 `sk-`，后接 35 个令牌字符，误命中凭据扫描的 openai-style 形状（`sk-` + ≥32）。处置：22 个 workbench 站点 id 改前缀 `workbench-suite-<name>`（`tests/contracts/tier-payment.test.mjs` 引用同步），不改扫描器规则；本机 `cargo xtask check --secrets` 复跑通过（4010 文件、0 命中）。后续给登记站点起名须避开 `sk-`/`pk-`/`wk-`/`rk-` 等被扫描前缀后接 ≥32 令牌字符的形状。
+
+## 9. P7：`descriptor.test.mjs` 真正接入 contracts 套件
+
+- 盘点发现：`schema::contracts` 只调用 `generate` 生成 `descriptor.bin` 并构建 TS，却从未执行 `descriptor.test.mjs`；`lib.rs` 与台账注释写「留在 CI 的 contracts 套件」与事实不符（台账 reason 甚至写着 `not wired ... yet`）。
+- 处置：`xtask/src/schema.rs::contracts` 在 tsc 之后加 `schema::node(root, &["--test", "tests/contracts/descriptor.test.mjs"])`；`TEST_REGISTRATION_SITES` 增 ci 站点 `xtask-contracts-descriptor`（host `xtask/src/schema.rs`，marker 该路径）；台账删该条。
+- 读数：本机用钉住版 protoc 3.21.12 重生成 descriptor 后 `descriptor.test.mjs` **2/2**；`cargo check -p nai-xtask --locked` 通过。本机 `schema --check` 在 `generate.mjs` 报 `CosyVoice DTO rustfmt failed`（本地 rustfmt 环境差异，不影响 `--check` 阶段前写出的 descriptor 验证；CI 既定通过）。
+
+## 10. P8：历史套件裁定（V4.8 注册表 / V4.3 平台矩阵 / 归档快照）
+
+- **V4.8 注册表判据退役**：删除 `tests/registry.test.mjs` 与 `scripts/contracts/{registry,baseline,pending-decisions}.mjs`（V4.8 基线已被 V5.6.1 注册表取代，其断言 `AGENTS.md` 仍写 V4.8 基线已与事实不符）；`tests/registry.yaml`、`tests/pending-decisions.yaml`、`schemas/tests/registry.schema.json` 保留为只读归档（Ajv 仍编译其 schema）。
+- **保住仍成立的判据**：归档字节完整性（V3.11 manifest、V4.3 manifest）迁入新 `tests/contracts/archived-evidence.test.mjs` 并接入 `workbench_checks`。
+- **归档测试文件移出测试域**：`tests/legacy/v311/registry.test.mjs` 按 `tests/legacy/v311/README.md` 属「原文证据、未注册为当前测试入口」⇒ `test-reachability.mjs` 增目录级具名豁免 `ARCHIVED_EVIDENCE_DIRS = ['tests/legacy/']`（理由写死，覆盖 reachability / extension / pending 三个循环），不再占台账。
+- **V4.3 平台矩阵判据重锚**（不退役）：`schemas/platform-matrix/platforms.json` 源文件清单按 V6.1 目录重写（原 11 能力保留并更新证据路径，新增 `windows-desktop-shell`，覆盖当前扫描到的 80 个平台分支文件）；`tests/platform/platform-matrix.test.mjs` 的已知分支锚点改为 `adapters/llm-openai/src/vault.rs`/`adapters/storage-sqlite/src/root.rs`/`crates/nai-media-core/src/frame_slots/shared_ram.rs`/`xtask/src/schema.rs`，接入 `workbench_checks` 并登记 workbench 站点；`docs/platform-matrix.md` 同步（profile 改 workbench、能力表补宿主壳行）。
+- 读数：契约矩阵 + 平台矩阵 **306/306**；平台矩阵 **22/22**；`cargo xtask check --secrets` 4007 文件 0 命中。
+
+## 11. P9：V5.6.1 验收/界面套件入域
+
+- `workbench_checks` 增两条 `node --test`：`tests/v561/*.test.mjs`（8 套件）与 `tests/v561/*.test.cjs`（19 套件）；站点表增两条 workbench glob 站点；台账 27 条自清理，**`LOCALLY_UNREACHABLE` 清空为 `[]`**。
+- 两个描述符依赖的 `.test.mjs`（avatar-stream / avatar-worker）补默认产物目录 `process.env.CARGO_TARGET_DIR || 'target-windows/schema'`；`question-task-codec.test.cjs` 按兄弟跨语言用例补 `{skip:!process.env.NAI_CONTRACT_PYTHON}`。
+- CI `Prepare studio avatar transport interpreter` 在同一步同时导出 `NAI_CONTRACT_PYTHON`（复用已装 protobuf/numpy/soxr 的解释器），使 3 项跨语言编解码用例真正执行；`workflow-steps.mjs` 注释同步。
+- 读数（本机用 protoc 21.12 重生成的新 descriptor + 系统 python protobuf 7.37.1 作为 `NAI_CONTRACT_PYTHON`）：`tests/v561/*.test.mjs` + `*.test.cjs` **92/92，0 skip**；无该变量时 3 项按各自 skip 条件跳过。
+- 覆盖收束：`tests/contracts/` 24 个 `.test.mjs`（`descriptor.test.mjs` 在 CI contracts 层，其余 23 在 workbench）+ `tests/platform/` 1 个 + `tests/v561/` 27 个全部有站点；`tests/legacy/` 归档目录显式移出测试域；台账为空。

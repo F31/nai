@@ -5,15 +5,24 @@
     {
       "id": "windows",
       "label": "Windows 10/11（首发桌面）",
-      "target_triples": ["x86_64-pc-windows-msvc"],
-      "release_lines": ["slice_0", "r1", "r2", "r3"],
+      "target_triples": [
+        "x86_64-pc-windows-msvc"
+      ],
+      "release_lines": [
+        "slice_0",
+        "r1",
+        "r2",
+        "r3"
+      ],
       "status": "supported",
       "note": "首发平台。§687：Windows 原生是 SDK、音频与写实的正式运行目标。存在个别能力在此平台上尚未就位（见能力矩阵），不影响其整体支持状态。"
     },
     {
       "id": "linux",
       "label": "Linux（WSL 与轻云）",
-      "target_triples": ["x86_64-unknown-linux-gnu"],
+      "target_triples": [
+        "x86_64-unknown-linux-gnu"
+      ],
       "release_lines": [],
       "status": "partial",
       "note": "§687：WSL 可用于编辑、纯逻辑测试、离线模型制作与 Linux 轻云服务，不代替 Windows 安装与设备验收。本仓库的工程门控在 ubuntu 上执行。它不承载发布线。"
@@ -21,24 +30,38 @@
     {
       "id": "macos",
       "label": "macOS（后续：Standard 与 Pro）",
-      "target_triples": ["aarch64-apple-darwin", "x86_64-apple-darwin"],
-      "release_lines": ["r2", "r3"],
+      "target_triples": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin"
+      ],
+      "release_lines": [
+        "r2",
+        "r3"
+      ],
       "status": "planned",
       "note": "新增需求：基线 V3.11 全文对 macOS 的命中数为 0（随基线订正重新实测：V3.9 亦为 0）。用户拍板 macOS 覆盖 R2（Standard）与 R3（Pro）。本项登记归属，不表示已开始实现；R2/R3 的内容在 macOS 上须与 Windows 档位表分别定义（§14.1 的 Standard 含抖音连接器，而抖音 SDK 是 Windows 原生目标）。"
     },
     {
       "id": "ios",
       "label": "iOS（实验：手机本地运行）",
-      "target_triples": ["aarch64-apple-ios"],
-      "release_lines": ["experimental"],
+      "target_triples": [
+        "aarch64-apple-ios"
+      ],
+      "release_lines": [
+        "experimental"
+      ],
       "status": "not_started",
       "note": "§10.3 实验形态：手机本地运行需要原生壳（内核不能运行在 PWA 中），仅前台演练与录制，iOS 后台基本不可用；准入门槛在 M0b 前写定。§665 X02：iOS 只记录限制。"
     },
     {
       "id": "android",
       "label": "Android（实验：手机本地运行）",
-      "target_triples": ["aarch64-linux-android"],
-      "release_lines": ["experimental"],
+      "target_triples": [
+        "aarch64-linux-android"
+      ],
+      "release_lines": [
+        "experimental"
+      ],
       "status": "not_started",
       "note": "§10.3 实验形态；§665 X01/X02：中端 Android 前台 30 分钟、切后台或锁屏按策略降级或暂停。"
     }
@@ -49,14 +72,29 @@
       "label": "设置页原生 JSON 文件选择",
       "basis": "source",
       "bound_to": "windows",
-      "source_files": ["apps/desktop/src-tauri/Cargo.toml", "apps/desktop/src-tauri/src/main.rs"],
+      "source_files": [
+        "apps/workbench-desktop/src/bin/commands/runtime.rs",
+        "apps/workbench-desktop/src/bin/setup.rs"
+      ],
       "note": "Windows宿主窄命令只选择场景/运行配置JSON路径；不读取内容、不自动保存或连接。其他平台显式Unavailable，Windows编译不替代原生对话框人工交互。",
       "states": {
-        "windows": {"state": "supported"},
-        "linux": {"state": "explicit-unavailable", "reason": "not_ported_to_target_os"},
-        "macos": {"state": "explicit-unavailable", "reason": "not_ported_to_target_os"},
-        "ios": {"state": "out-of-scope"},
-        "android": {"state": "out-of-scope"}
+        "windows": {
+          "state": "supported"
+        },
+        "linux": {
+          "state": "explicit-unavailable",
+          "reason": "not_ported_to_target_os"
+        },
+        "macos": {
+          "state": "explicit-unavailable",
+          "reason": "not_ported_to_target_os"
+        },
+        "ios": {
+          "state": "out-of-scope"
+        },
+        "android": {
+          "state": "out-of-scope"
+        }
       }
     },
     {
@@ -65,21 +103,66 @@
       "basis": "source",
       "bound_to": "windows",
       "source_files": [
+        "adapters/audio-cpal/Cargo.toml",
+        "apps/audition-worker/Cargo.toml",
+        "apps/audition-worker/src/main.rs",
+        "apps/human-mic-worker/Cargo.toml",
+        "apps/human-mic-worker/src/main.rs",
         "apps/output-keeper/src/lib.rs",
-        "apps/output-keeper/src/local_wasapi.rs",
-        "apps/output-keeper/tests/device_clock.rs",
         "apps/output-keeper/src/local_playback.rs",
+        "apps/output-keeper/src/local_wasapi.rs",
+        "apps/output-keeper/src/main.rs",
+        "apps/output-keeper/tests/device_clock.rs",
+        "apps/output-keeper/tests/faults.rs",
         "apps/output-keeper/tests/local_playback.rs",
-        "apps/engine/src/local_playback.rs",
-        "apps/engine/tests/operator_flow/mod.rs"
+        "apps/public-output-keeper/Cargo.toml",
+        "apps/public-output-keeper/src/bin/nai-audio-output.rs",
+        "apps/public-output-keeper/src/bin/nai-av-diagnostic.rs",
+        "apps/public-output-keeper/src/main.rs",
+        "apps/public-output-keeper/src/v561_stream_audio_output.rs",
+        "apps/public-output-keeper/tests/media_pipe.rs",
+        "apps/workbench-engine/examples/public_av_acceptance.rs",
+        "apps/workbench-engine/examples/v561_capture_probe.rs",
+        "apps/workbench-engine/src/audition.rs",
+        "apps/workbench-engine/src/bin/v561_av_clock_bridge.rs",
+        "apps/workbench-engine/src/bin/v561_av_source_probe.rs",
+        "apps/workbench-engine/src/bin/v561_external_audio_fault_probe.rs",
+        "apps/workbench-engine/src/bin/v561_live_control.rs",
+        "apps/workbench-engine/src/bin/v561_stream_av_probe.rs",
+        "apps/workbench-engine/src/media_pipe.rs",
+        "apps/workbench-engine/src/prepared_media.rs",
+        "apps/workbench-engine/src/v561_audio.rs",
+        "apps/workbench-engine/src/v561_audition_control.rs",
+        "apps/workbench-engine/src/v561_live_control.rs",
+        "apps/workbench-engine/src/v561_prepared_plan.rs",
+        "apps/workbench-engine/src/v561_presentation.rs",
+        "apps/workbench-engine/src/v561_question.rs",
+        "apps/workbench-engine/src/v561_question/tests.rs",
+        "apps/workbench-engine/src/v561_reply_llm.rs",
+        "apps/workbench-engine/src/v561_reply_playback.rs",
+        "apps/workbench-engine/src/v561_stream_audio.rs",
+        "apps/workbench-engine/tests/foundation.rs",
+        "apps/workbench-engine/tests/v561_narration.rs"
       ],
       "note": "显式本机人工辅助播放，私有继承授权与原始媒体分离；supported表示实现，设备提交不等于硬件完成、直播平台送达或发布认证。非Windows在TTS前拒绝。",
       "states": {
-        "windows": {"state": "supported"},
-        "linux": {"state": "explicit-unavailable", "reason": "not_ported_to_target_os"},
-        "macos": {"state": "explicit-unavailable", "reason": "not_ported_to_target_os"},
-        "ios": {"state": "out-of-scope"},
-        "android": {"state": "out-of-scope"}
+        "windows": {
+          "state": "supported"
+        },
+        "linux": {
+          "state": "explicit-unavailable",
+          "reason": "not_ported_to_target_os"
+        },
+        "macos": {
+          "state": "explicit-unavailable",
+          "reason": "not_ported_to_target_os"
+        },
+        "ios": {
+          "state": "out-of-scope"
+        },
+        "android": {
+          "state": "out-of-scope"
+        }
       }
     },
     {
@@ -88,17 +171,29 @@
       "basis": "source",
       "bound_to": "windows",
       "source_files": [
+        "apps/output-keeper/Cargo.toml",
         "apps/output-keeper/src/device_smoke.rs",
-        "apps/output-keeper/tests/native_device.rs",
-        "apps/output-keeper/Cargo.toml"
+        "apps/output-keeper/tests/native_device.rs"
       ],
       "note": "Windows-only CPAL/WASAPI 和 minifb，显式测试音与窗口；设备缺失仍失败。supported 仅指演练后端已实现，不表示生产候选接线、PlaybackAck 或硬件认证通过。",
       "states": {
-        "windows": {"state": "supported"},
-        "linux": {"state": "explicit-unavailable", "reason": "not_ported_to_target_os"},
-        "macos": {"state": "explicit-unavailable", "reason": "not_ported_to_target_os"},
-        "ios": {"state": "out-of-scope"},
-        "android": {"state": "out-of-scope"}
+        "windows": {
+          "state": "supported"
+        },
+        "linux": {
+          "state": "explicit-unavailable",
+          "reason": "not_ported_to_target_os"
+        },
+        "macos": {
+          "state": "explicit-unavailable",
+          "reason": "not_ported_to_target_os"
+        },
+        "ios": {
+          "state": "out-of-scope"
+        },
+        "android": {
+          "state": "out-of-scope"
+        }
       }
     },
     {
@@ -107,26 +202,39 @@
       "basis": "source",
       "bound_to": "linux",
       "source_files": [
+        "crates/nai-avatar-files/src/lib.rs",
+        "crates/nai-media-core/Cargo.toml",
+        "crates/nai-media-core/src/bin/nai-shared-frame-drill.rs",
         "crates/nai-media-core/src/frame_slots/broker.rs",
         "crates/nai-media-core/src/frame_slots/consumer.rs",
         "crates/nai-media-core/src/frame_slots/shared_ram.rs",
-        "crates/nai-media-core/src/bin/nai-shared-frame-drill.rs",
+        "crates/nai-media-core/src/window_preload.rs",
         "crates/nai-media-core/tests/frame_slots.rs",
-        "crates/nai-media-core/Cargo.toml",
-        "apps/engine/src/lib.rs",
-        "apps/engine/tests/common/mod.rs",
-        "apps/engine/tests/engine.rs",
-        "apps/output-keeper/src/main.rs",
-        "apps/output-keeper/tests/faults.rs",
-        "apps/render-worker/src/main.rs"
+        "apps/workbench-engine/src/bin/v561_avatar_preview.rs",
+        "apps/workbench-engine/src/v561_avatar_frames.rs",
+        "apps/workbench-engine/src/v561_avatar_preview.rs",
+        "apps/workbench-engine/src/v561_avatar_process.rs",
+        "apps/workbench-engine/src/v561_avatar_worker.rs"
       ],
       "note": "ADR 0017 已裁决：Linux 使用 /dev/shm 私有 tmpfs 文件、0600、继承 FD 的**工程演练后端**（名为 tmpfs-file-drill，有复制，不称为 mmap/零拷贝）；**Windows/非 Linux 后端明确 CapabilityNotReady**，且该 ADR 明文「不改变 Windows 正式共享内存目标」——Windows 映射、受保护句柄 broker 与命名管道身份是独立待做项。",
       "states": {
-        "windows": {"state": "explicit-unavailable", "reason": "not_ported_to_target_os"},
-        "linux": {"state": "supported"},
-        "macos": {"state": "explicit-unavailable", "reason": "not_ported_to_target_os"},
-        "ios": {"state": "out-of-scope"},
-        "android": {"state": "out-of-scope"}
+        "windows": {
+          "state": "explicit-unavailable",
+          "reason": "not_ported_to_target_os"
+        },
+        "linux": {
+          "state": "supported"
+        },
+        "macos": {
+          "state": "explicit-unavailable",
+          "reason": "not_ported_to_target_os"
+        },
+        "ios": {
+          "state": "out-of-scope"
+        },
+        "android": {
+          "state": "out-of-scope"
+        }
       }
     },
     {
@@ -135,17 +243,29 @@
       "basis": "source",
       "bound_to": "windows",
       "source_files": [
-        "crates/nai-security/src/lib.rs",
-        "crates/nai-security/Cargo.toml",
-        "apps/desktop/src-tauri/src/provider_db.rs"
+        "adapters/llm-openai/Cargo.toml",
+        "adapters/llm-openai/src/credential.rs",
+        "adapters/llm-openai/src/vault.rs"
       ],
       "note": "NativeVault 经 keyring 走系统密钥保护，且该依赖只在 Windows 目标下引入。非 Windows 的 store/load/delete 一律**显式**返回 CapabilityNotReady——是失败关闭，不是静默降级。§11.5：密钥由系统密钥保护机制封装。",
       "states": {
-        "windows": {"state": "supported"},
-        "linux": {"state": "explicit-unavailable", "reason": "not_ported_to_target_os"},
-        "macos": {"state": "explicit-unavailable", "reason": "not_ported_to_target_os"},
-        "ios": {"state": "out-of-scope"},
-        "android": {"state": "out-of-scope"}
+        "windows": {
+          "state": "supported"
+        },
+        "linux": {
+          "state": "explicit-unavailable",
+          "reason": "not_ported_to_target_os"
+        },
+        "macos": {
+          "state": "explicit-unavailable",
+          "reason": "not_ported_to_target_os"
+        },
+        "ios": {
+          "state": "out-of-scope"
+        },
+        "android": {
+          "state": "out-of-scope"
+        }
       }
     },
     {
@@ -153,32 +273,57 @@
       "label": "数据根解析与访问控制",
       "basis": "source",
       "source_files": [
-        "crates/nai-storage/src/paths.rs",
-        "crates/nai-storage/src/tests.rs",
-        "apps/desktop/src-tauri/src/setup.rs",
-        "apps/desktop/src-tauri/src/provider_setup.rs"
+        "adapters/storage-sqlite/src/live_auto.rs",
+        "adapters/storage-sqlite/src/migration_backup.rs",
+        "adapters/storage-sqlite/src/root.rs",
+        "adapters/storage-sqlite/src/tests.rs",
+        "adapters/storage-sqlite/src/v561.rs",
+        "crates/nai-studio/src/narrative_library.rs"
       ],
       "note": "§900：数据根由壳或操作系统路径 API 解析，安装目录只读。unix 家族（含 macOS）设 0700 与目录权限；Windows 额外拒绝 UNC 与重解析点。三个平台均有实现落点，加固方式按平台不同。原生壳的非机密 host.json 也走同一原则：Unix 0600/父目录 0700，Windows 用替换式 rename；该文件不含密钥。",
       "states": {
-        "windows": {"state": "supported"},
-        "linux": {"state": "supported"},
-        "macos": {"state": "supported"},
-        "ios": {"state": "out-of-scope"},
-        "android": {"state": "out-of-scope"}
+        "windows": {
+          "state": "supported"
+        },
+        "linux": {
+          "state": "supported"
+        },
+        "macos": {
+          "state": "supported"
+        },
+        "ios": {
+          "state": "out-of-scope"
+        },
+        "android": {
+          "state": "out-of-scope"
+        }
       }
     },
     {
       "id": "path-containment",
       "label": "路径包含与链接拒绝",
       "basis": "source",
-      "source_files": ["crates/nai-plugin-hosts/src/boundary.rs"],
+      "source_files": [
+        "adapters/storage-sqlite/src/root.rs",
+        "crates/nai-avatar-files/src/lib.rs"
+      ],
       "note": "拒绝越出根目录的路径与链接。unix 家族以符号链接、Windows 以文件属性检测；两者都有落点。",
       "states": {
-        "windows": {"state": "supported"},
-        "linux": {"state": "supported"},
-        "macos": {"state": "supported"},
-        "ios": {"state": "out-of-scope"},
-        "android": {"state": "out-of-scope"}
+        "windows": {
+          "state": "supported"
+        },
+        "linux": {
+          "state": "supported"
+        },
+        "macos": {
+          "state": "supported"
+        },
+        "ios": {
+          "state": "out-of-scope"
+        },
+        "android": {
+          "state": "out-of-scope"
+        }
       }
     },
     {
@@ -186,18 +331,34 @@
       "label": "子进程监督与退出状态",
       "basis": "source",
       "source_files": [
-        "crates/nai-runtime/src/supervisor.rs",
-        "apps/desktop/src-tauri/src/lib.rs",
-        "apps/desktop/src-tauri/src/main.rs",
-        "apps/desktop/src-tauri/src/background.rs"
+        "apps/workbench-engine/Cargo.toml",
+        "apps/workbench-engine/src/lib.rs",
+        "apps/workbench-engine/tests/bootstrap.rs",
+        "crates/nai-runtime-core/src/lib.rs",
+        "crates/nai-runtime-core/src/v561_probe.rs",
+        "crates/nai-workbench-host/src/foundation.rs",
+        "crates/nai-workbench-host/src/lib.rs",
+        "crates/nai-workbench-host/src/v561_audition.rs",
+        "crates/nai-workbench-host/src/v561_live.rs",
+        "crates/nai-workbench-host/tests/audition.rs"
       ],
       "note": "监督子进程并解释退出状态。unix 家族（含 macOS）读取信号退出，Windows 读取退出码——同一入口、两套平台分支。原生壳也在此登记：它按目标三元组解析侧车/引擎路径并拥有 engine 子进程（启动与有界停止）；Linux 上已实测，Windows/macOS 构建未认证。",
       "states": {
-        "windows": {"state": "supported"},
-        "linux": {"state": "supported"},
-        "macos": {"state": "supported"},
-        "ios": {"state": "out-of-scope"},
-        "android": {"state": "out-of-scope"}
+        "windows": {
+          "state": "supported"
+        },
+        "linux": {
+          "state": "supported"
+        },
+        "macos": {
+          "state": "supported"
+        },
+        "ios": {
+          "state": "out-of-scope"
+        },
+        "android": {
+          "state": "out-of-scope"
+        }
       }
     },
     {
@@ -205,28 +366,92 @@
       "label": "2D 渲染演练后端",
       "basis": "source",
       "bound_to": "linux",
-      "source_files": ["plugins/avatar-2d/Cargo.toml", "plugins/avatar-2d/tests/render.rs"],
+      "source_files": [
+        "plugins/avatar-2d/Cargo.toml",
+        "plugins/avatar-2d/tests/render.rs"
+      ],
       "note": "与帧槽演练配套的 2D 渲染验证只在 Linux 上执行（tempfile 依赖与用例均为 linux 条件）。这不表示 2D 形象本身是平台限定的——限定的是该演练路径。",
       "states": {
-        "windows": {"state": "explicit-unavailable", "reason": "not_ported_to_target_os"},
-        "linux": {"state": "supported"},
-        "macos": {"state": "explicit-unavailable", "reason": "not_ported_to_target_os"},
-        "ios": {"state": "out-of-scope"},
-        "android": {"state": "out-of-scope"}
+        "windows": {
+          "state": "explicit-unavailable",
+          "reason": "not_ported_to_target_os"
+        },
+        "linux": {
+          "state": "supported"
+        },
+        "macos": {
+          "state": "explicit-unavailable",
+          "reason": "not_ported_to_target_os"
+        },
+        "ios": {
+          "state": "out-of-scope"
+        },
+        "android": {
+          "state": "out-of-scope"
+        }
       }
     },
     {
       "id": "toolchain-target-assumptions",
       "label": "工具链的目标平台假设",
       "basis": "source",
-      "source_files": ["xtask/src/lib.rs", "xtask/src/schema.rs", "xtask/src/secrets.rs", "xtask/tests/cli.rs"],
+      "source_files": [
+        "xtask/src/lib.rs",
+        "xtask/src/schema.rs",
+        "xtask/src/secrets.rs",
+        "xtask/tests/cli.rs"
+      ],
       "note": "工程工具链的目标假设：windows-local profile 只在原生 Windows 上可跑（其它平台具名拒绝）；可执行文件后缀按平台取 .exe；部分用例为平台条件（`xtask/tests/cli.rs` 与 `secrets.rs` 的符号链接夹具——建链在 Windows 上要特权或开发者模式，故按本仓惯例用 `cfg(unix)` 门控，而不是让宿主能力决定结论）。属工具性条目，不是产品能力。",
       "states": {
-        "windows": {"state": "supported"},
-        "linux": {"state": "supported"},
-        "macos": {"state": "explicit-unavailable", "reason": "not_ported_to_target_os"},
-        "ios": {"state": "out-of-scope"},
-        "android": {"state": "out-of-scope"}
+        "windows": {
+          "state": "supported"
+        },
+        "linux": {
+          "state": "supported"
+        },
+        "macos": {
+          "state": "explicit-unavailable",
+          "reason": "not_ported_to_target_os"
+        },
+        "ios": {
+          "state": "out-of-scope"
+        },
+        "android": {
+          "state": "out-of-scope"
+        }
+      }
+    },
+    {
+      "id": "windows-desktop-shell",
+      "label": "Windows 桌面宿主壳（单工作台窗口与命令入口）",
+      "basis": "source",
+      "bound_to": "windows",
+      "source_files": [
+        "apps/workbench-desktop/Cargo.toml",
+        "apps/workbench-desktop/src/bin/workbench.rs",
+        "apps/workbench-desktop/src/bin/faq/semantic.rs",
+        "apps/workbench-desktop/src/bin/video_library/mod.rs",
+        "apps/workbench-desktop/src/bin/voice_library/mod.rs"
+      ],
+      "note": "单工作台 Tauri 宿主（窗口、命令调度与本地库入口）：apps/workbench-desktop 是独立 Windows workspace；Linux 门控只覆盖其 TypeScript/界面测试，不构建桌面壳。",
+      "states": {
+        "windows": {
+          "state": "supported"
+        },
+        "linux": {
+          "state": "explicit-unavailable",
+          "reason": "not_ported_to_target_os"
+        },
+        "macos": {
+          "state": "explicit-unavailable",
+          "reason": "not_ported_to_target_os"
+        },
+        "ios": {
+          "state": "out-of-scope"
+        },
+        "android": {
+          "state": "out-of-scope"
+        }
       }
     },
     {
@@ -237,11 +462,24 @@
       "source_files": [],
       "note": "依据来自基线而非源码分支：§9.2 抖音是首发接入目标，§9.4「在核实官方接口前保留显式 Unavailable 实现，不宣称可上线」，§14.1 把「抖音连接器与事件治理」列为 Standard 的核心构件。**所有平台当前均为 explicit-unavailable**——本仓库无任何真实 SDK 接入（W53 只落了显式 Unavailable 替身）。平台差异在性质而非状态：Windows 是「等待接入」，而 §687 把 SDK 与音频列为 Windows 原生目标，故 macOS 侧不假定存在等价接入路径。",
       "states": {
-        "windows": {"state": "explicit-unavailable", "reason": "no_official_interface"},
-        "linux": {"state": "explicit-unavailable", "reason": "no_official_interface"},
-        "macos": {"state": "explicit-unavailable", "reason": "no_official_interface"},
-        "ios": {"state": "out-of-scope"},
-        "android": {"state": "out-of-scope"}
+        "windows": {
+          "state": "explicit-unavailable",
+          "reason": "no_official_interface"
+        },
+        "linux": {
+          "state": "explicit-unavailable",
+          "reason": "no_official_interface"
+        },
+        "macos": {
+          "state": "explicit-unavailable",
+          "reason": "no_official_interface"
+        },
+        "ios": {
+          "state": "out-of-scope"
+        },
+        "android": {
+          "state": "out-of-scope"
+        }
       }
     }
   ]

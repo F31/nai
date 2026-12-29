@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),Module=require('node:module'),path=require('node:path'),cp=require('node:child_process'),ts=require('typescript');
-test('question task keeps uint64 identity and exact resume cursor across TS/Python codecs',()=>{
+test('question task keeps uint64 identity and exact resume cursor across TS/Python codecs',{skip:!process.env.NAI_CONTRACT_PYTHON},()=>{
  const old=Module._extensions['.ts'];
  Module._extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
  try {

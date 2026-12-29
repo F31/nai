@@ -5,7 +5,7 @@ import path from 'node:path';
 import descriptors from 'ts-proto-descriptors';
 
 test('incremental control references raw payload without embedding PCM', async()=>{
- const set=descriptors.FileDescriptorSet.decode(await readFile(path.join(process.env.CARGO_TARGET_DIR,'contracts/descriptor.bin')));
+ const set=descriptors.FileDescriptorSet.decode(await readFile(path.join(process.env.CARGO_TARGET_DIR || 'target-windows/schema','contracts/descriptor.bin')));
  const file=set.file.find(f=>f.package==='nai.studio.avatarstream.v1');
  const message=name=>file.messageType.find(m=>m.name===name);
  assert.deepEqual(message('Chunk').field.map(f=>f.name),['raw_payload_id','start_sample','samples','sha256']);

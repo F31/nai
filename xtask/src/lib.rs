@@ -47,12 +47,13 @@ fn workbench_checks(root: &Path) -> Result<(), String> {
             "--locked",
         ],
     )?;
-    // 元门控契约套件（2026-12-29 P6 接入）：全部在 workbench 门控内执行。
-    // `descriptor.test.mjs` 需要 protoc 3.21.12 与编译产物，仍留在 CI 的 contracts 套件。
+    // 元门控契约套件（2026-12-29 P6/P7 接入）：除 `descriptor.test.mjs` 外全部在 workbench 门控内执行。
+    // `descriptor.test.mjs` 需要 protoc 3.21.12 与编译产物，已在 `schema::contracts`（CI contracts 套件）真正执行。
     schema::node(
         root,
         &[
             "--test",
+            "tests/contracts/archived-evidence.test.mjs",
             "tests/contracts/archived-proposal.test.mjs",
             "tests/contracts/avatar-worker-steps.test.mjs",
             "tests/contracts/doc-links.test.mjs",
@@ -75,8 +76,14 @@ fn workbench_checks(root: &Path) -> Result<(), String> {
             "tests/contracts/workflow-triggers.test.mjs",
             "tests/contracts/workflow.test.mjs",
             "tests/contracts/xtask-commands.test.mjs",
+            "tests/platform/platform-matrix.test.mjs",
         ],
     )?;
+    // V5.6.1 验收合同/预算（.mjs）与界面/跨语言编解码（.cjs）套件（2026-12-29 P9 接入）。
+    // 三项跨语言编解码需要 NAI_CONTRACT_PYTHON，CI 在门控前装配并导出该解释器；
+    // 缺席时它们按各自的 skip 条件跳过，不冒充已跑。
+    schema::node(root, &["--test", "tests/v561/*.test.mjs"])?;
+    schema::node(root, &["--test", "tests/v561/*.test.cjs"])?;
     // 域库单测不链接 Tauri；串行运行（danmaku_bridge 的端口探测使用实时时钟）。
     run(
         root,

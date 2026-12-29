@@ -205,6 +205,37 @@ export const TEST_REGISTRATION_SITES = [
     tier: 'workbench',
   },
   {
+    id: 'workbench-suite-archived-evidence',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/contracts/archived-evidence.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    // 重锚后的平台能力矩阵（V4.3 判据按 V6.1 布局重写源文件证据）重新接入 workbench 门控。
+    id: 'workbench-suite-platform-matrix',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/platform/platform-matrix.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    // V5.6.1 `.test.mjs` 合同/预算套件：workbench_checks 以 glob 一次接入 8 个文件。
+    id: 'workbench-suite-v561-mjs',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/v561/*.test.mjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
+    // V5.6.1 `.test.cjs` 界面/跨语言套件：workbench_checks 以 glob 一次接入 19 个文件。
+    id: 'workbench-suite-v561-cjs',
+    host: 'xtask/src/lib.rs',
+    marker: 'tests/v561/*.test.cjs',
+    base: '.',
+    tier: 'workbench',
+  },
+  {
     // `test --suite contracts`（CI Linux-only 步）→ dispatch arm `schema::contracts(root)`
     // → `schema.rs` 里的 `tests/contracts/workbench-interop.mjs`（三语言往返夹具）。
     // 这个文件不在 `workbench_checks` 里 ⇒ 是真正的 ci 层站点。
@@ -214,7 +245,26 @@ export const TEST_REGISTRATION_SITES = [
     base: '.',
     tier: 'ci',
   },
+  {
+    // `test --suite contracts` 在 `schema::contracts(root)` 里先 `generate` 写
+    // `<target>/contracts/descriptor.bin` 并编译 TS 输出，随后 `node --test` 跑
+    // `tests/contracts/descriptor.test.mjs`。它需要 protoc 3.21.12 与生成物 ⇒ 是 ci 层站点。
+    id: 'xtask-contracts-descriptor',
+    host: 'xtask/src/schema.rs',
+    marker: 'tests/contracts/descriptor.test.mjs',
+    base: '.',
+    tier: 'ci',
+  },
 ];
+
+/// **归档证据目录**：`tests/legacy/` 保留历史基线的**原文快照**（V3.11 / V4.3 的注册表、
+/// 检查器、旧测试文件与清单）。它们不是当前测试入口，也不参与任何门控——目录内文件名即使
+/// 形如 `.test.mjs` 也不属于测试域：只按字节保全（见 `tests/legacy/v311/README.md`）。
+/// 与扩展名豁免同一条纪律：目录写死、理由写死；要复用归档里的判据，必须**移出归档并登记站点**，
+/// 而不是把归档目录删掉或让它静默跑起来。
+export const ARCHIVED_EVIDENCE_DIRS = ['tests/legacy/'];
+export const isArchivedEvidence = filePath =>
+  ARCHIVED_EVIDENCE_DIRS.some(prefix => String(filePath).startsWith(prefix));
 
 /// **未覆盖台账**：**在册**（已跟踪）却**不被任何站点覆盖**的测试文件，每条必须带**理由**。
 ///
@@ -222,45 +272,11 @@ export const TEST_REGISTRATION_SITES = [
 /// `reachabilityErrors` 会验证每条**确实**未被覆盖——一条已经可达的条目会**立刻红**
 /// （否则台账会变成「加进去就再也不用管」的垃圾桶）。
 ///
-/// 现行台账记录三类事实（2026-12-29 P6 接线后）：① `descriptor.test.mjs` 需要 protoc 3.21.12
-/// 与编译产物，留在 CI 的 contracts 套件；② 历史/手工套件（`tests/legacy`、`tests/platform`、
-/// `tests/registry.test.mjs`）未被工程门控接线；③ V5.6.1 验收/界面套件由人工命令运行、
-/// 不属于工程门控。全部条目按路径逐条列出，以便每接一条站点就删掉对应条目（自清理）。
-/// 空台账是**合法**的，但它使「两集不相交」退化成恒真——因此本条**必须**与「覆盖集非空」
-/// 这条断言**成对**存在。
-export const LOCALLY_UNREACHABLE = [
-  {path: 'tests/contracts/descriptor.test.mjs', reason: 'needs protoc 3.21.12 and generated artifacts; not wired into workbench_checks or the contracts suite yet'},
-  {path: 'tests/legacy/v311/registry.test.mjs', reason: 'archived V4.8 registry test kept as a historical snapshot; not part of any current gate'},
-  {path: 'tests/platform/platform-matrix.test.mjs', reason: 'V4.3 platform-matrix contract left outside workbench_checks after the workbench gate convergence; pending re-wire or retirement'},
-  {path: 'tests/registry.test.mjs', reason: 'V4.8 access-registry suite; the current access source is tests/v561/registry.yaml checked by scripts/check-v561-registry.mjs; not wired into workbench_checks'},
-  {path: 'tests/v561/avatar-stream-contract.test.mjs', reason: 'V5.6.1 contract/budget suite run manually via node --test tests/v561/*.test.mjs; not part of workbench_checks or CI'},
-  {path: 'tests/v561/avatar-worker-contract.test.mjs', reason: 'V5.6.1 contract/budget suite run manually via node --test tests/v561/*.test.mjs; not part of workbench_checks or CI'},
-  {path: 'tests/v561/douyin-comment-fixture.test.mjs', reason: 'V5.6.1 contract/budget suite run manually via node --test tests/v561/*.test.mjs; not part of workbench_checks or CI'},
-  {path: 'tests/v561/experience-budget.test.mjs', reason: 'V5.6.1 contract/budget suite run manually via node --test tests/v561/*.test.mjs; not part of workbench_checks or CI'},
-  {path: 'tests/v561/fresh-reply-budget.test.mjs', reason: 'V5.6.1 contract/budget suite run manually via node --test tests/v561/*.test.mjs; not part of workbench_checks or CI'},
-  {path: 'tests/v561/prepared-asset-contract.test.mjs', reason: 'V5.6.1 contract/budget suite run manually via node --test tests/v561/*.test.mjs; not part of workbench_checks or CI'},
-  {path: 'tests/v561/prepared-plan-budget.test.mjs', reason: 'V5.6.1 contract/budget suite run manually via node --test tests/v561/*.test.mjs; not part of workbench_checks or CI'},
-  {path: 'tests/v561/prepared-soak-budget.test.mjs', reason: 'V5.6.1 contract/budget suite run manually via node --test tests/v561/*.test.mjs; not part of workbench_checks or CI'},
-  {path: 'tests/v561/continuous-audio-contract.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-  {path: 'tests/v561/cosyvoice-stream-contract.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-  {path: 'tests/v561/device-level-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-  {path: 'tests/v561/gift-trial-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-  {path: 'tests/v561/leave-guard-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-  {path: 'tests/v561/live-session-contract.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-  {path: 'tests/v561/live-workbench-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-  {path: 'tests/v561/local-wait-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-  {path: 'tests/v561/persona-trial-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-  {path: 'tests/v561/policy-revision-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-  {path: 'tests/v561/policy-trial-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-  {path: 'tests/v561/question-task-codec.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-  {path: 'tests/v561/request-ledger-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-  {path: 'tests/v561/skills-model-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-  {path: 'tests/v561/standby-stop-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-  {path: 'tests/v561/studio-closure-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-  {path: 'tests/v561/task-routing-settings-ui.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-  {path: 'tests/v561/voice-desktop-boundary.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-  {path: 'tests/v561/workbench-architecture.test.cjs', reason: 'V5.6.1 UI/contract suite run manually via node --test tests/v561/*.test.cjs (NAI_CONTRACT_PYTHON); not part of workbench_checks or CI'},
-];
+/// 2026-12-29 P7–P9 收束后台账为**空**：descriptor 由 CI 的 contracts 套件接管、V5.6.1 的
+/// `.test.mjs`/`.test.cjs` 由 `workbench_checks` 的 glob 站点覆盖、V4.8/V4.3 历史判据退役、
+/// `tests/legacy/` 归档证据移出测试域。空台账是**合法**的，但它使「两集不相交」退化成恒真——
+/// 因此本条**必须**与「覆盖集非空」这条断言**成对**存在。
+export const LOCALLY_UNREACHABLE = [];
 
 /// 站点表里**无通配**的 marker 所指向的路径（已按 `base` 还原成仓库相对路径）。
 ///
@@ -273,9 +289,10 @@ export const LOCALLY_UNREACHABLE = [
 /// 手写构造的前提**失效**（W101 实测一次让三条既有用例变红：`registry` / `tier-payment` /
 /// `step-config` 的可达性正向前提）。跟着站点表走，这类失效就不会再发生。
 ///
-/// ⚠️ **它不是判据、也不自我满足**：「一个站点覆盖不到任何已跟踪文件 = 谎言」这条由
-/// `tests/registry.test.mjs` 的 F0 用**真实** `.git/index` 验，构造出来的集合只用于
-/// 「判据 A 不读对象 B」这类**正交性**用例的前提。
+/// ⚠️ **它不是判据、也不自我满足**：「一个站点覆盖不到任何已跟踪文件 = 谎话」由
+/// `reachabilityErrors` 在真实 `.git/index` 上由 step-config / step-target / tier-payment /
+/// workflow-triggers 四条正交性用例共同验证；构造出来的集合只用于「判据 A 不读对象 B」
+/// 这类**正交性**用例的前提。
 export function declaredMarkerPaths(sites = TEST_REGISTRATION_SITES) {
   const out = new Set();
   for (const site of sites) {
@@ -343,6 +360,7 @@ export function pendingTestFiles(present, tracked) {
   for (const filePath of present) {
     if (tracked.has(filePath)) continue;
     if (!looksLikeTest(filePath)) continue;
+    if (isArchivedEvidence(filePath)) continue;
     candidates.push(filePath);
   }
   return { scanned, candidates: candidates.sort() };
@@ -453,6 +471,7 @@ export function extensionErrors(tracked, extensions = TEST_EXTENSIONS, exemption
   const used = new Set();
   for (const filePath of tracked) {
     if (!looksLikeTest(filePath)) continue;
+    if (isArchivedEvidence(filePath)) continue;
     if (extensions.some(extension => String(filePath).endsWith(extension))) continue;
     const tail = String(filePath).slice(String(filePath).lastIndexOf('.'));
     const exemption = Object.keys(exemptions).find(key => String(filePath).endsWith(key));
@@ -541,6 +560,7 @@ export function reachabilityErrors(deps = {}) {
 
   for (const filePath of tracked) {
     if (!isTestFile(filePath)) continue;
+    if (isArchivedEvidence(filePath)) continue;
     if (!covered.has(filePath) && !ledger.has(filePath)) {
       errors.push(
         `test file ${filePath} is tracked but no registration site covers it and it is not in the unreachable ledger — it would never run`,

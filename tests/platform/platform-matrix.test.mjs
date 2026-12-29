@@ -67,10 +67,10 @@ test('the platform-branch scan is non-empty and finds the known branches', () =>
   const branches = collectPlatformBranchFiles(ROOT);
   assert.ok(branches.size >= 10, `scan found only ${branches.size} files; the gate would be vacuous`);
   for (const known of [
-    'crates/nai-security/src/lib.rs',
-    'crates/nai-storage/src/paths.rs',
+    'adapters/llm-openai/src/vault.rs',
+    'adapters/storage-sqlite/src/root.rs',
     'crates/nai-media-core/src/frame_slots/shared_ram.rs',
-    'xtask/src/lib.rs',
+    'xtask/src/schema.rs',
   ]) {
     assert.ok(branches.has(known), `scan missed a known platform branch: ${known}`);
   }

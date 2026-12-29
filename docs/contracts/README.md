@@ -73,8 +73,9 @@ cargo xtask test --suite contracts
 - 目录的「完整模型」（类别、必需性、首次出现的切片、缺失时的降级行为）**尚未落地**，
   `stage` 是本轮唯一新增的字段；不得据此宣称目录已完整。
 - 门控分工：静态 schema 校验（`tests/contracts/schema.test.mjs`）**不需要** protoc，已并入
-  `cargo xtask check --profile portable|full`；需要编译描述符的校验
-  （`tests/contracts/descriptor.test.mjs`）留在 `cargo xtask test --suite contracts`。
+  `cargo xtask check --profile workbench`；需要编译描述符的校验
+  （`tests/contracts/descriptor.test.mjs`）在 `cargo xtask test --suite contracts` 里执行——
+  `schema::contracts` 先 `generate` 写出 `descriptor.bin` 并构建 TypeScript 产物，再 `node --test` 运行它。
 
 ## 变更步骤
 

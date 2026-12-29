@@ -3,7 +3,8 @@
 本文登记**哪个能力在哪个平台上是什么状态**。数据在
 [`schemas/platform-matrix/platforms.json`](../schemas/platform-matrix/platforms.json)（形态由
 [`platforms.schema.json`](../schemas/platform-matrix/platforms.schema.json) 约束），校验在
-`tests/platform/platform-matrix.test.mjs`，由 `cargo xtask check --profile portable|full` 执行。
+`tests/platform/platform-matrix.test.mjs`，由 `cargo xtask check --profile workbench` 执行。
+（2026-12-29 元门控收束 P8：矩阵源文件路径已按 V6.1 去版本化后的目录布局重锚，判据重新接入 `workbench_checks`。）
 
 > 它与 [平台事件准入](platform.md) 是不同的对象：那篇讲**平台事件**（抖音等平台的事件如何在可信宿主约束下
 > 进入内核），本文讲**操作系统平台**的能力。两者都叫「平台」，但一个是业务概念，一个是运行环境。
@@ -32,6 +33,7 @@
 | 子进程监督与退出状态 | `supported` | `supported` | `supported` |
 | 2D 渲染演练后端 | `explicit-unavailable`(not_ported_to_target_os) | `supported` | `explicit-unavailable`(not_ported_to_target_os) |
 | 工具链的目标平台假设 | `supported` | `supported` | `explicit-unavailable`(not_ported_to_target_os) |
+| Windows 桌面宿主壳（单工作台入口） | `supported` | `explicit-unavailable`(not_ported_to_target_os) | `explicit-unavailable`(not_ported_to_target_os) |
 | 平台 SDK 接入（抖音） | `explicit-unavailable`(no_official_interface) | `explicit-unavailable`(no_official_interface) | `explicit-unavailable`(no_official_interface) |
 
 `ios` 与 `android` 在全部能力上均为 `out-of-scope`（实验形态尚未立项）。
@@ -76,7 +78,7 @@
    `cfg!(...)`，以及清单里的 `[target.'cfg(...)'.x]` 段）的文件，MUST 是矩阵登记路径的**子集**。
 
 ```bash
-node --test tests/platform/platform-matrix.test.mjs      # 或经 cargo xtask check --profile full
+node --test tests/platform/platform-matrix.test.mjs      # 或在 cargo xtask check --profile workbench 内
 ```
 
 第二条是本步存在的理由：在此之前，新增一处 `cfg(target_os = ...)` **不会引起任何地方注意**，

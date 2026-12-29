@@ -206,7 +206,7 @@ export const WORKFLOW_STEPS = [
   {
     host: '.github/workflows/foundation.yml',
     // `python -m venv` + `pip install protobuf numpy soxr` + 写 `GITHUB_ENV`：给
-    // `NAI_AVATAR_PYTHON` 准备解释器，不产生判定。
+    // `NAI_AVATAR_PYTHON` 与 `NAI_CONTRACT_PYTHON` 准备解释器，不产生判定。
     identity: 'Prepare studio avatar transport interpreter',
     kind: 'infra',
   },

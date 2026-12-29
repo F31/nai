@@ -5,7 +5,7 @@ import path from 'node:path';
 import descriptors from 'ts-proto-descriptors';
 
 test('compiled descriptor exposes signed Ready block geometry and version 6',async()=>{
- const set=descriptors.FileDescriptorSet.decode(await readFile(path.join(process.env.CARGO_TARGET_DIR,'contracts/descriptor.bin')));
+ const set=descriptors.FileDescriptorSet.decode(await readFile(path.join(process.env.CARGO_TARGET_DIR || 'target-windows/schema','contracts/descriptor.bin')));
  const file=set.file.find(f=>f.package==='nai.studio.avatar.v1');
  assert.equal(file.enumType.find(e=>e.name==='WireVersion').value.find(v=>v.name==='WIRE_VERSION_CURRENT').number,6);
  const event=file.messageType.find(m=>m.name==='Event');
