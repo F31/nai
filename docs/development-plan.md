@@ -1,6 +1,6 @@
 ## 2026-12-29 V6.1 P4 文本模型输出上限放宽至 2048（真机受上游 TLS 阻断）
 
-经用户批准采纳 [P4 报告](reports/2026-12-28-v61-p4-story-real.md) 解阻塞路径 1：适配器 `OutputLimit::AtMost(2048)`、`semantic.rs` 校验 `256..=2048` 与故事默认 2048、`live-session.schema.json` 及契约单测同步（[本轮报告](reports/2026-12-29-v61-p4-output-limit-2048.md)）。真机复跑在 2048/1536/1024 三档均 ~5 s 报 `WORKBENCH_ERROR_OUTCOME_UNKNOWN`（`in_tokens=0`），无凭据 curl 直连与绕代理均 `schannel: failed to receive handshake`，判定上游 `apihub.agnes-ai.com` 当前不可达；**未宣称 2.3/2.4 闭环**，34 ACC 与实施包状态不变。读数：宿主单测 70/70、契约+平台 306/306、V5.6.1 97/97、OpenSpec 207/207、凭据扫描 0 命中。
+经用户批准采纳 [P4 报告](reports/2026-12-28-v61-p4-story-real.md) 解阻塞路径 1：适配器 `OutputLimit::AtMost(2048)`、`semantic.rs` 校验 `256..=2048` 与故事默认 2048、`live-session.schema.json` 及契约单测同步（[本轮报告](reports/2026-12-29-v61-p4-output-limit-2048.md)）。真机复跑在 2048/1536/1024 三档均 ~5 s 报 `WORKBENCH_ERROR_OUTCOME_UNKNOWN`（`in_tokens=0`），多域无凭据 curl（api.github.com / example.com / apihub.agnes-ai.com，带代理与绕代理）均 `schannel: failed to receive handshake`，判定为本机外部 HTTPS 出口 TLS 握手异常而非上游单独不可达；**未宣称 2.3/2.4 闭环**，34 ACC 与实施包状态不变。读数：宿主单测 70/70、契约+平台 306/306、V5.6.1 97/97、OpenSpec 207/207、凭据扫描 0 命中。
 
 ## 2026-12-29 V6.1 ADR 0211 保留面白名单守卫（方案 A）
 
