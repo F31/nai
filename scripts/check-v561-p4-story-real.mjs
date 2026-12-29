@@ -37,10 +37,12 @@ const extraArgs = (process.env.NAI_WEBVIEW2_EXTRA_ARGS || '').trim();
 const TOPIC = '夜航电台：灯塔守夜人与三封旧信';
 const PROMPT_A = '点题：守夜人决定在台风夜拆开第二封旧信';
 const PROMPT_B = '点题：第三封信写在退潮之后';
+// 2026-12-30 经授权按 agnes-3.0-flash + disable_thinking 实测口径调整下限：
+// 段 10-40 秒、句 2-8 秒、每秒 16 字；上限与提示词目标（5 句 × 64-72 字）不变。
 const DEFAULT_CONFIG = {
-  paragraph_min_secs: 20,
+  paragraph_min_secs: 10,
   paragraph_max_secs: 40,
-  sentence_min_secs: 3,
+  sentence_min_secs: 2,
   sentence_max_secs: 8,
   chars_per_second: 16,
 };
@@ -134,8 +136,20 @@ async function storyCall(session, action, payload = {}, timeoutMs = 30000) {
   const result = await invoke(session, 'story_skill', {request: {action, ...payload}}, timeoutMs);
   return {...result, ms: Date.now() - started};
 }
-const inbox = async (session, name) =>
-  expectOk(await invoke(session, 'live_inbox', {action: 'status'}), name);
+// 播放期间宿主持有 trial 互斥锁，status 会瞬时返回 BUSY；仅对该并发信号做有界重试，
+// 其它错误立即判失败，不伪造状态或放宽业务判据。
+const inbox = async (session, name) => {
+  const deadline = Date.now() + 3000;
+  for (;;) {
+    const res = await invoke(session, 'live_inbox', {action: 'status'});
+    if (res.ok) return expectOk(res, name);
+    if (String(res.error || '').includes('BUSY') && Date.now() < deadline) {
+      await sleep(50);
+      continue;
+    }
+    return expectOk(res, name);
+  }
+};
 const memoryView = async (session, name) =>
   expectOk(await invoke(session, 'memory', {request: {action: 'status'}}), name).view;
 const faqView = async (session, name) =>
@@ -308,8 +322,8 @@ try {
         && sentences.every(s => typeof s === 'string' && s.trim().length > 0)
         && generated.view.branches[0].paragraphs.length === 1
         && generated.view.branches[0].paragraphs[0].index === 0
-        && generated.view.branches[0].paragraphs[0].duration_secs >= 20
-        && generated.view.branches[0].paragraphs[0].duration_secs <= 40
+        && generated.view.branches[0].paragraphs[0].duration_secs >= DEFAULT_CONFIG.paragraph_min_secs
+        && generated.view.branches[0].paragraphs[0].duration_secs <= DEFAULT_CONFIG.paragraph_max_secs
         && generated.view.last_failure === null && generated.view.in_flight_count === 0,
       generated.view);
 
@@ -452,8 +466,19 @@ try {
   const staleTake = expectOk(await storyCall(session, 'take-prefetch', {branch_id: 'b-1-1', version: 1}),
     'stale take-prefetch returns empty');
   assert('stale prefetch returns no sentences', staleTake.sentences === null, staleTake);
-  expectErr(await storyCall(session, 'play-paragraph', {branch_id: 'b-1-1', version: 1}),
-    'stale play-paragraph rejected', 'STORY_STALE_BRANCH');
+  // 投票切换分支时上一段播放可能仍在收尾；仅对 LIVE_VOICE_ACTIVE 做有界等待，
+  // 仍要求最终拒绝码为 STORY_STALE_BRANCH，不放宽判据。
+  let stalePlay;
+  const staleDeadline = Date.now() + 5000;
+  for (;;) {
+    stalePlay = await storyCall(session, 'play-paragraph', {branch_id: 'b-1-1', version: 1});
+    if (String(stalePlay.error || '').includes('LIVE_VOICE_ACTIVE') && Date.now() < staleDeadline) {
+      await sleep(50);
+      continue;
+    }
+    break;
+  }
+  expectErr(stalePlay, 'stale play-paragraph rejected', 'STORY_STALE_BRANCH');
   expectErr(await storyCall(session, 'commit-played', {branch_id: 'b-1-1', version: 1, paragraph_index: 0, sentence_index: 0}),
     'stale commit-played rejected', 'STORY_STALE_BRANCH');
 

@@ -1,3 +1,7 @@
+## 2026-12-30 V6.1 P4 口播时长口径调整与真机复核（段落达成，播放受 TTS 上限波动）
+
+按用户授权以 `agnes-3.0-flash` + `disable_thinking` 为基线调整真机口径（[报告](reports/2026-12-30-v61-p4-audio-baseline-real-verdict.md)）：`scripts/check-v561-p4-story-real.mjs` 的 `DEFAULT_CONFIG` 改为段 10–40 秒、句 2–8 秒（16 字/秒不变），`duration_secs` 断言改引用同一真源，并对播放期 `BUSY` / `LIVE_VOICE_ACTIVE` 加有界轮询容错（不放宽业务判据）。真机段落生成已达成（`duration_secs=15`、5 句全部通过 `validate_candidates`），完整链最高 **319/320**（此前一轮 4 条 `voice-check` 全部 `COMPLETED` 且 237/238），但最近两次复跑在首句触发本机 CosyVoice `TTS_SAMPLE_LIMIT`（144000 样本）导致 `STORY_PLAYBACK_INCOMPLETE`。不凭单次成功勾选 2.3/2.4，34 ACC 保持 `2 passed / 1 blocked / 31 pending`。
+
 ## 2026-12-30 V6.1 P4 路径 C：隔离模型替换真机验证（仍未闭环）
 
 在不动用户默认模型库、不绕过凭据体系的前提下，以 `vault::open_model_key` / `seal_model_key` 按新模型 AAD 重封到隔离 `--model-db` 种子库（[报告](reports/2026-12-30-v61-p4-model-substitution-verdict.md)）：`agnes-3.0-flash` 5 句 `char_lens=[50,48,44,49,48]` 句长全部达标但段落 239 字 ≈ 15 秒 < 20 秒下限（`STORY_PARAGRAPH_OUT_OF_RANGE`），强化结构化字数要求后波动到 183 字；`agnes-3.0-pro` 返回 `HTTP_403`（当前 key 无权限）；`agnes-2.5-flash` 则稳定 5 句 × 30–36 字低于 48 字/句下限。三模型均已消除 `RESPONSE_TRUNCATED`，但在不放宽 3–8 秒/句、20–40 秒/段、16 字/秒判据下无法稳定闭环 2.3/2.4，34 ACC 保持 `2 passed / 1 blocked / 31 pending`。
