@@ -36,7 +36,7 @@
         "null"
       ],
       "minimum": 256,
-      "maximum": 1024
+      "maximum": 4096
     },
     "credential_cipher": {
       "type": "object",

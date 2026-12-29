@@ -1134,6 +1134,7 @@ export interface LlmWorkerRequest {
   maxOutputTokens: number;
   deadlineMs: number;
   connectionTest: boolean;
+  disableThinking: boolean;
 }
 
 export interface LlmWorkerResult {
@@ -13614,6 +13615,7 @@ function createBaseLlmWorkerRequest(): LlmWorkerRequest {
     maxOutputTokens: 0,
     deadlineMs: 0,
     connectionTest: false,
+    disableThinking: false,
   };
 }
 
@@ -13645,6 +13647,9 @@ export const LlmWorkerRequest: MessageFns<LlmWorkerRequest> = {
     }
     if (message.connectionTest !== false) {
       writer.uint32(72).bool(message.connectionTest);
+    }
+    if (message.disableThinking !== false) {
+      writer.uint32(80).bool(message.disableThinking);
     }
     return writer;
   },
@@ -13734,6 +13739,14 @@ export const LlmWorkerRequest: MessageFns<LlmWorkerRequest> = {
             message.connectionTest = reader.bool();
             continue;
           }
+          case 10: {
+            if (tag !== 80) {
+              break;
+            }
+
+            message.disableThinking = reader.bool();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -13760,6 +13773,7 @@ export const LlmWorkerRequest: MessageFns<LlmWorkerRequest> = {
     message.maxOutputTokens = object.maxOutputTokens ?? 0;
     message.deadlineMs = object.deadlineMs ?? 0;
     message.connectionTest = object.connectionTest ?? false;
+    message.disableThinking = object.disableThinking ?? false;
     return message;
   },
 };

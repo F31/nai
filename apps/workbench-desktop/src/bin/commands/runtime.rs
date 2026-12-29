@@ -148,9 +148,33 @@ pub(super) const STORY_PARAGRAPH_SENTENCE_COUNT: usize = 5;
 pub(super) const STORY_PARAGRAPH_SENTENCE_MIN_CHARS: usize = 64;
 pub(super) const STORY_PARAGRAPH_SENTENCE_MAX_CHARS: usize = 72;
 
+/// 模型偶尔把多句合并进一个数组元素；按句末标点做确定性切句，
+/// 仅归一化输出形状，句长与总时长仍由 StorySkill::validate_candidates 严格判定。
+pub(super) fn normalize_story_sentences(items: Vec<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for item in items {
+        let mut start = 0;
+        for (idx, ch) in item.char_indices() {
+            if matches!(ch, '。' | '！' | '？' | '；' | '!' | '?') {
+                let end = idx + ch.len_utf8();
+                let sentence = item[start..end].trim();
+                if !sentence.is_empty() {
+                    out.push(sentence.to_owned());
+                }
+                start = end;
+            }
+        }
+        let tail = item[start..].trim();
+        if !tail.is_empty() {
+            out.push(tail.to_owned());
+        }
+    }
+    out
+}
+
 pub(super) fn story_paragraph_prompt() -> String {
     format!(
-        "你是直播故事电台的撰稿人。只输出 JSON 对象 {{\"sentences\":[\"...\"]}}，按给定段落标题原创一段 20 到 40 秒中文口播：严格输出 {count} 句，每句 {min} 到 {max} 个汉字（不含标点），整段 {total_min} 到 {total_max} 个汉字；不得编造业务事实、价格或承诺；不要输出 JSON 以外的文字。",
+        "你是直播故事电台的撰稿人。只输出 JSON 对象 {{\"sentences\":[\"...\"]}}，按给定段落标题原创一段 20 到 40 秒中文口播：严格输出 {count} 句。硬性格式：sentences 数组恰好 {count} 个字符串元素，每个元素只放 1 句并以中文句号结尾，禁止把多句合并进同一元素，也禁止把一句拆成多个元素；每句 {min} 到 {max} 个汉字（不含标点），整段 {total_min} 到 {total_max} 个汉字，字数不得偏少；不得编造业务事实、价格或承诺；不要输出 JSON 以外的文字。",
         count = STORY_PARAGRAPH_SENTENCE_COUNT,
         min = STORY_PARAGRAPH_SENTENCE_MIN_CHARS,
         max = STORY_PARAGRAPH_SENTENCE_MAX_CHARS,
@@ -183,7 +207,16 @@ impl StoryGenerator for ConfiguredStoryGenerator<'_> {
         })
         .to_string();
         let raw = semantic::story_completion(config, system, input)?;
-        parse_story_items(&raw, "sentences")
+        let sentences = normalize_story_sentences(parse_story_items(&raw, "sentences")?);
+        #[cfg(debug_assertions)]
+        if std::env::var_os("NAI_TRACE_STORY").is_some() {
+            eprintln!(
+                "STORY_PARAGRAPH sentences={} char_lens={:?}",
+                sentences.len(),
+                sentences.iter().map(|s| s.chars().count()).collect::<Vec<_>>()
+            );
+        }
+        Ok(sentences)
     }
 }
 
@@ -771,4 +804,22 @@ pub(super) async fn trial_control(
         _ => return Err("ARGUMENTS_INVALID".into()),
     }
     Ok(String::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_story_sentences_splits_merged_elements_without_inventing_text() {
+        assert_eq!(
+            normalize_story_sentences(vec!["第一句。第二句！第三句？".into()]),
+            vec!["第一句。", "第二句！", "第三句？"]
+        );
+        assert_eq!(
+            normalize_story_sentences(vec!["  第一句。  ".into(), "第二句。".into()]),
+            vec!["第一句。", "第二句。"]
+        );
+        assert_eq!(normalize_story_sentences(vec!["   ".into()]), Vec::<String>::new());
+    }
 }

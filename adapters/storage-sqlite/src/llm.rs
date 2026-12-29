@@ -1134,6 +1134,7 @@ impl Store {
                     .clamp(1, 15000),
             )
             .map_err(|_| Error::DeadlineExceeded)?,
+            disable_thinking: false,
         })
     }
     pub fn claim_llm(&mut self, op: &Operation, actor: &str, ws: &str, id: &str) -> Result<()> {

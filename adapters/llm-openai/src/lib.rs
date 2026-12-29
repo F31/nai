@@ -108,6 +108,9 @@ fn execute(
    let mut auth=reqwest::header::HeaderValue::from_str(&format!("Bearer {secret}")).map_err(|_|Error::InvalidArgument)?;auth.set_sensitive(true);
    let mut body=serde_json::json!({"model":request.model,"stream":false,"max_tokens":request.max_output_tokens,"response_format":{"type":"json_object"},"messages":[{"role":"system","content":request.system},{"role":"user","content":request.input}]});
    if request.connection_test { body.as_object_mut().ok_or(Error::ProtocolError)?.remove("response_format"); }
+   if request.disable_thinking && !request.connection_test {
+       body["chat_template_kwargs"]=serde_json::json!({"enable_thinking":false});
+   }
    result.request_started=true;
    let network=async{
     let response=client.post(url).header(reqwest::header::AUTHORIZATION,auth).json(&body).send().await.map_err(|e|if e.is_timeout(){Error::DeadlineExceeded}else{Error::OutcomeUnknown})?;
@@ -183,6 +186,39 @@ mod tests {
         }
     }
     #[test]
+    fn disable_thinking_sends_openai_compatible_chat_template_kwargs() {
+        for (disable_thinking, connection_test, expect_disable) in [
+            (true, false, true),
+            (false, false, false),
+            (true, true, false),
+        ] {
+            let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/v1", server.server_addr());
+            let worker = std::thread::spawn(move || {
+                let mut r = server
+                    .recv_timeout(Duration::from_secs(4))
+                    .unwrap()
+                    .unwrap();
+                let mut body = String::new();
+                r.as_reader().read_to_string(&mut body).unwrap();
+                let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+                assert_eq!(
+                    v.get("chat_template_kwargs")
+                        .and_then(|kwargs| kwargs["enable_thinking"].as_bool()),
+                    expect_disable.then_some(false)
+                );
+                r.respond(tiny_http::Response::from_string(serde_json::json!({"choices":[{"finish_reason":"stop","message":{"content":"{\"text\":\"支持插问。\"}"}}],"usage":{"prompt_tokens":10,"completion_tokens":300}}).to_string())).unwrap();
+            });
+            let mut r = request(url);
+            r.disable_thinking = disable_thinking;
+            r.connection_test = connection_test;
+            let result =
+                run_with_connect_budget(r, Operation::model_task(15000).unwrap(), true, 15000);
+            worker.join().unwrap();
+            assert_eq!(result.error, "");
+        }
+    }
+    #[test]
     fn invalid_connection_budget_never_dispatches_a_request() {
         for connect_ms in [0, 15001] {
             let result = run_with_connect_budget(
@@ -206,6 +242,7 @@ mod tests {
             input: "facts".into(),
             max_output_tokens: 256,
             deadline_ms: 2000,
+            disable_thinking: false,
         }
     }
     #[test]

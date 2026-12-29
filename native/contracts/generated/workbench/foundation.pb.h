@@ -24592,6 +24592,7 @@ class LlmWorkerRequest final :
     kMaxOutputTokensFieldNumber = 7,
     kDeadlineMsFieldNumber = 8,
     kConnectionTestFieldNumber = 9,
+    kDisableThinkingFieldNumber = 10,
   };
   // string task_id = 1;
   void clear_task_id();
@@ -24704,6 +24705,15 @@ class LlmWorkerRequest final :
   void _internal_set_connection_test(bool value);
   public:
 
+  // bool disable_thinking = 10;
+  void clear_disable_thinking();
+  bool disable_thinking() const;
+  void set_disable_thinking(bool value);
+  private:
+  bool _internal_disable_thinking() const;
+  void _internal_set_disable_thinking(bool value);
+  public:
+
   // @@protoc_insertion_point(class_scope:nai.workbench.v1.LlmWorkerRequest)
  private:
   class _Internal;
@@ -24721,6 +24731,7 @@ class LlmWorkerRequest final :
     uint32_t max_output_tokens_;
     uint32_t deadline_ms_;
     bool connection_test_;
+    bool disable_thinking_;
     mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
   };
   union { Impl_ _impl_; };
@@ -61307,6 +61318,26 @@ inline void LlmWorkerRequest::_internal_set_connection_test(bool value) {
 inline void LlmWorkerRequest::set_connection_test(bool value) {
   _internal_set_connection_test(value);
   // @@protoc_insertion_point(field_set:nai.workbench.v1.LlmWorkerRequest.connection_test)
+}
+
+// bool disable_thinking = 10;
+inline void LlmWorkerRequest::clear_disable_thinking() {
+  _impl_.disable_thinking_ = false;
+}
+inline bool LlmWorkerRequest::_internal_disable_thinking() const {
+  return _impl_.disable_thinking_;
+}
+inline bool LlmWorkerRequest::disable_thinking() const {
+  // @@protoc_insertion_point(field_get:nai.workbench.v1.LlmWorkerRequest.disable_thinking)
+  return _internal_disable_thinking();
+}
+inline void LlmWorkerRequest::_internal_set_disable_thinking(bool value) {
+  
+  _impl_.disable_thinking_ = value;
+}
+inline void LlmWorkerRequest::set_disable_thinking(bool value) {
+  _internal_set_disable_thinking(value);
+  // @@protoc_insertion_point(field_set:nai.workbench.v1.LlmWorkerRequest.disable_thinking)
 }
 
 // -------------------------------------------------------------------

@@ -53,6 +53,7 @@ fn owner_loss_cancels_pending_llm_and_tts_without_retry() {
                             max_output_tokens: 256,
                             deadline_ms: 4000,
                             connection_test: true,
+                            disable_thinking: false,
                         },
                         child,
                         true,

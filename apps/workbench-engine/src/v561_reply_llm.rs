@@ -144,6 +144,7 @@ pub fn generate(
             .deadline_ms
             .min(op.remaining_ms().map_err(|e| e.as_str_name())?),
         connection_test: false,
+        disable_thinking: false,
     };
     let began = std::time::Instant::now();
     let result =

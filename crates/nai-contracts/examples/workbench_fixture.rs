@@ -1170,6 +1170,7 @@ fn main() {
             connection_test: true,
             max_output_tokens: 256,
             deadline_ms: 15000,
+            disable_thinking: true,
             ..Default::default()
         },
         write,

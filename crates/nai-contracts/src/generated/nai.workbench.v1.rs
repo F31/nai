@@ -2126,6 +2126,8 @@ pub struct LlmWorkerRequest {
     pub deadline_ms: u32,
     #[prost(bool, tag = "9")]
     pub connection_test: bool,
+    #[prost(bool, tag = "10")]
+    pub disable_thinking: bool,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct LlmWorkerResult {
