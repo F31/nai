@@ -83,9 +83,10 @@ test('every xtask command is declared, and every declaration still has a command
 test('an unregistered command is named', async () => {
   const {text, gateSources, reasonInput} = await load();
   const injected = text.replace(
-    '        ["check", "--registry"] => registry::check(root),\n',
-    '        ["check", "--registry"] => registry::check(root),\n        ["check", "--audit"] => Ok(()),\n',
+    '        ["check", "--golden"] => golden::check(root, None),\n',
+    '        ["check", "--golden"] => golden::check(root, None),\n        ["check", "--audit"] => Ok(()),\n',
   );
+  assert.notEqual(injected, text, 'the fixture anchor must hit the harness');
   const errors = commandErrors(injected, XTASK_COMMANDS, gateSources, reasonInput);
   assert.ok(
     errors.some(error => error.includes('"check --audit"') && error.includes('nobody declares')),
@@ -105,18 +106,20 @@ test('a registered command that vanished is named', async () => {
 
 test('renaming a command fails on both sides', async () => {
   const {text, gateSources, reasonInput} = await load();
-  const injected = text.replace('["check", "--registry"]', '["check", "--catalog"]');
+  const injected = text.replace('["check", "--secrets"]', '["check", "--secret"]');
+  assert.notEqual(injected, text, 'the fixture anchor must hit the harness');
   const errors = commandErrors(injected, XTASK_COMMANDS, gateSources, reasonInput);
-  assert.ok(errors.some(error => error.includes('"check --catalog"')), 'the new signature must be named');
+  assert.ok(errors.some(error => error.includes('"check --secret"')), 'the new signature must be named');
   assert.ok(
-    errors.some(error => error.includes('"check --registry"') && error.includes('does not')),
+    errors.some(error => error.includes('"check --secrets"') && error.includes('does not')),
     'the old signature must be reported as vanished too',
   );
 });
 
 test('the usage string must not advertise a command that does not exist', async () => {
   const {text, gateSources, reasonInput} = await load();
-  const injected = text.replace('check-deps | check --registry |', 'check-deps | check --audit | check --registry |');
+  const injected = text.replace('check-deps | check --golden', 'check-deps | check --audit | check --golden');
+  assert.notEqual(injected, text, 'the fixture anchor must hit the usage string');
   const errors = commandErrors(injected, XTASK_COMMANDS, gateSources, reasonInput);
   assert.ok(
     errors.some(error => error.includes('"check --audit"') && error.includes('must not promise what does not exist')),
@@ -182,15 +185,16 @@ test('the gate closure is located, not assumed', async () => {
   const regions = gateRegions(text);
   assert.ok(regions.length >= 2, 'the gate closure must hold the driver and the profile arms');
   assert.ok(
-    regions.some(region => region.name === 'engineering_checks'),
+    regions.some(region => region.name === 'workbench_checks'),
     'the shared driver must be one of the regions',
   );
   // 非空洞：驱动体里真的含有 `check-deps` 的证据落点。
-  const driver = regions.find(region => region.name === 'engineering_checks');
+  const driver = regions.find(region => region.name === 'workbench_checks');
   assert.ok(driver.text.includes('deps::check(root)?'), 'the driver must really run check-deps');
   // 反向：一条独立 arm 的执行体**不在**闭包里（这正是「区域」这一层要挡住的东西）。
-  const injected = text.replace('fn engineering_checks(', 'fn not_engineering_checks(');
-  assert.throws(() => gateRegions(injected), /engineering_checks/, 'a missing driver must throw rather than pass');
+  const injected = text.replace('fn workbench_checks(', 'fn not_workbench_checks(');
+  assert.notEqual(injected, text, 'the fixture anchor must hit the harness');
+  assert.throws(() => gateRegions(injected), /workbench_checks/, 'a missing driver must throw rather than pass');
   assert.deepEqual(
     commandErrors(injected, XTASK_COMMANDS, gateSources, reasonInput).some(error => error.includes('gate closure could not be located')),
     true,
@@ -253,7 +257,7 @@ test('a legitimate registration is not reported', async () => {
   // 反向：把凭据换成**另一处真的在闭包内**的落点 ⇒ MUST NOT 红
   // （判据验「落在闭包内」，不验「等于某串」）。
   const other = registryOf(copy => {
-    entry(copy, 'check --profile full').evidence = {file: HOST, marker: 'engineering_checks(root)?'};
+    entry(copy, 'check --profile workbench').evidence = {file: HOST, marker: 'deps::check(root)?'};
   });
   assert.deepEqual(
     commandErrors(text, other, gateSources, reasonInput),
@@ -447,12 +451,8 @@ test('the command table is pinned verbatim', async () => {
   const {text} = await load();
   // 表级：逐字钉住四条常量与整张签名清单。派生写法（例如把命令集由 `execute()` 算出）
   // 会让「清单 == 它自己」恒真，一个字都没说。
-  assert.deepEqual(COMMAND_KINDS, ['gate', 'standalone', 'artifact', 'help']);
-  assert.deepEqual(STANDALONE_REASONS, [
-    'requires-compiled-artifact',
-    'superseded-by-workspace-run',
-    'deliberate-on-demand',
-  ]);
+  assert.deepEqual(COMMAND_KINDS, ['gate', 'standalone', 'artifact', 'help', 'retired']);
+  assert.deepEqual(STANDALONE_REASONS, ['requires-compiled-artifact', 'deliberate-on-demand']);
   assert.deepEqual(HELP_SIGNATURES, ['help', '--help', '']);
   assert.deepEqual(XTASK_COMMANDS.map(item => item.signature).sort(), [
     '',
@@ -462,7 +462,7 @@ test('the command table is pinned verbatim', async () => {
     'check --profile full',
     'check --profile portable',
     'check --profile windows-local',
-    'check --registry',
+    'check --profile workbench',
     'check --secrets',
     'check-deps',
     'help',
@@ -473,12 +473,7 @@ test('the command table is pinned verbatim', async () => {
     'test --suite contracts',
     'test --suite hosts',
     'test --suite kernel',
-    'test --suite knowledge',
-    'test --suite provider',
-    'test --suite scheduler',
     'test --suite session',
-    'test --suite storage',
-    'test --suite upgrade',
   ]);
   assert.deepEqual(dispatchSignatures(text).sort(), XTASK_COMMANDS.map(item => item.signature).sort());
   // 非空洞：每一类都有对象，否则分类规则对空集恒真。

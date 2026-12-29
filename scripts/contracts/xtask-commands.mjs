@@ -38,8 +38,10 @@ export const XTASK_HOST = 'xtask/src/lib.rs';
 ///   共用的 `engineering_checks`，以及 `check --profile` 各 arm 体）里被执行；
 /// - `standalone`：是一条**判定命令**，但**不在**门控闭包里——只有显式调用才跑；
 /// - `artifact`：**生成产物**、不产生判定结论（`sbom`、`schema`）；
-/// - `help`：不产生动作的入口（就是「打印 usage」本身）。
-export const COMMAND_KINDS = ['gate', 'standalone', 'artifact', 'help'];
+/// - `help`：不产生动作的入口（就是「打印 usage」本身）；
+/// - `retired`：已退役的命令面——仍在 dispatch 里，但执行体只返回 `LEGACY_PROFILE_RETIRED`
+///   错误（`check --profile portable|windows-local|full`）。它不产生判定，也不该出现在 usage 里。
+export const COMMAND_KINDS = ['gate', 'standalone', 'artifact', 'help', 'retired'];
 
 /// `standalone` 的**成因闭集**。域外取值 ⇒ 具名失败（W90：一个未知成因是一个标签，不是一个理由）。
 /// 三个取值按**实测**区分——「不在门控里」有三种不同的成因，混成一个会让理由不可读：
@@ -54,11 +56,7 @@ export const COMMAND_KINDS = ['gate', 'standalone', 'artifact', 'help'];
 /// `host-subprocess` 已**逐出**（W108 / ADR 0086）：它是**宿主/机器事实**，而宿主瞬态 MUST NOT
 /// 成为判定输入（铁律二）⇒ **它不可能有凭据**——它是这条规则里一个**永久无法兑付的空格**。
 /// 逐出的理由**不引用任何发生过的瞬态**：即使本机从未跑通 `schema --check`，结论相同。
-export const STANDALONE_REASONS = [
-  'requires-compiled-artifact',
-  'superseded-by-workspace-run',
-  'deliberate-on-demand',
-];
+export const STANDALONE_REASONS = ['requires-compiled-artifact', 'deliberate-on-demand'];
 
 /// **成因兑付规格**（W108）：每条 `standalone` 成因 MUST 付代价——给出一条**可从仓库自证**的凭据。
 ///
@@ -81,15 +79,6 @@ export const STANDALONE_REASON_PAYMENTS = {
         file: 'xtask/src/schema.rs',
         marker: 'generation requires exactly protoc 3.21.12',
         why: '生成器在编译 proto 前**硬校验** protoc 版本 ⇒ 这条命令的工具链前提超出 portable 门控「只需 Rust 工具链」的既有不变式（ADR 0041 / 0043）',
-      },
-    ],
-  },
-  'superseded-by-workspace-run': {
-    evidence: [
-      {
-        file: 'xtask/src/lib.rs',
-        marker: '["test", "--workspace", "--locked", "--exclude", HARNESS]',
-        why: '门控用**一条**全 workspace 测试覆盖同一批包 ⇒ 这些 suite 的判定面不因它们不进门控而消失（把这条调用换成显式包列表，本仓会立刻**静默牺牲包**，W97 已实测）',
       },
     ],
   },
@@ -135,9 +124,11 @@ export const XTASK_COMMANDS = [
     evidence: {file: XTASK_HOST, marker: 'deps::check(root)?'},
   },
   {
-    signature: 'check --registry',
+    signature: 'check --profile workbench',
     kind: 'gate',
-    evidence: {file: XTASK_HOST, marker: 'registry::check(root)?'},
+    // 门控 arm 的执行体就是 `workbench_checks(root)`；`gateRegions` 把 profile arm 的表达式体
+    // 也收作区域，因此这条凭据落在闭包内。
+    evidence: {file: XTASK_HOST, marker: 'workbench_checks(root)'},
   },
   {
     signature: 'check --golden',
@@ -154,38 +145,14 @@ export const XTASK_COMMANDS = [
     kind: 'standalone',
     reason: 'deliberate-on-demand',
   },
-  {
-    signature: 'check --profile portable',
-    kind: 'gate',
-    // 这条证据同时出现在 `full` 的 arm 里 ⇒ 判据验「它在门控闭包内逐字存在」，
-    // **不**验「它专属于 portable」。假阴性方向的宽松，见 design 决定 3 的如实披露。
-    evidence: {file: XTASK_HOST, marker: 'engineering_checks(root)?'},
-  },
-  {
-    signature: 'check --profile windows-local',
-    kind: 'gate',
-    // 取该 arm **独有**的落点（`full` 的 arm 里没有这一句）。
-    evidence: {
-      file: XTASK_HOST,
-      marker: '"windows-local requires a native Windows environment"',
-    },
-  },
-  {
-    signature: 'check --profile full',
-    kind: 'gate',
-    evidence: {file: XTASK_HOST, marker: 'frontend::check(root)?'},
-  },
   {signature: 'sbom', kind: 'artifact'},
   {signature: 'sbom --out', kind: 'artifact'},
   {signature: 'schema', kind: 'artifact'},
   {
     signature: 'schema --check',
     kind: 'standalone',
-    // W108：原为 `host-subprocess`。该成因是**宿主事实**（能不能派生子进程），宿主瞬态 MUST NOT
-    // 成为判定输入（铁律二），因此它**不可能有凭据**、已从闭集逐出。此处按**今日实测的**事实重归类：
-    // `generate()` 在编译 proto 前硬校验 `protoc` 3.21.12（`schema.rs:207-217`）⇒ 这条命令的工具链
-    // 前提超出 portable 门控「只需 Rust 工具链」的既有不变式（ADR 0041 / 0043），与 `test --suite
-    // contracts` 同因。⚠️ 这个理由**不随宿主变化**：本机恰巧装了 protoc，不代表门控可以依赖它。
+    // `generate()` 在编译 proto 前硬校验 `protoc` 3.21.12（`schema.rs:207-211`）⇒ 这条命令的
+    // 工具链前提超出 workbench 门控 ⇒ 只有 CI 跑它（`requires-compiled-artifact`）。
     reason: 'requires-compiled-artifact',
   },
   {
@@ -193,14 +160,24 @@ export const XTASK_COMMANDS = [
     kind: 'standalone',
     reason: 'requires-compiled-artifact',
   },
-  {signature: 'test --suite knowledge', kind: 'standalone', reason: 'superseded-by-workspace-run'},
-  {signature: 'test --suite provider', kind: 'standalone', reason: 'superseded-by-workspace-run'},
-  {signature: 'test --suite scheduler', kind: 'standalone', reason: 'superseded-by-workspace-run'},
-  {signature: 'test --suite session', kind: 'standalone', reason: 'superseded-by-workspace-run'},
-  {signature: 'test --suite kernel', kind: 'standalone', reason: 'superseded-by-workspace-run'},
-  {signature: 'test --suite hosts', kind: 'standalone', reason: 'superseded-by-workspace-run'},
-  {signature: 'test --suite storage', kind: 'standalone', reason: 'superseded-by-workspace-run'},
-  {signature: 'test --suite upgrade', kind: 'standalone', reason: 'superseded-by-workspace-run'},
+  {signature: 'test --suite session', kind: 'standalone', reason: 'deliberate-on-demand'},
+  {signature: 'test --suite kernel', kind: 'standalone', reason: 'deliberate-on-demand'},
+  {signature: 'test --suite hosts', kind: 'standalone', reason: 'deliberate-on-demand'},
+  {
+    signature: 'check --profile portable',
+    kind: 'retired',
+    evidence: {file: XTASK_HOST, marker: 'LEGACY_PROFILE_RETIRED'},
+  },
+  {
+    signature: 'check --profile windows-local',
+    kind: 'retired',
+    evidence: {file: XTASK_HOST, marker: 'LEGACY_PROFILE_RETIRED'},
+  },
+  {
+    signature: 'check --profile full',
+    kind: 'retired',
+    evidence: {file: XTASK_HOST, marker: 'LEGACY_PROFILE_RETIRED'},
+  },
 ];
 
 /// 从 `openIndex` 处的 `{` 起，用**括号计数**取到配对的 `}`，返回中间的文本。
@@ -229,15 +206,15 @@ function matchBody(source) {
   return braceBody(source, open);
 }
 
-/// 把一个臂模式按**顶层** `|` 分列（括号内的 `|` 不分列，例如
-/// `profile @ ("portable" | "windows-local")`）。
+/// 把一个臂模式按**顶层** `|` 分列（括号/方括号内的 `|` 不分列，例如
+/// `profile @ ("portable" | "windows-local")` 与 `["check", "--profile", "portable" | "windows-local"]`）。
 function splitTopLevel(pattern) {
   const parts = [];
   let depth = 0;
   let current = '';
   for (const ch of pattern) {
-    if (ch === '(') depth += 1;
-    else if (ch === ')') depth -= 1;
+    if (ch === '(' || ch === '[') depth += 1;
+    else if (ch === ')' || ch === ']') depth -= 1;
     if (ch === '|' && depth === 0) {
       parts.push(current);
       current = '';
@@ -251,30 +228,73 @@ function splitTopLevel(pattern) {
 
 /// 把一个**单个**臂模式展开成命令签名。
 /// - `"lit"` ⇒ 字面量，贡献一个 token；
-/// - `name @ ("a" | "b")` ⇒ 标识符锚 + 括号内字面量集合 ⇒ 笛卡尔积展开（锚本身被抹掉）；
+/// - `"a" | "b"` 或 `name @ ("a" | "b")` ⇒ 可选值集合，各贡献一个 token（`@` 前的标识符被抹掉）；
 /// - 裸标识符（`dir`／`path`）⇒ **绑定变量**，不贡献 token（它承载的是值，不是命令的一部分）。
-function expandSignaturePattern(pattern) {
-  const tokens = [];
-  const re = /([A-Za-z_][A-Za-z0-9_]*)\s*@\s*\(([^)]*)\)|"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*)/g;
-  let match;
-  while ((match = re.exec(pattern))) {
-    if (match[1] !== undefined) {
-      const values = [...match[2].matchAll(/"([^"]*)"/g)].map(item => item[1]);
-      if (values.length === 0) throw new Error(`an anchored pattern binds nothing: ${pattern}`);
-      tokens.push({kind: 'choice', values});
-    } else if (match[3] !== undefined) {
-      tokens.push({kind: 'literal', value: match[3]});
-    } else {
-      tokens.push({kind: 'binding'});
+///
+/// 数组元素按**顶层逗号**切分（括号内的逗号不切），每个元素先展开成「可选的 token 序列」，
+/// 再对元素做笛卡尔积。Rust 的行内 or-pattern（`["check", "--profile", "portable" | "windows-local"]`）
+/// 与绑定写法（`profile @ ("portable" | "windows-local")`）都由这条同一条规则覆盖。
+function splitTopLevelText(text, separator) {
+  const parts = [];
+  let depth = 0;
+  let quote = false;
+  let current = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      current += ch;
+      if (ch === '"' && text[i - 1] !== '\\') quote = false;
+      continue;
     }
+    if (ch === '"') {
+      quote = true;
+      current += ch;
+      continue;
+    }
+    if (ch === '(' || ch === '[' || ch === '{') depth += 1;
+    else if (ch === ')' || ch === ']' || ch === '}') depth -= 1;
+    if (ch === separator && depth === 0) {
+      parts.push(current);
+      current = '';
+      continue;
+    }
+    current += ch;
   }
-  let acc = [''];
-  for (const token of tokens) {
-    if (token.kind === 'binding') continue;
-    const values = token.kind === 'literal' ? [token.value] : token.values;
-    acc = acc.flatMap(prefix => values.map(value => (prefix === '' ? value : `${prefix} ${value}`)));
+  parts.push(current);
+  return parts.map(part => part.trim()).filter(part => part !== '');
+}
+
+function tokensOfAlternative(alternative) {
+  const tokens = [];
+  const anchored = alternative.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*@\s*\(([^)]*)\)$/);
+  if (anchored) {
+    const values = [...anchored[2].matchAll(/"([^"]*)"/g)].map(item => item[1]);
+    if (values.length === 0) throw new Error(`an anchored pattern binds nothing: ${alternative}`);
+    return values.map(value => [value]);
   }
-  return acc;
+  const literals = [...alternative.matchAll(/"([^"]*)"/g)].map(item => item[1]);
+  if (literals.length > 0) {
+    // `"a" | "b"` 已经在调用方按 `|` 拆开；这里剩下的应是单个字面量。
+    return [literals];
+  }
+  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(alternative)) return [[]]; // 绑定变量不贡献 token
+  throw new Error(`unreadable arm pattern: ${alternative}`);
+}
+
+function expandSignaturePattern(pattern) {
+  const trimmed = pattern.trim();
+  const bracket = trimmed.match(/^\[([\s\S]*)\]$/);
+  const body = bracket ? bracket[1] : trimmed;
+  const elements = bracket ? splitTopLevelText(body, ',') : [body];
+  const choicesPerElement = elements.map(element => {
+    const alternatives = splitTopLevelText(element, '|');
+    return alternatives.flatMap(tokensOfAlternative);
+  });
+  let acc = [[]];
+  for (const choices of choicesPerElement) {
+    acc = acc.flatMap(prefix => choices.map(tokens => [...prefix, ...tokens]));
+  }
+  return acc.map(tokens => tokens.join(' '));
 }
 
 /// 从 `execute()` 的 match 臂解析出**全部命令签名**。不可解析 ⇒ 抛。
@@ -358,17 +378,52 @@ function tokenChoices(token) {
 /// ——**自我满足**的典型形态。区域把判定域收紧到**门控闭包**内。不可定位 ⇒ 抛。
 export function gateRegions(text) {
   const regions = [];
-  const fn = text.indexOf('fn engineering_checks(');
-  if (fn < 0) throw new Error('no `fn engineering_checks(` in the harness');
+  const fn = text.indexOf('fn workbench_checks(');
+  if (fn < 0) throw new Error('no `fn workbench_checks(` in the harness');
   const fnOpen = text.indexOf('{', fn);
-  if (fnOpen < 0) throw new Error('`engineering_checks` has no body');
-  regions.push({name: 'engineering_checks', text: braceBody(text, fnOpen)});
+  if (fnOpen < 0) throw new Error('`workbench_checks` has no body');
+  regions.push({name: 'workbench_checks', text: braceBody(text, fnOpen)});
 
-  const armRe = /\[\s*"check"\s*,\s*"--profile"[^\]]*\]\s*=>\s*\{/g;
+  const armRe = /\[\s*"check"\s*,\s*"--profile"[^\]]*\]\s*=>\s*/g;
   let match;
   while ((match = armRe.exec(text))) {
-    const open = match.index + match[0].length - 1;
-    regions.push({name: `arm@${match.index}`, text: braceBody(text, open)});
+    const at = match.index + match[0].length;
+    if (text[at] === '{') {
+      regions.push({name: `arm@${match.index}`, text: braceBody(text, at)});
+      let depth = 0;
+      let i = at;
+      for (; i < text.length; i += 1) {
+        if (text[i] === '{') depth += 1;
+        else if (text[i] === '}') {
+          depth -= 1;
+          if (depth === 0) break;
+        }
+      }
+      armRe.lastIndex = i + 1;
+      continue;
+    }
+    // 表达式 arm：取到顶层逗号（或块的 `}`）为止。
+    let depth = 0;
+    let quote = false;
+    let i = at;
+    for (; i < text.length; i += 1) {
+      const ch = text[i];
+      if (quote) {
+        if (ch === '"' && text[i - 1] !== '\\') quote = false;
+        continue;
+      }
+      if (ch === '"') {
+        quote = true;
+        continue;
+      }
+      if (ch === '(' || ch === '[' || ch === '{') depth += 1;
+      else if (ch === ')' || ch === ']' || ch === '}') {
+        if (depth === 0) break;
+        depth -= 1;
+      } else if (ch === ',' && depth === 0) break;
+    }
+    regions.push({name: `arm@${match.index}`, text: text.slice(at, i).trim()});
+    armRe.lastIndex = i;
   }
   if (regions.length < 2) {
     throw new Error('no `check --profile` arm body in the harness — the gate closure would be half-read');
@@ -472,13 +527,16 @@ export function commandErrors(
     }
     const dispatched = new Set(dispatch);
     const advertised = new Set(usage);
+    const retiredSignatures = new Set(
+      registered.filter(entry => entry.kind === 'retired').map(entry => entry.signature),
+    );
     for (const signature of advertised) {
       if (!dispatched.has(signature)) {
         errors.push(`${XTASK_HOST}: the usage string advertises "${signature}", which the dispatch does not implement — usage must not promise what does not exist`);
       }
     }
     for (const signature of dispatched) {
-      if (!advertised.has(signature) && !HELP_SIGNATURES.includes(signature)) {
+      if (!advertised.has(signature) && !HELP_SIGNATURES.includes(signature) && !retiredSignatures.has(signature)) {
         // 少写一条**判定命令**是缺陷；少写 `help` 不是（三条已具名豁免）。
         errors.push(`${XTASK_HOST}: the command "${signature}" is dispatched but never appears in the usage string — a command nobody can discover`);
       }
@@ -520,6 +578,22 @@ export function commandErrors(
       // 双向：`standalone` MUST NOT 同时声称门控覆盖（否则「它是不是在门控里跑」没有单一回答）。
       if (evidence !== undefined) {
         errors.push(`the command "${entry.signature}" is standalone yet also carries gate evidence — a command cannot be inside the gate closure and outside it at once`);
+      }
+    } else if (entry.kind === 'retired') {
+      // `retired` 必须付代价：它必须引出一个**在宿主里逐字存在**的退役标记（`LEGACY_PROFILE_RETIRED`），
+      // 否则「已退役」只是一句标签；且不得携带门控凭据或 standalone 成因。
+      if (
+        !evidence ||
+        typeof evidence.file !== 'string' ||
+        typeof evidence.marker !== 'string' ||
+        evidence.marker === ''
+      ) {
+        errors.push(`the command "${entry.signature}" is retired but names no retirement marker — "this command is retired" has to pay for itself`);
+      } else if (!text.includes(evidence.marker)) {
+        errors.push(`the command "${entry.signature}" cites ${evidence.file} for "${evidence.marker}", which is not in the harness — the retirement receipt is a claim, not a fact`);
+      }
+      if (entry.reason !== undefined) {
+        errors.push(`the command "${entry.signature}" is retired yet carries a standalone cause — the two dimensions must not be merged`);
       }
     } else {
       // `artifact` / `help`：两个维度都不适用——**不合并维度**。
