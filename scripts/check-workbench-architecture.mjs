@@ -6,16 +6,19 @@
 // 判据，「UI 调用 ⊆ 已注册 = 已授权」才可能有一条可复核的答案；此前三处各有手工清单，
 // 已经漂移出 23 条不存在的旧命令和 5 条没有命令的授权。
 //
-// 判据分四组：
+// 判据分五组：
 // 1. command surface：`invoke_handler`、`build.rs` manifest、权限授予、前端命令字面量；
 // 2. naming：阶段 3 起所有命令不得带 `v561_` 等版本前缀；
 // 3. boundary：域 crate（`nai-workbench-host`，以及阶段 4 的 `nai-studio`）不得出现
 //    Tauri / rusqlite / 桌面依赖；
-// 4. retired：阶段 1 删除的旧壳、旧界面、旧权限与旧测试不得回归。
+// 4. retired：阶段 1 删除的旧壳、旧界面、旧权限与旧测试不得回归；
+// 5. preserved：ADR 0211 合法保留的 `v561` 面冻结为白名单——锚点不得误删、
+//    历史标识不得扩张进入稳定契约面、未登记的新增 `v561` 路径不得出现。
 //
 // 所有解析函数都是纯函数（输入源码文本），可被 `tests/v561/workbench-architecture.test.cjs`
 // 以合成夹具单独验证；`checkRepository` 只负责读取真实仓库并汇总错误。
 
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,6 +72,51 @@ export const RETIRED_PATHS = [
 
 /** 旧界面根目录下仅允许保留的条目；其余旧模块视为已删除。 */
 export const ALLOWED_UI_ROOT = ['night', 'workbench.tsx', 'workbench.css'];
+
+/**
+ * ADR 0211 / 工程档案 §7 合法保留的 `v561` 面（按用途分类冻结为白名单）：
+ * 历史报告与 OpenSpec 追溯链、V5.6.1 判据域与夹具、真机举证/构建脚本、
+ * V5.6.1 引擎与探针、SQLite 持久化格式与跨 crate 接口类型。
+ * 新增条目必须先修订本清单并登记 ADR，禁止静默扩张。
+ */
+export const PRESERVED_V561_TREES = [
+  'docs/',
+  'openspec/',
+  'tests/v561/',
+  'tests/fixtures/v561_prepare_failure/',
+  'scripts/check-v561-',
+  'scripts/assess-v561-',
+  'scripts/build-v561-msi.py',
+  'scripts/obs-v561-recording-watchdog.lua',
+  'scripts/stop-v561-isolated-recording.ps1',
+  'scripts/v561_compile_probe.py',
+  'native/v561-shared-reader/',
+  'schemas/tests/v561-',
+  'apps/workbench-engine/',
+  'apps/public-output-keeper/',
+  'adapters/storage-sqlite/src/v561.rs',
+  'adapters/audio-cpal/src/v561_clock.rs',
+  'adapters/llm-openai/src/',
+  'crates/',
+  'xtask/src/',
+];
+
+/** 对外稳定契约面：`v561` 历史标识不得扩张至此（ADR 0211）。 */
+export const V561_FREE_SURFACES = [
+  'apps/workbench-desktop/',
+  'schemas/workbench/',
+  'schemas/studio/',
+];
+
+/** 必须存在的保留锚点，防止数据根实现、判据与真机脚本被误删或误改名。 */
+export const PRESERVED_V561_ANCHORS = [
+  'tests/v561/registry.yaml',
+  'adapters/storage-sqlite/src/v561.rs',
+  'scripts/check-v561-registry.mjs',
+  'apps/workbench-engine/src/v561_live_control.rs',
+  'adapters/audio-cpal/src/v561_clock.rs',
+  'apps/public-output-keeper/src/v561_stream_audio_output.rs',
+];
 
 /** 剥掉 JS/TS 的 `//` 与 `/* *\/` 注释，保留字符串字面量内部（`http://` 不是注释）。 */
 export function stripComments(text) {
@@ -323,6 +371,32 @@ export function retiredSurfaceErrors({ exists, uiRootEntries }) {
   return errors;
 }
 
+/** 保留面冻结守卫：合法保留项不得误删，稳定契约面与新路径不得误扩 `v561`。 */
+export function preservedSurfaceErrors({ trackedPaths, exists }) {
+  const errors = [];
+  for (const anchor of PRESERVED_V561_ANCHORS) {
+    if (!exists(anchor)) errors.push(`保留面：ADR 0211 合法保留项缺失 ${anchor}`);
+  }
+  for (const raw of trackedPaths) {
+    const file = String(raw).replaceAll('\\', '/');
+    if (!/v561/i.test(file)) continue;
+    if (V561_FREE_SURFACES.some(prefix => file.startsWith(prefix))) {
+      errors.push(`保留面：v561 历史标识不得进入稳定契约面 ${file}`);
+      continue;
+    }
+    if (!PRESERVED_V561_TREES.some(prefix => file.startsWith(prefix))) {
+      errors.push(`保留面：新增 v561 路径未列入 ADR 0211 白名单 ${file}`);
+    }
+  }
+  return errors;
+}
+
+function trackedFilePaths(root) {
+  return execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean);
+}
+
 function readIfExists(root, rel) {
   const full = path.join(root, rel);
   return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null;
@@ -406,18 +480,31 @@ export function checkRepository(root) {
     errors.push(...boundaryErrors({ crate, cargoToml, sources }));
   }
 
+  const exists = rel => fs.existsSync(path.join(root, rel));
   const uiRootEntries = fs.existsSync(uiDir) ? fs.readdirSync(uiDir) : [];
-  errors.push(...retiredSurfaceErrors({
-    exists: rel => fs.existsSync(path.join(root, rel)),
-    uiRootEntries,
-  }));
+  errors.push(...retiredSurfaceErrors({ exists, uiRootEntries }));
+
+  let preservedCount = 0;
+  try {
+    const trackedPaths = trackedFilePaths(root);
+    preservedCount = trackedPaths.filter(file => /v561/i.test(file)).length;
+    errors.push(...preservedSurfaceErrors({ trackedPaths, exists }));
+  } catch (error) {
+    errors.push(`保留面：无法读取 git 跟踪文件清单（${error.message}）`);
+  }
 
   return {
     errors,
-    counts: { registered: registered.length, manifest: manifest.length, granted: granted.length, ui: ui.length },
+    counts: {
+      registered: registered.length,
+      manifest: manifest.length,
+      granted: granted.length,
+      ui: ui.length,
+      preservedV561: preservedCount,
+    },
     summary:
       `命令目录 ${manifest.length} 条（注册 ${registered.length} / manifest ${manifest.length} / 授权 ${granted.length} / 前端字面量 ${ui.length}）；` +
-      `域 crate 边界与旧壳退役检查完成`,
+      `域 crate 边界、旧壳退役与 ${preservedCount} 个 v561 保留项白名单检查完成`,
   };
 }
 

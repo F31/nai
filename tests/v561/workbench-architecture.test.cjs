@@ -67,6 +67,37 @@ test('retired legacy shell, UI and permission files cannot come back', async () 
   assert.ok(returned.some(e => e.includes('pages.tsx')), returned.join('\n'));
 });
 
+test('preserved v561 surface is frozen by whitelist and kept out of stable contracts', async () => {
+  const g = await guard();
+  const anchors = new Set(g.PRESERVED_V561_ANCHORS);
+  const legal = [
+    'tests/v561/registry.yaml',
+    'adapters/storage-sqlite/src/v561.rs',
+    'apps/workbench-engine/src/v561_audio.rs',
+    'docs/reports/2026-12-29-v61-meta-gate-restart.md',
+    'scripts/check-v561-registry.mjs',
+    'schemas/tests/v561-registry.schema.json',
+  ];
+  assert.deepEqual(g.preservedSurfaceErrors({
+    trackedPaths: legal,
+    exists: rel => anchors.has(rel),
+  }), []);
+
+  const errors = g.preservedSurfaceErrors({
+    trackedPaths: [
+      ...legal,
+      'apps/workbench-desktop/src/bin/v561_new.rs',
+      'schemas/workbench/v561.json',
+      'scripts/v561-undeclared.mjs',
+    ],
+    exists: rel => anchors.has(rel) && rel !== 'tests/v561/registry.yaml',
+  });
+  assert.ok(errors.some(e => e.includes('稳定契约面') && e.includes('v561_new.rs')), errors.join('\n'));
+  assert.ok(errors.some(e => e.includes('稳定契约面') && e.includes('v561.json')), errors.join('\n'));
+  assert.ok(errors.some(e => e.includes('未列入 ADR 0211 白名单') && e.includes('v561-undeclared.mjs')), errors.join('\n'));
+  assert.ok(errors.some(e => e.includes('合法保留项缺失') && e.includes('registry.yaml')), errors.join('\n'));
+});
+
 test('frontend command collection ignores comments and ordinary string literals', async () => {
   const g = await guard();
   const found = g.collectUiCommands([{
