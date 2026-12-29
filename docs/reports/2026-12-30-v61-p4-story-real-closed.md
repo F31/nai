@@ -40,5 +40,6 @@ NAI_WEBVIEW2_EXTRA_ARGS="--no-sandbox --disable-gpu" \
 ## 4. 边界与后续
 
 - **闭环范围**：P4 2.3/2.4 真机故事技能链在已授权时长口径下达成；`disable_thinking` 跨语言契约、4096 输出预算、句末标点归一化与真机脚本时序稳定化已落地。
-- **仍未闭环**：34 ACC 仍为 `2 passed / 1 blocked / 31 pending`，活动实施包尚未归档；其余 31 项 ACC 真机点验与勾选仍需操作员在场/授权。本机 CosyVoice 偶发超长音频（>480000 样本）属外部服务波动，已如实记录，不通过改 TTS 上限掩盖。
+- **仍未闭环**：34 ACC 仍为 `2 passed / 1 blocked / 31 pending`；其余 31 项 ACC 真机点验与勾选仍需操作员在场/授权。本机 CosyVoice 偶发超长音频（>480000 样本）属外部服务波动，已如实记录，不通过改 TTS 上限掩盖。
+- **归档（2026-12-30）**：`add-storytelling-skill` 已归档至 `openspec/changes/archive/2026-12-30-add-storytelling-skill/`，主规格 `openspec/specs/storytelling-skill/spec.md`（4 需求/8 场景）；其余 4 个活动实施包与 31 项 ACC 点验仍按原优先级推进。
 - **后续优先级**：提交并推送本轮改动、观测双平台 CI，然后按原优先级推进 ④（其余 ACC 点验与实施包归档）。
