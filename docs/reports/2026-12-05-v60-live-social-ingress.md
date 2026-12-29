@@ -6,7 +6,7 @@ NAI 直播页沿用 8796，增加 v1 进房和已结算礼物。与普通弹幕�
 
 ## 采集方契约
 
-发送到 POST /api/danmaku。参见 [v1 社交事件 JSON Schema](../../schemas/v561/danmaku-bridge-social.schema.json)。source 为 danmaku，version 为 1，platform 为抖音，kind 为 join 或 gift。room 和 generation 必须取自采集连接快照，occurred_at_ms 为该事件的 UTC Unix 毫秒，event_id 在同一代次中稳定且唯一。同一事件重复发送使用同一 ID。gift 增加 gift_item、gift_num 和 settled=true。只在连击结算时发送一次，切换连接丢弃或隔离旧累加状态。发送字段与旧小雅桥兼容策略须在采集端分开处理。旧协议转发的 text 和 priority 不用于本轮社交事件。
+发送到 POST /api/danmaku。参见 [v1 社交事件 JSON Schema](../../schemas/studio/danmaku-bridge-social.schema.json)。source 为 danmaku，version 为 1，platform 为抖音，kind 为 join 或 gift。room 和 generation 必须取自采集连接快照，occurred_at_ms 为该事件的 UTC Unix 毫秒，event_id 在同一代次中稳定且唯一。同一事件重复发送使用同一 ID。gift 增加 gift_item、gift_num 和 settled=true。只在连击结算时发送一次，切换连接丢弃或隔离旧累加状态。发送字段与旧小雅桥兼容策略须在采集端分开处理。旧协议转发的 text 和 priority 不用于本轮社交事件。
 
 当前采集器的工作区正在新增 uid 等事件字段，但回调仍仅传 platform 与 event，尚未把采集连接的房间和代次带到转发层。现有进房请求只有播报文本，礼物未带完整作用域。需在 danmaku 仓库补齐发送端并重测原有小雅路径。当前监听绑定声明值，仅用于本机展示，不能验证平台身份；关闭后重新开启不能证明最先到达的声明来自新房间。正式授权与重连复检仍需可信适配器。
 

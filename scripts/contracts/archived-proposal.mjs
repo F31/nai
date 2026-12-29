@@ -59,6 +59,27 @@ export const PROPOSAL_EXCEPTIONS = [
     reason:
       '归档于本判据之前，全文中文标题（`为什么` / `变更` / `影响` / `否决方案`）；补英文标题等于改历史记录，故不修',
   },
+  {
+    change: '2026-10-29-v52-primary-inventory',
+    missing: ['why', 'what'],
+    sinceBaseline: 'V5.2',
+    reason:
+      'V5.2 早期试验记录：proposal 仅一段背景说明，未按 `## Why` / `## What Changes` 分段；补写标题等于改写已发布的历史记录，故不修',
+  },
+  {
+    change: '2026-11-11-v561-future-buffer-admission',
+    missing: ['why', 'what'],
+    sinceBaseline: 'V5.6.1',
+    reason:
+      'V5.6.1 被拒试验（状态 Rejected，生产代码已撤回）：proposal 以三段散文记录目标/影响/结论，无标准标题；改标题等于改历史记录，故不修',
+  },
+  {
+    change: '2026-11-11-v561-tts-preparation-warmup',
+    missing: ['why', 'what'],
+    sinceBaseline: 'V5.6.1',
+    reason:
+      'V5.6.1 试验记录：proposal 以两段散文记录目标与影响，未按标准标题分段；补写标题等于改写已发布的历史记录，故不修',
+  },
 ];
 
 /// 从**已跟踪路径**里取归档变更名（目录层）。归档目录里**任意**已跟踪文件都算，不只是 proposal——

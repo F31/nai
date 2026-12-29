@@ -47,3 +47,95 @@ entries:
     count: 1
     state: citation
     note: "正文写法 [S13][S14]；清单里第 14 条是 `- [S14 …](url)`（方括号里是标签 + 标题，W154 量清单时差点因此把它读成「没有清单」）"
+
+  # ---- 设计文档 V4.3+ 的参考文献编号（清单条目存在；正文写法被 CommonMark 视作未定义引用）----
+  - path: docs/digital-host-agent-design-V4.3.md
+    label: S12
+    count: 1
+    state: citation
+    note: "正文引用 [S12]；清单里有对应的 [S12] 条目"
+  - path: docs/digital-host-agent-design-V4.5.md
+    label: S12
+    count: 1
+    state: citation
+    note: "正文引用 [S12]；清单里有对应的 [S12] 条目"
+  - path: docs/digital-host-agent-design-V4.5.md
+    label: S22
+    count: 1
+    state: citation
+    note: "正文引用 [S22]；清单里有对应的 [S22] 条目"
+  - path: docs/digital-host-agent-design-V4.6.md
+    label: S12
+    count: 1
+    state: citation
+    note: "正文引用 [S12]；清单里有对应的 [S12] 条目"
+  - path: docs/digital-host-agent-design-V4.6.md
+    label: S22
+    count: 1
+    state: citation
+    note: "正文引用 [S22]；清单里有对应的 [S22] 条目"
+  - path: docs/digital-host-agent-design-V4.8.md
+    label: S12
+    count: 1
+    state: citation
+    note: "正文引用 [S12]；清单里有对应的 [S12] 条目"
+  - path: docs/digital-host-agent-design-V4.8.md
+    label: S22
+    count: 1
+    state: citation
+    note: "正文引用 [S22]；清单里有对应的 [S22] 条目"
+  - path: docs/digital-host-agent-design-V4.9.md
+    label: S12
+    count: 1
+    state: citation
+    note: "正文引用 [S12]；清单里有对应的 [S12] 条目"
+  - path: docs/digital-host-agent-design-V4.9.md
+    label: S22
+    count: 1
+    state: citation
+    note: "正文引用 [S22]；清单里有对应的 [S22] 条目"
+  - path: docs/digital-host-agent-design-V5.1.md
+    label: S12
+    count: 1
+    state: citation
+    note: "正文引用 [S12]；清单里有对应的 [S12] 条目"
+  - path: docs/digital-host-agent-design-V5.1.md
+    label: S22
+    count: 1
+    state: citation
+    note: "正文引用 [S22]；清单里有对应的 [S22] 条目"
+  - path: docs/digital-host-agent-design-V5.1.md
+    label: S36
+    count: 1
+    state: citation
+    note: "正文引用 [S36]；清单里有对应的 [S36] 条目"
+  - path: docs/digital-host-agent-design-V5.1.md
+    label: S34
+    count: 2
+    state: citation
+    note: "正文引用 [S34]；清单里有对应的 [S34] 条目"
+  - path: docs/digital-host-agent-design-V5.1.md
+    label: S40
+    count: 1
+    state: citation
+    note: "正文引用 [S40]；清单里有对应的 [S40] 条目"
+  - path: docs/digital-host-agent-design-V5.2.md
+    label: S12
+    count: 1
+    state: citation
+    note: "正文引用 [S12]；清单里有对应的 [S12] 条目"
+  - path: docs/digital-host-agent-design-V5.2.md
+    label: S22
+    count: 1
+    state: citation
+    note: "正文引用 [S22]；清单里有对应的 [S22] 条目"
+  - path: docs/digital-host-agent-design-V5.2.md
+    label: S36
+    count: 1
+    state: citation
+    note: "正文引用 [S36]；清单里有对应的 [S36] 条目"
+  - path: docs/digital-host-agent-design-V5.2.md
+    label: S34
+    count: 2
+    state: citation
+    note: "正文引用 [S34]；清单里有对应的 [S34] 条目"

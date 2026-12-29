@@ -2,7 +2,7 @@
 
 ## Why
 
-P2 已建立授权内容库断点，P3 已归一互动播放许可，P4 已建立版本化故事技能与点题投票，但 [V6.1 I03](../implement-v61-night-studio/specs/studio-audience-context/spec.md) 的七域记忆与 [V6.1 D03](../implement-v61-night-studio/specs/autonomous-live-director/spec.md) 的提交前崩溃处置尚无实现。缺身份隔离会按昵称合并同名观众；记忆纠错或遗忘后旧预取仍可能被播出；最后采样后提交前崩溃时若自动重播会制造双播或把未知当成完播。按 [ADR 0210](../../../docs/adr/0210-v61-night-studio-director.md) 与总规格 P5，先建立纯逻辑七域记忆与崩溃断点状态机，再接入宿主与 UI04。
+P2 已建立授权内容库断点，P3 已归一互动播放许可，P4 已建立版本化故事技能与点题投票，但 [V6.1 I03](../../implement-v61-night-studio/specs/studio-audience-context/spec.md) 的七域记忆与 [V6.1 D03](../../implement-v61-night-studio/specs/autonomous-live-director/spec.md) 的提交前崩溃处置尚无实现。缺身份隔离会按昵称合并同名观众；记忆纠错或遗忘后旧预取仍可能被播出；最后采样后提交前崩溃时若自动重播会制造双播或把未知当成完播。按 [ADR 0210](../../../../docs/adr/0210-v61-night-studio-director.md) 与总规格 P5，先建立纯逻辑七域记忆与崩溃断点状态机，再接入宿主与 UI04。
 
 ## What Changes
 
@@ -20,4 +20,4 @@ P2 已建立授权内容库断点，P3 已归一互动播放许可，P4 已建�
 
 ## Impact
 
-仅改 `apps/workbench-desktop` 的记忆与断点模块、宿主命令与设置、UI04 面板及验收记录；不改协议、数据库版本、34 ACC 与 [V5.6.1 基线](../../../docs/design.md)。跨阶段约束见 `implement-v61-night-studio`，本包只定义 P5 细化增量。
+仅改 `apps/workbench-desktop` 的记忆与断点模块、宿主命令与设置、UI04 面板及验收记录；不改协议、数据库版本、34 ACC 与 [V5.6.1 基线](../../../../docs/design.md)。跨阶段约束见 `implement-v61-night-studio`，本包只定义 P5 细化增量。

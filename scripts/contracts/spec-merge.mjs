@@ -47,6 +47,47 @@ export const DELTA_SECTION_TITLES = [...DELTA_MARKS.map(mark => `${mark} Require
 /// 主规格里唯一会承载 Requirement 的段。实测 43 份主规格全部是这个形状。
 export const MAIN_REQUIREMENTS_TITLE = 'Requirements';
 
+/// **无主规格缺口台账**：归档了 delta、但仓库里**没有**对应主规格的能力，逐条具名。
+///
+/// 每条 `{capability, requirements, change, sinceBaseline, reason}`：
+/// - `capability`：主规格缺失的能力名；
+/// - `requirements`：该能力的 delta 重放后应有的 Requirement 条数（与重放集**相称**，多一条少一条
+///   都说明这条台账描述的不是眼前这个缺口 ⇒ 判红）；
+/// - `change`：产生这份 delta 的归档目录名（与 `deltaRefsOf` 的 `change` 对账）；
+/// - `sinceBaseline`、`reason`：为什么**不补主规格**（V5.6.1 试验能力，或被拒试验明确不作为主规格）。
+///
+/// 台账**不是豁免**：一旦 `openspec/specs/<capability>/spec.md` 出现，这条 MUST 被删掉（判红）。
+export const MAIN_SPEC_GAPS = [
+  {
+    capability: 'audio-condition-reuse',
+    requirements: 2,
+    change: '2026-11-11-v561-audio-condition-reuse',
+    sinceBaseline: 'V5.6.1',
+    reason: 'V5.6.1 的优化试验能力：只归档了 delta 与报告，未并入 openspec/specs（试验不构成生产主规格）',
+  },
+  {
+    capability: 'denoise-operator-trace',
+    requirements: 1,
+    change: '2026-11-11-v561-denoise-operator-trace',
+    sinceBaseline: 'V5.6.1',
+    reason: 'V5.6.1 的诊断工具试验能力：只归档了 delta 与报告，未并入 openspec/specs',
+  },
+  {
+    capability: 'future-buffer-admission',
+    requirements: 3,
+    change: '2026-11-11-v561-future-buffer-admission',
+    sinceBaseline: 'V5.6.1',
+    reason: 'V5.6.1 被拒试验（proposal 状态 Rejected，代码/Schema/生成类型已撤回），明确不作为已交付主规格',
+  },
+  {
+    capability: 'gemm-autotune',
+    requirements: 2,
+    change: '2026-11-11-v561-gemm-autotune',
+    sinceBaseline: 'V5.6.1',
+    reason: 'V5.6.1 的编译期 GEMM 选型试验：只归档了 delta 与报告，未并入 openspec/specs',
+  },
+];
+
 const REQUIREMENT_LINE = /^###[ \t]+Requirement:[ \t]*(.+?)[ \t]*$/;
 
 /// 一份 delta 的路径。`capability` 是 `specs/` 下的一级目录名。
@@ -178,13 +219,14 @@ export function mainRequirements(text) {
 ///
 /// 返回 `{errors, changesChecked, deltasChecked, capabilitiesCompared, requirementsReplayed}`。
 /// 计数一律由判据自己记账，调用方 MUST NOT 另行统计（「谁构造入参」只能是这一处）。
-export function specMergeErrors({ deltas, specs } = {}) {
+export function specMergeErrors({ deltas, specs, gaps = [] } = {}) {
   const empty = what => ({
     errors: [`${what} was provided, so "every archived requirement is merged into the main spec" would hold over an empty set`],
     changesChecked: 0,
     deltasChecked: 0,
     capabilitiesCompared: 0,
     requirementsReplayed: 0,
+    gapsUsed: 0,
   });
   if (!Array.isArray(deltas)) return empty('no list of archived spec deltas');
   if (!deltas.length) return empty('an empty list of archived spec deltas');
@@ -196,13 +238,42 @@ export function specMergeErrors({ deltas, specs } = {}) {
   const provenance = new Map(); // capability -> Map<requirement, {change, mark}>
   const removedBy = new Map(); // capability -> Map<requirement, change>
   const deltasPerCapability = new Map(); // capability -> 见过的 delta 文件数
+  const deltasByCapability = new Map(); // capability -> Set<change>
   const broken = new Set(); // 有 delta 目录但读不到 spec.md 的能力（无法重放，已具名报过）
   const changes = new Set();
+  const gapByCapability = new Map(); // capability -> gap 条目（缺口台账）
+  for (const gap of Array.isArray(gaps) ? gaps : []) {
+    const capability = typeof gap?.capability === 'string' ? gap.capability.trim() : '';
+    if (capability === '') {
+      errors.push('a main-spec gap entry names no capability — a claim about an unnamed capability cannot be checked');
+      continue;
+    }
+    if (gapByCapability.has(capability)) {
+      errors.push(`${capability}: names two main-spec gap entries — one is redundant`);
+      continue;
+    }
+    if (!Number.isInteger(gap.requirements) || gap.requirements <= 0) {
+      errors.push(`${capability}: a main-spec gap entry must say how many requirements the replay carries (got ${JSON.stringify(gap.requirements)})`);
+      continue;
+    }
+    if (typeof gap.change !== 'string' || gap.change.trim() === '') {
+      errors.push(`${capability}: a main-spec gap entry must name the archived change that carries its delta`);
+      continue;
+    }
+    if (typeof gap.reason !== 'string' || gap.reason.trim() === '') {
+      errors.push(`${capability}: a main-spec gap entry must say why the main spec is not written`);
+      continue;
+    }
+    gapByCapability.set(capability, gap);
+  }
+  const gapUsed = new Set();
 
   for (const delta of deltas) {
     const { change, capability } = delta;
     changes.add(change);
     deltasPerCapability.set(capability, (deltasPerCapability.get(capability) ?? 0) + 1);
+    if (!deltasByCapability.has(capability)) deltasByCapability.set(capability, new Set());
+    deltasByCapability.get(capability).add(change);
     const label = `${change} | ${capability}`;
 
     const text = delta.text;
@@ -280,6 +351,25 @@ export function specMergeErrors({ deltas, specs } = {}) {
 
     const text = specs.get(capability);
     if (text === null || text === undefined) {
+      const gap = gapByCapability.get(capability);
+      if (gap !== undefined) {
+        // 已经由台账认领：无论条目描述是否相称，都不再叠加「未被使用」这条重复错误。
+        gapUsed.add(capability);
+        // 相称：台账写的条数 MUST 等于重放集的大小，否则它描述的不是眼前这个缺口。
+        if (gap.requirements !== expected.size) {
+          errors.push(
+            `${capability}: the main-spec gap ledger claims ${gap.requirements} requirement(s) but the replay carries ${expected.size} — the ledger describes a different gap, so it does not name this one`,
+          );
+          continue;
+        }
+        if (gap.change !== [...deltasByCapability.get(capability)].sort().join(', ')) {
+          errors.push(
+            `${capability}: the main-spec gap ledger names change ${gap.change}, but the deltas come from ${[...deltasByCapability.get(capability)].sort().join(', ')} — the receipt points at a record the repository does not have`,
+          );
+          continue;
+        }
+        continue;
+      }
       errors.push(
         `${capability}: ${expected.size} requirement(s) were assembled from ${deltasPerCapability.get(capability)} archived delta(s), but there is no main spec at ${mainSpecPathOf(capability)} — the archive holds the decision and the repository does not apply it`,
       );
@@ -328,8 +418,33 @@ export function specMergeErrors({ deltas, specs } = {}) {
     }
   }
 
+  // 缺口台账双向：已登记而这次不再成立（主规格出现了、能力不在重放集里、或没被用上）⇒ 台账过期。
+  for (const [capability, gap] of gapByCapability) {
+    if (gapUsed.has(capability)) continue;
+    if (!replayed.has(capability)) {
+      errors.push(
+        `${capability}: the main-spec gap ledger names a capability no archived delta replays to — the claim has no subject in the archive`,
+      );
+      continue;
+    }
+    const exists = specs.get(capability);
+    if (exists !== null && exists !== undefined) {
+      errors.push(
+        `${capability}: the main-spec gap ledger claims there is no main spec, but ${mainSpecPathOf(capability)} now exists — the gap has been closed, so the claim MUST stop saying it is open`,
+      );
+      continue;
+    }
+    if (gap.reason === '') continue;
+    errors.push(
+      `${capability}: the main-spec gap ledger entry was not used — a ledger that does not describe a real gap is an exemption`,
+    );
+  }
+
   let replayedTotal = 0;
-  for (const names of replayed.values()) replayedTotal += names.size;
+  for (const [capability, names] of replayed) {
+    if (gapUsed.has(capability)) continue; // 已由台账认领的缺口不计入「已比对的重放量」
+    replayedTotal += names.size;
+  }
 
   return {
     errors,
@@ -337,5 +452,6 @@ export function specMergeErrors({ deltas, specs } = {}) {
     deltasChecked: deltas.length,
     capabilitiesCompared: compared,
     requirementsReplayed: replayedTotal,
+    gapsUsed: gapUsed.size,
   };
 }

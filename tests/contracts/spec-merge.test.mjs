@@ -5,6 +5,7 @@ import { readTrackedPaths, describeFailure } from '../../scripts/contracts/git-i
 import { ARCHIVE_ROOT } from '../../scripts/contracts/archived-proposal.mjs';
 import {
   DELTA_MARKS,
+  MAIN_SPEC_GAPS,
   SPECS_ROOT,
   deltaPathOf,
   deltaRefsOf,
@@ -83,9 +84,22 @@ async function loadCorpus() {
 
 test('every archived spec delta is merged into the main spec, in both directions', async () => {
   const { refs, deltas, specs } = await loadCorpus();
-  const result = specMergeErrors({ deltas, specs });
+  const result = specMergeErrors({ deltas, specs, gaps: MAIN_SPEC_GAPS });
 
   assert.deepEqual(result.errors, [], 'the shipped archive must be merged in, or the gap must be named');
+
+  // 缺口台账：每条都必须在重放集里真的缺主规格，且条数与来源归档对得上（台账不是豁免）。
+  assert.equal(result.gapsUsed, MAIN_SPEC_GAPS.length, 'every gap entry must be in use');
+  for (const gap of MAIN_SPEC_GAPS) {
+    assert.ok(!specs.has(gap.capability), `${gap.capability}: a gap entry must point at a capability with no main spec`);
+    const changes = new Set(refs.filter(ref => ref.capability === gap.capability).map(ref => ref.change));
+    assert.ok(changes.has(gap.change), `${gap.capability}: the gap entry must name a real archived change`);
+    assert.ok(gap.reason.trim() !== '' && gap.sinceBaseline.trim() !== '', `${gap.capability}: a gap entry must say why and since when`);
+  }
+  assert.ok(
+    new Set(refs.map(ref => ref.capability)).size > MAIN_SPEC_GAPS.length,
+    'the merge rule must hold for capabilities beyond the ones the ledger covers, otherwise the ledger is the rule',
+  );
 
   // 非空洞五件：域非空、走遍了域、每个主规格都真的被比对到、重放出的总量非零、
   // 且「重放出的总量」与「主规格里实际有多少条」这两个**独立算出**的数字相等。
@@ -297,4 +311,38 @@ test('the replay order and the two domains come from the archive layout, not fro
     [['cap1', mainSpecPathOf('cap1')]],
     'a main spec is exactly specs/<capability>/spec.md — a nested path or a loose file is not one',
   );
+});
+
+test('a main-spec gap entry is a claim that can be falsified, not an exemption', () => {
+  const gap = {capability: 'cap', requirements: 1, change: '2026-01-01-a', reason: '试验能力，不并入主规格'};
+  const deltas = [delta('2026-01-01-a', 'cap', deltaDoc('ADDED', 'X'))];
+
+  // 基线：真的缺主规格且条数/来源对得上 ⇒ 不红。
+  const covered = specMergeErrors({deltas, specs: new Map([['cap', null]]), gaps: [gap]});
+  assert.deepEqual(covered.errors, []);
+  assert.equal(covered.gapsUsed, 1, 'the ledger entry must be counted as used');
+
+  // 条数不符 ⇒ 台账描述的不是这个缺口。
+  const wrongCount = specMergeErrors({deltas, specs: new Map([['cap', null]]), gaps: [{...gap, requirements: 2}]});
+  assert.equal(wrongCount.errors.length, 1, JSON.stringify(wrongCount.errors));
+  assert.match(wrongCount.errors[0], /claims 2 requirement\(s\) but the replay carries 1/);
+
+  // 来源归档不符 ⇒ 凭据指向仓库里不存在的记录。
+  const wrongChange = specMergeErrors({deltas, specs: new Map([['cap', null]]), gaps: [{...gap, change: '2026-01-02-b'}]});
+  assert.equal(wrongChange.errors.length, 1, JSON.stringify(wrongChange.errors));
+  assert.match(wrongChange.errors[0], /names change 2026-01-02-b/);
+
+  // 主规格已经出现 ⇒ 台账过期（自清理）。
+  const stale = specMergeErrors({deltas, specs: new Map([['cap', mainSpec('X')]]), gaps: [gap]});
+  assert.equal(stale.errors.length, 1, JSON.stringify(stale.errors));
+  assert.match(stale.errors[0], /now exists — the gap has been closed/);
+
+  // 台账指向没有归档增量的能力 ⇒ 无主体。
+  const orphan = specMergeErrors({
+    deltas: [delta('2026-01-01-a', 'other', deltaDoc('ADDED', 'Y'))],
+    specs: new Map([['other', mainSpec('Y')]]),
+    gaps: [gap],
+  });
+  assert.equal(orphan.errors.length, 1, JSON.stringify(orphan.errors));
+  assert.match(orphan.errors[0], /no archived delta replays to/);
 });

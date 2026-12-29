@@ -1523,7 +1523,7 @@ W73 从 W72 遗留第 2 条（§56.2「紧接着」vs「跨轮次收录」**未�
 直到 W65 被收录，中间**九轮**没有任何记录说「这里不一致」⇒ 它属于**静默漂移**，
 正是 W72 的对账门控今天会当场抓住的形状。
 
-**裁定与交付**（[ADR 0051](docs/adr/0051-registry-schema-wiring-and-ledger-lifetime.md)）：
+**裁定与交付**（[ADR 0051](adr/0051-registry-schema-wiring-and-ledger-lifetime.md)）：
 
 1. **注册表接电**：schema 补 `baseline_deviations` 定义（并列入 `required`——「缺键」与「空台账」不是一回事）；
    `validation.mjs` 导出 `AJV_SOURCES` 并把注册表纳入；`tests/registry.test.mjs` 断言注册表满足其 schema。
@@ -1588,9 +1588,9 @@ schema 路径字面量），一个真孤儿立刻被洗绿（`13/13 pass`）。�
 **F5（宿主约束，并订正一处归因）**：本机 node 对 `git`（裸名与绝对路径）、`process.execPath`、`cmd.exe`、
 `sh` **一律 `EBUSY`** ⇒ **宿主禁止 node 派生任何子进程**（原先把 `schema --check` 的 `EBUSY` 归因为
 「node 自旋 node」，本轮订正：AGENTS.md 就地订正、五份历史报告追加勘误段）。
-⇒「用 `git ls-files` 取仓库文件集」这条路**不可行**；**W75 订正**：不可行的只是「**在 node 里派生 `git`**」——`.git/index`（DIRC）可直接**纯 JS 解析**，F2 已按 [ADR 0053](docs/adr/0053-repository-scoped-evidence.md) **根除**。
+⇒「用 `git ls-files` 取仓库文件集」这条路**不可行**；**W75 订正**：不可行的只是「**在 node 里派生 `git`**」——`.git/index`（DIRC）可直接**纯 JS 解析**，F2 已按 [ADR 0053](adr/0053-repository-scoped-evidence.md) **根除**。
 
-**裁定与交付**（[ADR 0052](docs/adr/0052-consumption-guard-boundaries.md)）：
+**裁定与交付**（[ADR 0052](adr/0052-consumption-guard-boundaries.md)）：
 
 1. **扫描集是结构性的**：从仓库根递归、**跳过所有以 `.` 开头的目录**，再叠加**具名排除**（恰 4 条：
    `node_modules`/`target`/`graphify-out`/`dist`），且**每条 MUST 被 `.gitignore` 忽略**——
@@ -1624,7 +1624,7 @@ openspec/changes/archive/2026-10-12-w74-consumption-guard-integrity/。
 另牵出 **F6**：`codeFiles()` 的 `dir.replace(/^\.\//, '')` 对初始 `dir === '.'` 不生效 ⇒ **根目录文件路径带 `./`**、
 子目录不带；当前无可观测影响，但**任何「与仓库路径集比较」的判据都会因此假阴性**——而本轮正是要做这个比较。
 
-**裁定与交付**（[ADR 0053](docs/adr/0053-repository-scoped-evidence.md)）：
+**裁定与交付**（[ADR 0053](adr/0053-repository-scoped-evidence.md)）：
 
 1. **仓库文件集 = `.git/index` 的路径集**：新增 `scripts/contracts/git-index.mjs`（纯 JS，DIRC v2/v3/v4；
    `.git` 为文件时读 `gitdir:` 指针）。**为什么是「已跟踪」而不是「git 会发布的内容」**：
@@ -1648,8 +1648,8 @@ openspec/changes/archive/2026-10-12-w74-consumption-guard-integrity/。
 （v2/v3/v4 ＋ 四类失败 ＋ 空索引）。**门控路径不变**（解析器**不是**测试文件 ⇒ `engineering_checks`
 零改动）；**不改基线正文、不改任何 schema 文件、不改任何 `acceptance`、不改 Rust**，生成物**零漂移**。
 **订正既有陈述**：`AGENTS.md` 就地 1:1 订正；`docs/adr/0052`（两处）与 W74 报告 §八遗留 1 追加勘误段。
-见 [ADR 0053](docs/adr/0053-repository-scoped-evidence.md)、
-[W75 报告](docs/reports/2026-10-12-w75-repository-scoped-evidence.md)、
+见 [ADR 0053](adr/0053-repository-scoped-evidence.md)、
+[W75 报告](reports/2026-10-12-w75-repository-scoped-evidence.md)、
 `openspec/changes/archive/2026-10-12-w75-repository-scoped-evidence/`。
 
 ### W76 待裁定项的登记与寿命（悬空的问题也要有寿命）
@@ -1664,7 +1664,7 @@ MCP `sampling` 可接受场景 → §46.2「默认禁用 + 三条件」；上下
 `a2a` 契约名是否设立 → §46.5「**不新增** + 三条理由」；能力包打包粒度 → §51.3 已是**三行独立包**。
 这与 W67 把「『通过 §47.2 的回归』是全六类还是相关类」核实为**不是偏差**同型。
 
-**裁定与交付**（[ADR 0054](docs/adr/0054-pending-decisions-ledger.md)）：
+**裁定与交付**（[ADR 0054](adr/0054-pending-decisions-ledger.md)）：
 
 1. **五态封闭枚举，每态一个必填字段**：`answered_by_baseline`→`basis`、`decidable_in_repo`→`recommendation`、
    `needs_precondition`→`precondition`、`needs_external`→`closure`、`out_of_scope`→`note`。
@@ -1685,8 +1685,8 @@ F2 首次出现章被改 ⇒ **两侧**章计数都报；F3 处置越出封闭�
 测试内另覆盖五态必填字段缺失、前置不存在、删条目、id 重复、陈旧基线五类。
 **门控路径不变**（断言**并入既有测试文件** ⇒ `engineering_checks` 零改动）；**不改基线正文**
 （§48.7／§57.5 属 §56.2 情形③的版本专属陈述）、**不改 `acceptance`、不改 schema、不改 Rust**。
-见 [ADR 0054](docs/adr/0054-pending-decisions-ledger.md)、
-[W76 报告](docs/reports/2026-10-12-w76-pending-decisions-ledger.md)、
+见 [ADR 0054](adr/0054-pending-decisions-ledger.md)、
+[W76 报告](reports/2026-10-12-w76-pending-decisions-ledger.md)、
 `openspec/changes/archive/2026-10-12-w76-pending-decisions-ledger/`。
 
 ### W77 bring-up 预算的单一归属点（「一个预算一份定义」在跨 crate 场景的落实）
@@ -1698,7 +1698,7 @@ F2 首次出现章被改 ⇒ **两侧**章计数都报；F3 处置越出封闭�
 **核实否掉了最直觉的修法**：`nai-runtime` **依赖** `nai-control-api`（`nai-runtime/Cargo.toml:17`）
 ⇒ 反向引用 `nai_runtime::BRINGUP_OPERATION` 构成**依赖环**。而 `nai-storage` 是双方的共同依赖。
 
-**裁定**（[ADR 0055](docs/adr/0055-bringup-budget-single-home.md)）：
+**裁定**（[ADR 0055](adr/0055-bringup-budget-single-home.md)）：
 
 1. **定义点归属「工作类别的执行者」**：bring-up 的执行者是 `Store::open`（在 `nai-storage`）
    ⇒ `BRINGUP_OPERATION` **下移**到 `nai-storage`；`nai-runtime` 改 **re-export**
@@ -1736,7 +1736,7 @@ F2 首次出现章被改 ⇒ **两侧**章计数都报；F3 处置越出封闭�
 不是「一切复制」——若有人新起一个别的名字的 30 s 常量，扫描抓不到。**这是边界，不是缺陷。**
 
 **不改基线正文、不改任何数值、不改任何行为、不新增依赖边。**
-见 [W77 报告](docs/reports/2026-10-12-w77-bringup-budget-single-home.md)、
+见 [W77 报告](reports/2026-10-12-w77-bringup-budget-single-home.md)、
 `openspec/changes/archive/2026-10-12-w77-bringup-budget-single-home/`。
 
 ### W78 能力包的打包粒度（清单式散文需要一个划分断言）
@@ -1752,7 +1752,7 @@ F2 首次出现章被改 ⇒ **两侧**章计数都报；F3 处置越出封闭�
 （W66 的「钉住的是条数还是内容」教训第二次适用）；② §51.3 的八行说的是**每一个编号属于哪一个包**
 ——那是一个**划分**，而集合层对划分是瞎的。
 
-**裁定**（[ADR 0056](docs/adr/0056-capability-pack-granularity.md)）：
+**裁定**（[ADR 0056](adr/0056-capability-pack-granularity.md)）：
 
 1. **判据的来源是 §51.3 的表格原文**，不是那个常量。新增 `parseCapabilityPacks(text)`
    （复用 `sectionTable` + `expandIds`，后者本就覆盖 M 与 H 家族）。
@@ -1778,8 +1778,8 @@ F9 依据置空），逐项**具名**而非只报「测试红了」。
 **边界如实登记**：只读 §51.3／§57.3／§48.5；§51.2 **刻意未读**（它是散文、无表）。
 当时 `sectionTable` 对无表章节会**静默取到 §51.3 的表**——W78 只登记了这条限制，
 由**文档与记性**维持；**W79 已把它封闭**（见下节）。
-见 [W78 报告](docs/reports/2026-10-12-w78-capability-pack-granularity.md)、
-[ADR 0056](docs/adr/0056-capability-pack-granularity.md)、
+见 [W78 报告](reports/2026-10-12-w78-capability-pack-granularity.md)、
+[ADR 0056](adr/0056-capability-pack-granularity.md)、
 `openspec/changes/archive/2026-10-12-w78-capability-pack-granularity/`。
 
 ### W79 按章节号取表的节界（搜索域 MUST 封闭在本节内）
@@ -1794,7 +1794,7 @@ F9 依据置空），逐项**具名**而非只报「测试红了」。
 `slice_0` 四行当成 §57.3 自己的行 ⇒ **成功与失败两种情形的返回值形状完全相同**，
 上层无法区分。这不是「解析器还不会读一段散文」，而是「解析器会读错一段散文**并且读得很自信**」。
 
-**裁定**（[ADR 0057](docs/adr/0057-section-boundary.md)）：
+**裁定**（[ADR 0057](adr/0057-section-boundary.md)）：
 
 1. **搜索域由标题层级封闭**：`[标题行, 下一个层级 ≤ 该标题的行)`。
    **层级更深**（`####`）**不**截断——写成「遇到任何标题就停」会把子标题误当节界，
@@ -1832,8 +1832,8 @@ F3 §57.3 表删 / F4 §51.2 被加表 / F5 §57.5 被加表 / F6 `###` 层级�
 
 `tests/registry.test.mjs` **24 → 27**（随 `engineering_checks` 既有条目自动进 `portable`／`full`，
 接线零改动）。**不改基线正文、不改 `tests/registry.yaml`、不改任何 Rust、不新增依赖边。**
-见 [W79 报告](docs/reports/2026-10-12-w79-section-boundary.md)、
-[ADR 0057](docs/adr/0057-section-boundary.md)、
+见 [W79 报告](reports/2026-10-12-w79-section-boundary.md)、
+[ADR 0057](adr/0057-section-boundary.md)、
 `openspec/changes/archive/2026-10-12-w79-section-boundary/`。
 
 ### W80 待裁定台账的引用完整性（扫描域 MUST 覆盖所有承载 `§NNN` 的字段）
@@ -1852,7 +1852,7 @@ F3 §57.3 表删 / F4 §51.2 被加表 / F5 §57.5 被加表 / F6 `###` 层级�
 ——某处置若漏在 `REQUIRED_FIELD` 里，`field` 是 `undefined`、整段跳过 ⇒ **它的条目没有必填字段**，
 校验对它**沉默**（实测：删掉一个必填字段项后，删掉对应条目的字段**不再报错**）。
 
-**裁定**（[ADR 0058](docs/adr/0058-ledger-citation-coverage.md)）：
+**裁定**（[ADR 0058](adr/0058-ledger-citation-coverage.md)）：
 
 1. **扫描域取导出的单一清单** `CITATION_FIELDS`（`basis`／`introduced_in`／`also_in`／
    `recommendation`／`closure`／`note`）+ `ID_LIST_FIELDS`（`precondition`，按 id 校验）；
@@ -1878,8 +1878,8 @@ F5 删掉一个必填字段项 ⇒ `disposition decidable_in_repo has no require
 `tests/registry.test.mjs` **27 → 28**（随 `engineering_checks` 既有条目自动进 `portable`／`full`，接线零改动）。
 **台账数据一字未改**（实测 17 条引用**全部已可解析** ⇒ 基线保持全绿）。
 **不改基线正文、不改 `tests/registry.yaml`、不改任何 Rust、不新增依赖边。**
-见 [W80 报告](docs/reports/2026-10-13-w80-ledger-citation-coverage.md)、
-[ADR 0058](docs/adr/0058-ledger-citation-coverage.md)、
+见 [W80 报告](reports/2026-10-13-w80-ledger-citation-coverage.md)、
+[ADR 0058](adr/0058-ledger-citation-coverage.md)、
 `openspec/changes/archive/2026-10-13-w80-ledger-citation-coverage/`。
 
 ### W81 台账字段集的封闭性（扫描清单之外 MUST 为空）
@@ -1895,7 +1895,7 @@ F5 删掉一个必填字段项 ⇒ `disposition decidable_in_repo has no require
 **洞四（同形）**：`question`（**34 条全部**都带）**只有「非空」检查、不扫引用**——它是**字面意义上的
 复述字段**（复述基线的提问），W80 的推理「复述处可以随便编」对它最直接适用，而 W80 的清单**唯独漏了它**。
 
-**裁定**（[ADR 0059](docs/adr/0059-ledger-field-closure.md)）：
+**裁定**（[ADR 0059](adr/0059-ledger-field-closure.md)）：
 
 1. **新增并导出** `LEDGER_FIELDS`（台账**允许出现**的全部字段，**逐字写死**——派生写法会让
    「三类别之并 == 它」成为**恒真式**）与 `STRUCTURAL_FIELDS`（`id`／`disposition`，由格式与枚举判）。
@@ -1921,8 +1921,8 @@ F8 掺一个幽灵字段 ⇒ 同 F5 的措辞。表级注入用**临时模块副
 `tests/registry.test.mjs` **28 → 30**（随 `engineering_checks` 既有条目自动进 `portable`／`full`，接线零改动）。
 **台账数据一字未改**（实测当前字段集**恰好**等于 `LEDGER_FIELDS`、`question` **0 命中** `§` ⇒ 基线保持全绿）。
 **不改基线正文、不改 `tests/registry.yaml`、不改任何 Rust、不新增依赖边。**
-见 [W81 报告](docs/reports/2026-10-13-w81-ledger-field-closure.md)、
-[ADR 0059](docs/adr/0059-ledger-field-closure.md)、
+见 [W81 报告](reports/2026-10-13-w81-ledger-field-closure.md)、
+[ADR 0059](adr/0059-ledger-field-closure.md)、
 `openspec/changes/archive/2026-10-13-w81-ledger-field-closure/`。
 
 ### W82 台账信封的闭世界（闭世界 MUST 在每个层级上成立）
@@ -1935,7 +1935,7 @@ F8 掺一个幽灵字段 ⇒ 同 F5 的措辞。表级注入用**临时模块副
 值干净的 `"见 §40.4"` **同样空错误**；把一个**条目字段名**（`question`）写到顶层
 **也空错误**（条目闭世界看不见它、信封闭世界还不存在 ⇒ **两个闭世界同时在缝里放行**）。
 
-**裁定**（[ADR 0060](docs/adr/0060-ledger-envelope-closure.md)）：
+**裁定**（[ADR 0060](adr/0060-ledger-envelope-closure.md)）：
 
 1. **新增并导出** `TOP_LEVEL_FIELDS`（`schema_version`／`baseline`／`entries`，**逐字写死**）。
 2. **信封闭世界**：台账顶层出现的每个键 MUST ∈ `TOP_LEVEL_FIELDS`，否则报
@@ -1961,8 +1961,8 @@ F7 把条目字段 `note` 塞进声明集 ⇒ 不相交断言具名；
 `tests/registry.test.mjs` **30 → 32**（随 `engineering_checks` 既有条目自动进 `portable`／`full`，接线零改动）。
 **台账数据一字未改**（实测顶层键**恰好**等于 `TOP_LEVEL_FIELDS` ⇒ 基线保持全绿）。
 **不改基线正文、不改 `tests/registry.yaml`、不改任何 Rust、不新增依赖边。**
-见 [W82 报告](docs/reports/2026-10-13-w82-ledger-envelope-closure.md)、
-[ADR 0060](docs/adr/0060-ledger-envelope-closure.md)、
+见 [W82 报告](reports/2026-10-13-w82-ledger-envelope-closure.md)、
+[ADR 0060](adr/0060-ledger-envelope-closure.md)、
 `openspec/changes/archive/2026-10-13-w82-ledger-envelope-closure/`。
 
 ### W83 引用字段的验证范围（触发条件 MUST 只由**字段存在**决定）
@@ -1977,7 +1977,7 @@ F7 把条目字段 `note` 塞进声明集 ⇒ 不相交断言具名；
 `decidable_in_repo` 三种宿主全部静默）；**对照组**：同条目的 `closure='§99.9'` **被抓**——
 **同一个洞的两半，只有一半被 W80 补上**。
 
-**裁定**（[ADR 0061](docs/adr/0061-reference-field-verification.md)）：
+**裁定**（[ADR 0061](adr/0061-reference-field-verification.md)）：
 
 1. **新增并导出** `REFERENCE_FIELDS`（八个：七个引用字段 ＋ `precondition`，**逐字写死**）
    ——引用扫描域的**单一来源**。
@@ -2000,8 +2000,8 @@ F1–F3 三种坏值走**三条不同分支**（作业项 / 验收 id / 两者�
 **台账数据一字未改**（实测 `precondition` **只**出现在 4 条 `needs_precondition` 条目上 ⇒
 触发条件放宽后**报错集合不变**，基线**保持全绿**）。
 **不改基线正文、不改 `tests/registry.yaml`、不改任何 Rust、不新增依赖边。**
-见 [W83 报告](docs/reports/2026-10-13-w83-reference-field-verification.md)、
-[ADR 0061](docs/adr/0061-reference-field-verification.md)、
+见 [W83 报告](reports/2026-10-13-w83-reference-field-verification.md)、
+[ADR 0061](adr/0061-reference-field-verification.md)、
 `openspec/changes/archive/2026-10-13-w83-reference-field-verification/`。
 
 ### W84 测试文件的可达性闭世界（在册测试文件 MUST 被某个登记站点覆盖）
@@ -2016,7 +2016,7 @@ F1–F3 三种坏值走**三条不同分支**（作业项 / 验收 id / 两者�
 而 `grep -c "w84 probe"` = **0**（探针用例名在日志里**零出现**）。
 ⇒ 不是「未登记 = 不跑」，而是**静默的不跑**：连「忽略了一个文件」都没有任何信号。
 
-**裁定**（[ADR 0062](docs/adr/0062-test-reachability-closure.md)）：
+**裁定**（[ADR 0062](adr/0062-test-reachability-closure.md)）：
 
 1. **新增并导出** `TEST_REGISTRATION_SITES`（七个站点，逐字写死 `{id, host, marker, base, tier}`）
    ——「测试在哪里被接上电」的**单一来源**。
@@ -2044,8 +2044,8 @@ ui 文件红；**T2** 放宽 `TEST_EXTENSIONS` ⇒ 盲区**重开**（0 错误�
 `tests/registry.test.mjs` **34 → 47**（随 `engineering_checks` 既有条目自动进 `portable`／`full`，接线零改动）。
 **探针文件在归档前删除**，基线**保持全绿**（基线 91 / 860 与 W71–W83 逐项相同）。
 **不改基线正文、不改 `tests/registry.yaml`、不改 `tests/pending-decisions.yaml`、不改任何 Rust、不新增依赖边。**
-见 [W84 报告](docs/reports/2026-10-13-w84-test-reachability-closure.md)、
-[ADR 0062](docs/adr/0062-test-reachability-closure.md)、
+见 [W84 报告](reports/2026-10-13-w84-test-reachability-closure.md)、
+[ADR 0062](adr/0062-test-reachability-closure.md)、
 `openspec/changes/archive/2026-10-13-w84-test-reachability-closure/`。
 
 ### W85 OpenAPI 操作集的闭世界（判据 MUST 遍历文档自己的操作键）
@@ -2063,7 +2063,7 @@ ui 文件红；**T2** 放宽 `TEST_EXTENSIONS` ⇒ 盲区**重开**（0 错误�
 **同族第二处**（潜伏，当前计数为零）：`implemented` 的八条**只被用来反查文档**，从未要求
 **指回文档里真实存在的操作** ⇒ 一条**只有声明、没有对象**的契约可以零信号存活。
 
-**裁定**（[ADR 0063](docs/adr/0063-openapi-operation-closure.md)）：
+**裁定**（[ADR 0063](adr/0063-openapi-operation-closure.md)）：
 
 1. **判据遍历文档自己的操作键**（W83 的应用），MUST NOT 遍历手写子集——「新方法」与「老方法」
    走同一条路径。
@@ -2087,8 +2087,8 @@ T6（声明表掺幽灵 ⇒ `no such operation`）；**T7 是反向注入**（�
 42 个操作全部带权限声明、状态全部与声明一致、八条 `implemented` **零孤儿** ⇒ 收紧后
 **报错集合不变**，基线**保持全绿**）。
 **不改基线正文、不改 `tests/registry.yaml`、不改 `tests/pending-decisions.yaml`、不改任何 Rust、不新增依赖边。**
-见 [W85 报告](docs/reports/2026-10-13-w85-openapi-operation-closure.md)、
-[ADR 0063](docs/adr/0063-openapi-operation-closure.md)、
+见 [W85 报告](reports/2026-10-13-w85-openapi-operation-closure.md)、
+[ADR 0063](adr/0063-openapi-operation-closure.md)、
 `openspec/changes/archive/2026-10-13-w85-openapi-operation-closure/`。
 
 ### W86 OpenAPI 文档集的闭世界（操作集判据 MUST 覆盖仓库里每一份描述）
@@ -2106,7 +2106,7 @@ T6（声明表掺幽灵 ⇒ `no such operation`）；**T7 是反向注入**（�
 **根本不接触这份文档** ⇒ **本机门控全绿**。同位置换成 `get` 同样无人过问。
 ⇒ 一份**承载鉴权语义**的契约文档，可以在本地绿 + CI 结构校验绿的情况下新增一个**不声明权限**的操作。
 
-**裁定**（[ADR 0064](docs/adr/0064-openapi-document-set-closure.md)）：
+**裁定**（[ADR 0064](adr/0064-openapi-document-set-closure.md)）：
 
 1. **文档集由已跟踪路径派生**（W75／W84）：`OPENAPI_DIR` 下扩展名 ∈ `OPENAPI_EXTENSIONS` 的
    **在册**路径；闭世界**只看名字**，MUST NOT 手写「有哪些文档」。
@@ -2133,8 +2133,8 @@ F3 陈旧声明；F4 空声明集；F5 无人声明已实现；F6 缺 `tracked`�
 接线零改动）。**两份 OpenAPI 描述一字未改**（实测各自通过闭世界 ⇒ 收紧后**报错集合不变**，
 基线**保持全绿**）。
 **不改基线正文、不改 `tests/registry.yaml`、不改 `tests/pending-decisions.yaml`、不改任何 Rust、不新增依赖边。**
-见 [W86 报告](docs/reports/2026-10-13-w86-openapi-document-set-closure.md)、
-[ADR 0064](docs/adr/0064-openapi-document-set-closure.md)、
+见 [W86 报告](reports/2026-10-13-w86-openapi-document-set-closure.md)、
+[ADR 0064](adr/0064-openapi-document-set-closure.md)、
 `openspec/changes/archive/2026-10-13-w86-openapi-document-set-closure/`。
 
 ### W87 升基线 V3.11（把 §56.2 的归档边界写死；消除 §56.2 自身的自相矛盾）
@@ -2155,7 +2155,7 @@ W87 **不是**范围版，也**不是**设计变更，而是**订正版**——�
 两者都不属于「可纯追加」：§56.2 明写**纯追加 MUST NOT 被用来让矛盾长期存续**；边界不定，
 则**每一轮作者都要重新判一次**同一件事。故本版是 §56 规则的**第二次跨轮次适用**（第一次是 V3.10）。
 
-**裁定**（[ADR 0065](docs/adr/0065-design-baseline-v311.md)）：
+**裁定**（[ADR 0065](adr/0065-design-baseline-v311.md)）：
 
 **产出**：新建 `docs/直播数字人 + 智能体系统技术方案 V3.11.md`（= V3.10 + **2 处 1:1 行订正** +
 **版本标识 3 行** + 追加 **§59**）：
@@ -2181,8 +2181,8 @@ W87 **不是**范围版，也**不是**设计变更，而是**订正版**——�
 （§57.3 计数 `slice_0` 10 / `r1` 37 / `r2` 9 / `capability_pack` 29 / `r3` 1 / `experimental` 2 = **88**）、
 **不实现任何代码**（Rust 行为零改动；随版本号同步的只有**字符串常量**——输出串、错误消息、
 `baseline` 串、断言串）、不给 §16 的验收注册表增行、不重排 W 编号。**基线保持全绿**。
-见 [W87 报告](docs/reports/2026-10-13-w87-baseline-v311-archive-boundary.md)、
-[ADR 0065](docs/adr/0065-design-baseline-v311.md)、
+见 [W87 报告](reports/2026-10-13-w87-baseline-v311-archive-boundary.md)、
+[ADR 0065](adr/0065-design-baseline-v311.md)、
 `openspec/changes/archive/2026-10-13-w87-baseline-v311-archive-boundary/`。
 
 ### W88 待裁定台账的第六态与落地点（PD-09 结清）
@@ -2208,7 +2208,7 @@ W88 **不是**升基线、**不是**加能力，而是**结清一条已登记的
 **基线没有回答它**，是**仓库**回答了它。写成 `answered_by_baseline` 会是一条**不实声明**
 （这条排除是**判据级**的，不是措辞级的）。
 
-**裁定**（[ADR 0066](docs/adr/0066-decided-in-repo-landing.md)；ADR 0054 **追加勘误段**）：
+**裁定**（[ADR 0066](adr/0066-decided-in-repo-landing.md)；ADR 0054 **追加勘误段**）：
 
 - **新增第六态 `decided_in_repo`**（决定已在仓库内作出且已落地），必填字段 **`landing`（落地点）**
   ——与 `answered_by_baseline` 用 `basis`（答在哪一节）而不是「答案原文」是**同一条纪律**：
@@ -2241,8 +2241,8 @@ W88 **不是**升基线、**不是**加能力，而是**结清一条已登记的
 
 **明确不做**：不改基线正文、不改 `tests/registry.yaml`、**不实现任何代码**（Rust 零改动）、
 不新增依赖边、不新增契约名、不改余下 4 条 `decidable_in_repo` 的处置、不重排 W 编号。
-见 [W88 报告](docs/reports/2026-10-13-w88-decided-in-repo-landing.md)、
-[ADR 0066](docs/adr/0066-decided-in-repo-landing.md)、
+见 [W88 报告](reports/2026-10-13-w88-decided-in-repo-landing.md)、
+[ADR 0066](adr/0066-decided-in-repo-landing.md)、
 `openspec/changes/archive/2026-10-13-w88-decided-in-repo-landing/`。
 
 ### W89 观众长期记忆开关的单一来源与写入面（PD-31 结清）
@@ -2269,7 +2269,7 @@ W89 **不是**升基线、**不是**加能力——它把 W88 §八第 2 条登�
 
 ⇒ 所以**不是实现缺陷**，而是**「默认关闭」的落点不闭合**：三处载体里**只有读取面一处有执行体**。
 
-**裁定（[ADR 0067](docs/adr/0067-viewer-memory-single-answering-point.md)，决策 1–8）**：
+**裁定（[ADR 0067](adr/0067-viewer-memory-single-answering-point.md)，决策 1–8）**：
 
 - **`viewer_memory_gate(policy)` 是这条开关的唯一判定处**，读取面／写入面／请求准入面共用；
   MUST NOT 各自复写 `if !policy.viewer_memory_enabled`（一条开关答两次就会分家）。
@@ -2299,8 +2299,8 @@ W89 **不是**升基线、**不是**加能力——它把 W88 §八第 2 条登�
 **明确不做**：不改基线正文、不改 `tests/registry.yaml` 的 `status`（H03／H04 仍 `pending`）、
 **不动运行时**（F1 只登记）、不改 `allowed_viewer_fields` 与 `max_retention_ms` 的取值、
 不新增依赖边与契约名、不重排 W 编号。
-见 [W89 报告](docs/reports/2026-10-13-w89-viewer-memory-single-answering-point.md)、
-[ADR 0067](docs/adr/0067-viewer-memory-single-answering-point.md)、
+见 [W89 报告](reports/2026-10-13-w89-viewer-memory-single-answering-point.md)、
+[ADR 0067](adr/0067-viewer-memory-single-answering-point.md)、
 `openspec/changes/archive/2026-10-13-w89-viewer-memory-default-off-single-home/`。
 
 ### W90 配置面的键级消费状态（受判 `required` 键的三分类闭世界）
@@ -2354,8 +2354,8 @@ F8 取消钉死（证明 [B] 派生）；F9 容器边界三条；F10 数组字�
 **明确不做**：**不给 23 个 [C] 键接线**（改变运行时行为 ⇒ 产品轮次）、不把配置面的键接到 `MemoryPolicy`
 （ADR 0067 已裁定「判定面收口」）、不新增 JSON Schema 约束这份台账（ADR 0054 遗留 5 的同款判断）、
 不动 `tests/pending-decisions.yaml`、不改基线正文、不重排 W 编号。
-见 [W90 报告](docs/reports/2026-10-13-w90-config-surface-key-consumption.md)、
-[ADR 0068](docs/adr/0068-config-surface-key-consumption.md)、
+见 [W90 报告](reports/2026-10-13-w90-config-surface-key-consumption.md)、
+[ADR 0068](adr/0068-config-surface-key-consumption.md)、
 `openspec/changes/archive/2026-10-13-w90-config-surface-consumption/`。
 
 ### W91 配置键的归因（读取点 MUST 绑定到拥有它的 schema）
@@ -2412,8 +2412,8 @@ W91 **不是**接线轮——它把 W90 的键级门控从 `runtime` **一份** 
 设具名例外（它是**事实登记**而非豁免）、不新增 JSON Schema 约束这份台账、不动 `tests/pending-decisions.yaml`、
 不改基线正文、不重排 W 编号。**`provider.*` 的同名张力**（配置面 3 键的**同名者**在别处**真的被读**）已
 登记 ⇒「配置里有这个键」MUST NOT 被读成「这些策略已生效」。
-见 [W91 报告](docs/reports/2026-10-13-w91-config-key-attribution.md)、
-[ADR 0069](docs/adr/0069-config-key-attribution.md)、
+见 [W91 报告](reports/2026-10-13-w91-config-key-attribution.md)、
+[ADR 0069](adr/0069-config-key-attribution.md)、
 `openspec/changes/archive/2026-10-13-w91-config-key-attribution/`。
 
 ### W92 清空 `decidable_in_repo`（A2A 首版边界落规格、画像验证订正）
@@ -2455,8 +2455,8 @@ F5 用**工作区有、索引无**的 `node_modules` 证明判据读的是索引
 **明确不做**：不实现 A2A（H13／H14 仍 `capability_pack` + `pending`，INV-33）、不改基线正文、
 不改任何验收 `status`、不给"深度上限"加无消费者的常量（W73 假契约教训）、不重排 W 编号。
 **落地是规范层的**——MUST NOT 被读作"A2A 已可用"（`delegation_depth` 在 Rust 仍零命中）。
-见 [W92 报告](docs/reports/2026-10-13-w92-decidable-in-repo-settlement.md)、
-[ADR 0070](docs/adr/0070-decidable-in-repo-settlement.md)、
+见 [W92 报告](reports/2026-10-13-w92-decidable-in-repo-settlement.md)、
+[ADR 0070](adr/0070-decidable-in-repo-settlement.md)、
 `openspec/changes/archive/2026-10-13-w92-decidable-in-repo-settlement/`。
 
 ### W93 `decided_in_repo` 的落地点 MUST 带内容证据（`landing` 补锚点）
@@ -2503,8 +2503,8 @@ sampling 默认禁用、§41.4 不设阈值、§46.5 不新增契约名、§51.3
 `shapeErrors()` 的类别划分**四类 → 五类**；`cargo xtask` 零改动、**Rust 零改动**。
 **明确不做**：不实现 A2A、不改基线正文、不改任何验收 `status`、不把锚点做成"全仓唯一"（无法判定
 且会把判据变脆）。
-见 [W93 报告](docs/reports/2026-10-13-w93-landing-content-anchor.md)、
-[ADR 0071](docs/adr/0071-landing-content-anchor.md)、
+见 [W93 报告](reports/2026-10-13-w93-landing-content-anchor.md)、
+[ADR 0071](adr/0071-landing-content-anchor.md)、
 `openspec/changes/archive/2026-10-13-w93-landing-content-anchor/`。
 
 ### W94 `needs_precondition` 的「还在等」MUST 是真的（前置补达成状态）
@@ -2545,8 +2545,8 @@ F8 域里没人认领 ⇒ **红**。
 `LEDGER_FIELDS` 仍 12（不新增字段类别——达成状态是**同一字段的第二条断言**）；Rust 零改动。
 **另两个候选实测无可做的事**：21 条 `closure` 确实闭合在仓外；`question` 逐字对账**过脆**
 （34 条中 11 条未命中 ⇒ 会造 11 条假阳性）。
-见 [W94 报告](docs/reports/2026-10-13-w94-precondition-freshness.md)、
-[ADR 0072](docs/adr/0072-precondition-freshness.md)、
+见 [W94 报告](reports/2026-10-13-w94-precondition-freshness.md)、
+[ADR 0072](adr/0072-precondition-freshness.md)、
 `openspec/changes/archive/2026-10-13-w94-precondition-freshness/`。
 
 ### W95 CI 工作流的每个 step MUST 具名在册（判定的消失不能没有信号）
@@ -2588,8 +2588,8 @@ F8 新增一份未登记 workflow 文件（真文件 + `git add`）⇒ **红**�
 
 **明确不做**：不验「CI 真的跑了某步」（那是运行结果）；不验 `ci-only` 的成因是否成立（语义，
 仍由人读）；不改 `foundation.yml` 一个字符。
-见 [W95 报告](docs/reports/2026-10-13-w95-workflow-step-closure.md)、
-[ADR 0073](docs/adr/0073-workflow-step-closure.md)、
+见 [W95 报告](reports/2026-10-13-w95-workflow-step-closure.md)、
+[ADR 0073](adr/0073-workflow-step-closure.md)、
 `openspec/changes/archive/2026-10-13-w95-workflow-step-closure/`。
 
 ### W96 `cargo xtask` 的每一条命令 MUST 具名在册（usage 与 dispatch 必须对账）
@@ -2649,8 +2649,8 @@ workflow **0 红**；删新增的 `test-reachability` 站点 ⇒ registry **2 �
 
 **明确不做**：不验「CI 真的跑了某条命令」；不验 `standalone` 的成因是否成立（语义，仍由人读）；
 不验「`check --profile portable` 的证据专属于它」（如实披露的假阴性方向宽松）。
-见 [W96 报告](docs/reports/2026-10-14-w96-xtask-command-surface.md)、
-[ADR 0074](docs/adr/0074-xtask-command-surface.md)、
+见 [W96 报告](reports/2026-10-14-w96-xtask-command-surface.md)、
+[ADR 0074](adr/0074-xtask-command-surface.md)、
 `openspec/changes/archive/2026-10-14-w96-xtask-command-surface/`。
 （W97 就地订正：W96 段原写 `openspec/changes/2026-10-14-w96-…`，归档后真路径在 `archive/` 下。）
 
@@ -2686,8 +2686,8 @@ MUST 在 dispatch 在册（复用 W96 的 `dispatchSignatures`，**不写第二�
 **Node 套件 7 → 8**、`xtask/src/lib.rs` **+1 行登记**（Rust 零行为改动）。
 **明确不做**：不判「每条 suite 命令 MUST 有 CI step」——`test --suite upgrade` 在 CI 没有具名 step，
 而仓库里**无任何记载**说明原因 ⇒ 给它配成因等于**给未知事实贴标签**（W90），只作为发现登记。
-见 [W97 报告](docs/reports/2026-10-14-w97-gate-coverage.md)、
-[ADR 0075](docs/adr/0075-gate-coverage.md)、
+见 [W97 报告](reports/2026-10-14-w97-gate-coverage.md)、
+[ADR 0075](adr/0075-gate-coverage.md)、
 `openspec/changes/archive/2026-10-14-w97-gate-coverage/`。
 
 ### W98 npm 脚本的每个脚本 MUST 有具名处置（执行面：谁调用它）
@@ -2729,8 +2729,8 @@ Rust 侧的包集合，而**npm 脚本的执行面**完全在外面——3 份 `
 注入 **P1–P15** 全红且逐字还原；边界 **b1–b5 = 4/2/4/3/2** 与 W95／W96／W97／站点清单**互不顶替**。
 **如实披露**：`--filter P` 形态在引用扫描面里实例数为 **0**（只在 `docs/**`）⇒ 该分支当前只有
 测试文件里的注入用例作证据，不写成「已覆盖」。
-见 [W98 报告](docs/reports/2026-10-14-w98-npm-script-surface.md)、
-[ADR 0076](docs/adr/0076-npm-script-surface.md)、
+见 [W98 报告](reports/2026-10-14-w98-npm-script-surface.md)、
+[ADR 0076](adr/0076-npm-script-surface.md)、
 `openspec/changes/archive/2026-10-14-w98-npm-script-surface/`。
 （W98 就地订正：W97 段与 W98 段原写 `openspec/changes/<name>/`，归档后真路径在 `archive/` 下；
 全仓扫描后仅此两处失效，`reports/`／`adr/`／`archive/` 属历史记录，未动。）
@@ -2776,8 +2776,8 @@ P1 `0/0/0/0/0/3`、P2 `1/0/0/0/0/3`、P3 `0/0/2/0/0/3`、P4 `0/0/0/0/0/3`、P5 `
 ⇒ 把某个 `ci`／`full` 站点的 marker 放进 `engineering_checks` 调用脚本的字符串字面量里，T2／T5 会放行
 （**有意的宽松**）；且 `stepIdentity` 对只有 `run` 的步回落为 run 首行 ⇒ `ci` 的「具名 step」近乎恒真，
 其实质约束是「某个 step 的 `run` 文本逐字提到它」。
-见 [W99 报告](docs/reports/2026-10-14-w99-tier-payment.md)、
-[ADR 0077](docs/adr/0077-tier-payment.md)、
+见 [W99 报告](reports/2026-10-14-w99-tier-payment.md)、
+[ADR 0077](adr/0077-tier-payment.md)、
 `openspec/changes/archive/2026-10-14-w99-tier-payment/`。
 
 ### W100 判定步的**执行配置面** MUST 由解析出的平台集合兑付
@@ -2845,8 +2845,8 @@ V6／V11 除本判据外还打红了别的套件，根因是**那些用例的 `r
 **具名拒绝**，拒否方向落在**假阳性**）；R5 是形状级且会扫到 `run` 里的注释文本；
 **「步身份 ↔ 判定目标」的绑定**在本轮**仍未管**（P-B1 零信号）——**W101 已就地订正为「已兑付」**
 （`target` 与 `run` 解析的双向对账；见下文 W101 段）。
-见 [W100 报告](docs/reports/2026-10-14-w100-step-configuration.md)、
-[ADR 0078](docs/adr/0078-step-configuration.md)、
+见 [W100 报告](reports/2026-10-14-w100-step-configuration.md)、
+[ADR 0078](adr/0078-step-configuration.md)、
 `openspec/changes/archive/2026-10-14-w100-step-configuration/`。
 
 ### W101 在册判定步的**目标绑定** MUST 由 `run` 解析兑付
@@ -2914,8 +2914,8 @@ C1（改步名，**对照组**）`0/0/0/2/0/0/0/0/1/2`（**本判据 `[]` 沉默
 **如实披露**：不剥 `run` 里的 shell 注释（W97 的既有边界，假阳性方向安全）；不实现 shell 语义
 （变量展开、条件分支 ⇒ `if`/`for` 包裹的命令被当成**无条件目标**）；不判目标在矩阵各腿上的等价性
 （W100 的对象）；每个形状的**实例数不钉**（W92 的教训：一次合法的目标收敛不该让判据变红）。
-见 [W101 报告](docs/reports/2026-10-14-w101-step-target-binding.md)、
-[ADR 0079](docs/adr/0079-step-target-binding.md)、
+见 [W101 报告](reports/2026-10-14-w101-step-target-binding.md)、
+[ADR 0079](adr/0079-step-target-binding.md)、
 `openspec/changes/archive/2026-10-14-w101-step-target-binding/`。
 
 ### W102 workflow 的**触发面**（`on:`）MUST 由解析兑付
@@ -2989,7 +2989,7 @@ W100 / W101 / W102）：**每一条注入都是 `W95=0 / W100=0 / W101=0 / W102�
 **就地订正（活文档）**：`scripts/contracts/test-reachability.mjs` 的台账注释原文写
 「实测 **9** 个测试文件全部落在某个站点的覆盖集里」——随站点增补**早已不实**，且正是
 「**易漂移的计数 MUST NOT 进活文档**」的禁令 ⇒ 改为**不钉数字**的表述并写明理由。
-⚠️ **同形不同义**：[ADR 0062](docs/adr/0062-test-reachability-closure.md)／本文件与
+⚠️ **同形不同义**：[ADR 0062](adr/0062-test-reachability-closure.md)／本文件与
 `docs/development-plan.md` 的 **W84 段**里的「**七个站点**」是**关于 W84 那一轮**的记录，**不订正**。
 
 **如实披露**：当前仓库的 `on:` **没有任何过滤器** ⇒ 过滤器对账的单元集合在真实仓库上是**空集**，
@@ -3000,8 +3000,8 @@ W100 / W101 / W102）：**每一条注入都是 `W95=0 / W100=0 / W101=0 / W102�
 **遗留**：P-A／P-B／P-F 实测零信号的**跨步数据传递**缝（门控日志的写方
 `tee "$RUNNER_TEMP/nai-gate.log"` 与读方 `ci-diagnose.mjs "$RUNNER_TEMP/nai-gate.log"`
 是**两处独立字符串、无对账**）本轮**不裁**——「一条待裁定项只在本轮裁一个」。
-见 [W102 报告](docs/reports/2026-10-14-w102-workflow-trigger-surface.md)、
-[ADR 0080](docs/adr/0080-workflow-trigger-surface.md)、
+见 [W102 报告](reports/2026-10-14-w102-workflow-trigger-surface.md)、
+[ADR 0080](adr/0080-workflow-trigger-surface.md)、
 `openspec/changes/archive/2026-10-14-w102-workflow-trigger-surface/`。
 
 ### W103 H15 的 runtime 接线：判定面之后的**那一步**必须有执行体
@@ -3054,8 +3054,8 @@ runtime 若富化就泄漏，正是能**区分两种实现**的那一例。
 **五类观测的真实产生者**（装配裁剪、意图判定、记忆读写、工具调用、缓存命中）**仍未接线**，
 属 **H01/H02/H03/H04/B07** ⇒ 报告 MUST NOT 出现「五类观测已进决策日志」的措辞。
 降级侧（`evaluate_degradation` → `CapabilityView` 与界面）**不做**，属 H17 的另一轮。
-见 [W103 报告](docs/reports/2026-10-14-w103-observation-log-wiring.md)、
-[ADR 0081](docs/adr/0081-observation-log-wiring.md)、
+见 [W103 报告](reports/2026-10-14-w103-observation-log-wiring.md)、
+[ADR 0081](adr/0081-observation-log-wiring.md)、
 `openspec/changes/archive/2026-10-14-w103-observation-log-wiring/`。
 
 ### W104 H02 的 runtime 接线：判定面之后的**那一步**必须有执行体
@@ -3119,8 +3119,8 @@ I4 载荷漏 `model_version` ⇒ **1 红**；I5 迁移 CHECK 去掉 `assembly` �
 **装配器的真实产生者**（把九段片段喂给模型、§41.2 分段预算初值标定、§47.2 六类回归属 **H16**）**仍未接线**
 ⇒ 报告 MUST NOT 出现「装配器已接入」「已不依赖当时内存」这类运行期断言。H17（`evaluate_degradation` →
 `CapabilityView` 与界面）**不做**，属另一轮。
-见 [W104 报告](docs/reports/2026-10-14-w104-assembly-log-wiring.md)、
-[ADR 0082](docs/adr/0082-assembly-log-wiring.md)、
+见 [W104 报告](reports/2026-10-14-w104-assembly-log-wiring.md)、
+[ADR 0082](adr/0082-assembly-log-wiring.md)、
 `openspec/changes/archive/2026-10-14-w104-assembly-log-wiring/`。
 
 ### W105 H18 的 runtime 接线：判定面**自己算好了记录**，却没人落盘
@@ -3186,8 +3186,8 @@ passed +9 恰为其 9 条）。`fmt` 与 `clippy -D warnings` 均在门控内**�
 **如实披露**：**H18 保持 `pending`**。本轮可测的是「判定**之后**那一步真的发生」；**按阶段真正启用机制
 的机制侧**（属 H16/H01）与 **§47.2 六类回归的执行体**（**H16**，能力包）**仍未接线** ⇒ 报告 MUST NOT
 出现「爬坡机制已接入运行期」「六类回归已执行」这类运行期断言。
-见 [W105 报告](docs/reports/2026-10-14-w105-ramp-enablement-log-wiring.md)、
-[ADR 0083](docs/adr/0083-ramp-enablement-log-wiring.md)、
+见 [W105 报告](reports/2026-10-14-w105-ramp-enablement-log-wiring.md)、
+[ADR 0083](adr/0083-ramp-enablement-log-wiring.md)、
 `openspec/changes/archive/2026-10-14-w105-ramp-enablement-log-wiring/`。
 
 ### W106 §41 装配判定的**两半**都必须在 runtime 上发生（H01）
@@ -3226,7 +3226,7 @@ MUST NOT 夹带 `scope`／`age_ms`／`trust`／`source` 与判定诊断清单）
 **每一行作为自己的条目**交给判定——一个条目就是一次装配 ⇒ record 声明 `[A,B]` 而链上两行分别只有
 `A`／`B` 时**不再**报可重建，而报具名原因 `rebuild.not_in_one_entry`，且**不**把 `A`／`B` 误报成未落日志。
 承载判据是**标识多重集**（不计顺序，否则 `rebuild.order_differs` 会失去覆盖）；判定是**存在性**的。
-见 [ADR 0105](docs/adr/0105-rebuild-in-one-entry.md)。
+见 [ADR 0105](adr/0105-rebuild-in-one-entry.md)。
 
 **非空洞注入八组**（真改文件、真跑、逐字节还原、`sha256` 一致，复跑基线 **25/25** 全绿；
 基准＝**过完 `cargo fmt --all` 之后**的那一份 `ad0adc451d02df0c7c0c1afa183c5b8f2f7d546af95e47ab6b9ee6fcf8fb421b`）：
@@ -3250,8 +3250,8 @@ Rust **94 目标 / 905 passed / 0 failed**（= **76** `Running` + **18** `Doc-te
 **§41.2 分段预算初值标定**（§47.2 黄金集回放，§48.7 禁采外部观察值）与 **§47.2 六类回归的执行体**
 （**H16**，能力包）**仍未接线** ⇒ 报告 MUST NOT 出现「装配器已接入运行期」「已不依赖当时内存」这类
 运行期断言。
-见 [W106 报告](docs/reports/2026-10-14-w106-assembly-judgement-wiring.md)、
-[ADR 0084](docs/adr/0084-assembly-judgement-wiring.md)、
+见 [W106 报告](reports/2026-10-14-w106-assembly-judgement-wiring.md)、
+[ADR 0084](adr/0084-assembly-judgement-wiring.md)、
 `openspec/changes/archive/2026-10-14-w106-assembly-judgement-wiring/`。
 
 ### W107 §42.2 记忆写入的判定面与执行体**分居两处、中间没有接线**（H03）
@@ -3317,8 +3317,8 @@ I5（读回丢掉会话过滤）**1 红**、I6（读回加上时效过滤）**1 
 ⇒ 读回顺序 ≠ 写入顺序），**不是** §42.3 的读取面。
 另：`source`／`claim`／`source_ref`／`written_at_utc_ms`／`publish_ref` **不落库**（表中无列，
 §42.2 把它们定为**判定输入**）⇒ **「这条记录当时是从哪种来源写进来的」在库里查不到**，如实登记。
-见 [W107 报告](docs/reports/2026-10-14-w107-memory-write-gate-wiring.md)、
-[ADR 0085](docs/adr/0085-memory-write-gate-wiring.md)、
+见 [W107 报告](reports/2026-10-14-w107-memory-write-gate-wiring.md)、
+[ADR 0085](adr/0085-memory-write-gate-wiring.md)、
 `openspec/changes/archive/2026-10-14-w107-memory-write-gate-wiring/`。
 
 ### W108 成因 MUST 付代价：`ci-only`／`standalone` 的每一格都要有**仓库内凭据**
@@ -3387,8 +3387,8 @@ Node **13** 套件 / **319** / **0**。对照 W107（95 / 914、13 / 317）⇒ R
 本文件 W95／W100 段的两处成因枚举、`scripts/contracts/git-index.mjs`、`scripts/contracts/openapi-ops.mjs`、
 `tests/contracts/schema.test.mjs`、`docs/development-plan.md` 的 W100 段两处、
 `.workbuddy/memory/KNOWLEDGE.md` §6.2 与 §6.33；**历史记录追加勘误段**（原文保留）——
-[ADR 0073](docs/adr/0073-workflow-step-closure.md)（遗留 1 已关闭）、
-[ADR 0078](docs/adr/0078-step-configuration.md)（决策 5 枚举收缩）；
+[ADR 0073](adr/0073-workflow-step-closure.md)（遗留 1 已关闭）、
+[ADR 0078](adr/0078-step-configuration.md)（决策 5 枚举收缩）；
 ⚠️ **同形不同义、不订正**——`docs/development-plan.md` 与五份历史报告里各轮段中关于宿主瞬态的叙述是
 **那一轮的记录**（既非当前的仓库约束，也非当前的成因形状），**原文保留**。
 
@@ -3400,8 +3400,8 @@ Node **13** 套件 / **319** / **0**。对照 W107（95 / 914、13 / 317）⇒ R
 输入里**（铁律二），本轮**没有**把它接进 `engineering_checks`（那会让 portable 门控多一个 protoc 前置，
 破坏 ADR 0041 的既有不变式，且那是**另一件事**）。
 
-见 [W108 报告](docs/reports/2026-10-14-w108-cause-payment.md)、
-[ADR 0086](docs/adr/0086-cause-payment.md)、
+见 [W108 报告](reports/2026-10-14-w108-cause-payment.md)、
+[ADR 0086](adr/0086-cause-payment.md)、
 `openspec/changes/archive/2026-10-14-w108-cause-payment/`。
 
 

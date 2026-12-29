@@ -47,4 +47,4 @@ doc-links 三套件 30/30 通过，`git diff --check` 无错误。归档没有�
 受保护 engine IPC、启动/监督、托盘、安装后配置向导尚未实现，属于仓内任务。
 Windows 安装、WebView2、设备、签名与分发未验收。加载冒烟不验证 React 交互，不构成 O01 首句演练。
 本轮无付费 API 调用、无设备输出、无 PlaybackAck。A12/O01 及其他验收状态不升级。
-更完整的操作步骤见 [原生壳 README](../../apps/desktop/src-tauri/README.md)。
+更完整的操作步骤见原生壳 README（`apps/desktop/src-tauri/README.md`，随旧桌面壳退役已删除）。

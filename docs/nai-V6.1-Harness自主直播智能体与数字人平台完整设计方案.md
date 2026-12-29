@@ -38,7 +38,7 @@
 | 资源 | [独立加载测量](reports/2026-12-13-avatar-review.md) 中工作集约 3.95 GiB，峰值提交约 18.45 GiB | 预热前分别检查物理内存、系统提交余量和显存，测出本机可运行配置 |
 | 设计原型 | [11 个页面的交互原型](reports/2026-12-26-harness-studio.md) 已验证模拟流程 | 增加自主模式、动态进程、创作和干预界面。现有原型不产生真实模型结果 |
 
-**关键缺口**　目前 [桌面收件与讲述代码](../apps/workbench-desktop/src/bin/v561_voice_workbench.rs) 中，narration_ready 要求待审队列为空且没有模型请求等在途任务。持续来件可能使讲述一直拿不到机会。应将“是否有待审内容”与“此刻谁可使用播放器”拆开。已有 [宿主回执](../crates/nai-workbench-host/src/v561_live.rs) 和 [讲述预取](../apps/workbench-engine/src/v561_narration.rs) 应复用，避免另起一套输出机制。
+**关键缺口**　目前 [桌面收件与讲述代码](../apps/workbench-desktop/src/bin/workbench.rs) 中，narration_ready 要求待审队列为空且没有模型请求等在途任务。持续来件可能使讲述一直拿不到机会。应将“是否有待审内容”与“此刻谁可使用播放器”拆开。已有 [宿主回执](../crates/nai-workbench-host/src/v561_live.rs) 和 [讲述预取](../apps/workbench-engine/src/v561_narration.rs) 应复用，避免另起一套输出机制。
 
 ### 2.1 对小雅项目的取舍
 
