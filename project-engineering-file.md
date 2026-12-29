@@ -5,7 +5,7 @@
 ## 1. 项目概况
 - 一句话目标：在单操作员/单房间/单形象约束下，把 V5.6.1 纯语音直播演进为 V6.1 Harness 自主直播智能体与数字人平台。
 - 当前阶段：③ 模块实现收尾（P0–P8 主体代码已落地，非真机界面缺口清零；剩余为操作员真机证据、实施包归档与发布放行）。
-- 最后更新时间：2026-12-29（同步至工作台去版本化阶段 6 与其两项后续：阶段 0–6 全部落地——常量收口 `nai_contracts::identifiers`、只读 `status` 命令去写库（24→0 次）、抽 `scripts/lib/workbench-harness.mjs` 并改造 12 个巡检脚本、前端按域拆分与 CSS 分层；后续补齐 `session_evidence` 只读动作零写入（12→0）与 `StorySkill::open` 不落库，并清理 205 行 CSS 死选择器；保留 `%LOCALAPPDATA%\nai-v561`、`V561*` 持久化类型名与 34 ACC 基线；提交、读数与 CI 见 §6）。
+- 最后更新时间：2026-12-29（同步至工作台去版本化阶段 6 与其两项后续及元门控重启第一切片：阶段 0–6 全部落地——常量收口 `nai_contracts::identifiers`、只读 `status` 命令去写库（24→0 次）、抽 `scripts/lib/workbench-harness.mjs` 并改造 12 个巡检脚本、前端按域拆分与 CSS 分层；后续补齐 `session_evidence` 只读动作零写入（12→0）与 `StorySkill::open` 不落库，并清理 205 行 CSS 死选择器；元门控重启完成盘点与第一切片（内容层 3 套件 + `xtask-commands` 转绿）；保留 `%LOCALAPPDATA%\nai-v561`、`V561*` 持久化类型名与 34 ACC 基线；提交、读数与 CI 见 §6）。
 
 ## 2. 技术栈与版本
 - Rust 1.96.0（rustfmt/clippy，已确认）；Tauri 桌面壳 `apps/workbench-desktop` 为独立 workspace；`cargo xtask check --profile workbench` 为现行门控。
@@ -153,7 +153,7 @@
 - 架构守卫（2026-12-28）口径：命令面为 `invoke_handler` = `build.rs` manifest = 权限授予 ⊇ 前端字面量；受控文件现 3,961、`ui/` 仅余 `night/`、`workbench.tsx`、`workbench.css` 与 `vite.workbench.config.mjs`，`tests/ui` 与 `apps/workbench-desktop/tests` 已删；旧 `tauri.conf.json` 删除后 `build.rs` 必须保留 `.config_path("workbench/tauri.conf.json")`。
 - 命令目录（阶段 2）实现约定：`build.rs` 以 `serde_json` 读取 `../../schemas/workbench/commands.json` 并用 `String::leak` 满足 tauri-build `AppManifest::commands(&'static [&'static str])`；修改目录后须同步 `permissions/workbench.toml`（`node scripts/workbench-commands.mjs --write`），`scripts/workbench-commands.mjs --check` 与守卫会拒绝漂移；`tests/v561/voice-desktop-boundary.test.cjs` 已改为断言目录与注册集合一致。
 - 去版本化进度：阶段 0–6 全部落地。后期阶段：`crates/nai-studio` 域库与 `adapters/storage-sqlite::studio`（阶段 4）、`ui/night/{api,usePolling,panels-*,styles/*}` 前端按域拆分（阶段 5）、`nai_contracts::identifiers` 与 `ui/night/timing.ts` 常量收口 + 只读 `status` 去写库 + `scripts/lib/workbench-harness.mjs` 12 脚本复用（阶段 6）。阶段 6 两项后续（2026-12-29）：`session_evidence` 只读动作零写入（12→0）、`StorySkill::open` 首开不落库、CSS 死选择器清理 205 行（构建样式 41.20→29.02 kB）。保留项：`V561*` 持久化类型、`adapters/storage-sqlite::v561` 模块名、`check-v561-p*` 真机脚本名、`%LOCALAPPDATA%\nai-v561` 数据根与 `v561_live_control.exe`（均按 ADR 0211 或 SQLite/跨 crate 接口约束保留）。
-- `scripts/contracts/*` 历史元门控表（`npm-scripts.mjs` 等）在当前仓库已漂移（`tests/contracts/npm-scripts.test.mjs` 基线即 5 失败，宿主 `xtask/src/registry.rs`/`engineering_checks` 不存在），未纳入本轮门控、未修改，重启需单独排期。
+- `scripts/contracts/*` 历史元门控表（`npm-scripts.mjs` 等）重启中（2026-12-29）：全量基线 **77 项失败 / 13 个套件**（`workflow` 8、`step-config` 5、`step-target` 4、`step-overlap` 9、`tier-payment` 9、`workflow-triggers` 2、`gate-coverage` 17、`npm-scripts` 5、`schema` 11；另 `doc-links`/`archived-proposal`/`spec-merge`/`xtask-commands` 已转绿）。已落地：内容层 `188c169`（89 链接 + 6 断链 + 18 条未定义引用认领 + 3 条归档台账 + `MAIN_SPEC_GAPS` 4 条）与命令面 `2d7ffc3`（`retired` 类别、`workbench_checks` 区域、行内 or-pattern 解析、19 条签名表）。剩余按 P1 步表 → P2 派生态 → P3 覆盖/可达性 → P4 脚本面 → P5 schema → P6 接入 `workbench_checks` 排期；未接入门控前不得宣称这些套件受门控保护；`tests/v561/*.test.cjs`（27 文件/71 项）仍在元门控扩展名域外。详见 [元门控重启报告](docs/reports/2026-12-29-v61-meta-gate-restart.md)。
 - 旧配置不迁移（阶段 1b）：`video-references.json`、`video-model-directory.json`、`live-portrait-selection.json` 与旧 `application`/`channel` 聊天草稿不再被读取；`v561_chat::save` 在旧文件无法解析时以「无当前设置」为比较基线，允许一次显式保存写回新格式（CAS 仍拒绝覆盖已有当前设置）。
 - WebView2 CDP 巡检偶发瞬态（2026-12-28 阶段 2 首次双宿主同跑时 policy trial `CDP timeout: Runtime.evaluate`、persona trial `Illegal invocation`，单跑 webview2 16/16 与重跑双宿主 32/32 clean）；未改运行代码，复跑即恢复，报告与读数如实记录。
 - 后台全仓 `grep` 会挂起（曾 2m17s），检索须用 Grep 工具或精确路径。

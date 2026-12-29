@@ -186,7 +186,7 @@ apps/workbench-desktop/src/commands/*.rs  // 薄适配：参数解码 → 调库
 - 抽公共脚本底座 `scripts/lib/workbench-harness.mjs`（静态服务、CDP/WebView2 启动、页面导航与断言工具），12 个巡检脚本改用；保留每个脚本独立的断言与证据输出。
 - 更新 `scripts/contracts/*` 元门控、`docs/development-plan.md`、`runbook`、`project-engineering-file.md` 与 ADR 索引。
 - 验收：以上每项独立提交；全量门控与双平台 CI 通过；性能项给出命令级测量。
-- 后续（2026-12-29 已落地）：读路径写库审计补齐 `session_evidence` 只读动作零写入与 `StorySkill::open` 不落库（报告 [2026-12-29 V6.1 读路径写库审计与 CSS 死选择器清理](../reports/2026-12-29-v61-workbench-read-path-and-css-cleanup.md)）；拆分后样式表清理 205 行死选择器与孤立 `@keyframes`，存活选择器级联顺序不变。`scripts/contracts/*` 历史元门控表仍单独排期。
+- 后续（2026-12-29 已落地）：读路径写库审计补齐 `session_evidence` 只读动作零写入与 `StorySkill::open` 不落库（报告 [2026-12-29 V6.1 读路径写库审计与 CSS 死选择器清理](../reports/2026-12-29-v61-workbench-read-path-and-css-cleanup.md)）；拆分后样式表清理 205 行死选择器与孤立 `@keyframes`，存活选择器级联顺序不变。`scripts/contracts/*` 历史元门控表重启已启动并完成第一切片（盘点 77 失败/13 套件；内容层 3 套件转绿；`xtask-commands` 18/0 重锚到 `workbench_checks`），剩余按 P1 步表 → P2 派生态 → P3 覆盖/可达性 → P4 脚本面 → P5 schema → P6 接线顺序在 [元门控重启报告](../reports/2026-12-29-v61-meta-gate-restart.md) 中排期。
 
 ## 6. 不能破坏的约束与验收口径
 
