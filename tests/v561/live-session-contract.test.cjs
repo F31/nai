@@ -19,8 +19,8 @@ test('session assembly rejects extra fields and invalid buffer limits',()=>{
  assert.equal(validate(config),true);
  for(const change of [{prefill_samples:0},{prefill_samples:96001},{apiKey:'unsupported'},{worker:''},{prepared_cache:{max_bytes:536870913,ttl_ms:1000}},{prepared_cache:{max_bytes:4194304,ttl_ms:0}},{tts_warmup_text:''},{tts_warmup_text:'  '},{tts_warmup_text:'字'.repeat(65)},{tts_warmup_text:null}])assert.equal(validate({...config,...change}),false);
  for(const prefetch_max_bytes of [0,536870913])assert.equal(validate({...config,prepared_cache:{...config.prepared_cache,prefetch_max_bytes}}),false);
- const llm={base_url:"https://example.invalid/v1",model:"model",api_key_ref:"keyring:nai/llm",deadline_ms:15000,max_answer_chars:32}; assert.equal(validate({...config,llm}),true);  assert.equal(validate({...config,llm:{...llm,max_output_tokens:2048}}),true);
- for(const change of [{api_key:"secret"},{base_url:"http://example.invalid"},{deadline_ms:15001},{max_answer_chars:0},{max_output_tokens:2049},{max_output_tokens:0}])assert.equal(validate({...config,llm:{...llm,...change}}),false);
+ const llm={base_url:"https://example.invalid/v1",model:"model",api_key_ref:"keyring:nai/llm",deadline_ms:15000,max_answer_chars:32}; assert.equal(validate({...config,llm}),true);  assert.equal(validate({...config,llm:{...llm,max_output_tokens:4096}}),true);
+for(const change of [{api_key:"secret"},{base_url:"http://example.invalid"},{deadline_ms:15001},{max_answer_chars:0},{max_output_tokens:4097},{max_output_tokens:0}])assert.equal(validate({...config,llm:{...llm,...change}}),false);
  const missing={...config};delete missing.tts_warmup_text;assert.equal(validate(missing),false);
 });
 

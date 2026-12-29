@@ -156,7 +156,7 @@ impl Config {
             return Err("LLM_MODEL_INVALID");
         }
         if !(100..=15000).contains(&self.deadline_ms)
-            || !(256..=2048).contains(&self.max_output_tokens.unwrap_or(256))
+            || !(256..=4096).contains(&self.max_output_tokens.unwrap_or(256))
             || (self._max_answer_chars != 0 && !(8..=128).contains(&self._max_answer_chars))
         {
             return Err("LLM_CONFIG_INVALID");
@@ -485,7 +485,7 @@ pub fn story_completion(
         .deadline_ms
         .min(op.remaining_ms().map_err(|_| "STORY_TIMEOUT")?);
     let key = config.read_credential()?;
-    let max_output_tokens = config.max_output_tokens.unwrap_or(2048);
+    let max_output_tokens = config.max_output_tokens.unwrap_or(4096);
     let result = nai_llm_openai::run_with_connect_budget(
         LlmWorkerRequest {
             task_id: "storytelling-skill".into(),
@@ -832,7 +832,7 @@ mod tests {
     }
 
     #[test]
-    fn config_accepts_story_output_budget_up_to_2048() {
+    fn config_accepts_story_output_budget_up_to_4096() {
         let mut cfg = Config {
             base_url: "https://example.invalid/v1".into(),
             model: "fixture".into(),
@@ -843,11 +843,11 @@ mod tests {
             max_output_tokens: None,
         };
         assert!(cfg.validate().is_ok());
-        for tokens in [256, 1024, 2048] {
+        for tokens in [256, 1024, 2048, 4096] {
             cfg.max_output_tokens = Some(tokens);
             assert_eq!(cfg.validate(), Ok(()));
         }
-        for tokens in [0, 255, 2049] {
+        for tokens in [0, 255, 4097] {
             cfg.max_output_tokens = Some(tokens);
             assert_eq!(cfg.validate(), Err("LLM_CONFIG_INVALID"));
         }

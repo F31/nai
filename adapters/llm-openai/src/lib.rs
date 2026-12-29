@@ -49,7 +49,7 @@ pub fn run_with_connect_budget(
         cancel,
         allow_loopback,
         connect_ms,
-        OutputLimit::AtMost(2048),
+        OutputLimit::AtMost(4096),
     )
 }
 enum OutputLimit {
@@ -136,7 +136,7 @@ mod tests {
     use super::*;
     #[test]
     fn live_generation_budget_is_bounded_and_legacy_budget_remains_fixed() {
-        for tokens in [0, 2049] {
+        for tokens in [0, 4097] {
             let mut r = request("https://example.invalid/v1".into());
             r.max_output_tokens = tokens;
             let result =
@@ -149,7 +149,7 @@ mod tests {
     }
     #[test]
     fn live_generation_sends_configured_budget_and_rejects_partial_response() {
-        for (tokens, truncated) in [(512, false), (512, true), (2048, false), (2048, true)] {
+        for (tokens, truncated) in [(512, false), (512, true), (4096, false), (4096, true)] {
             let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
             let url = format!("http://{}/v1", server.server_addr());
             let worker = std::thread::spawn(move || {

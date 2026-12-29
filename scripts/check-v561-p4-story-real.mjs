@@ -611,7 +611,7 @@ try {
   transcript.storyLlmLines = storyLlmLines;
   if (blocked) {
     assert('debug trace records the truncated model call behind the paragraph block',
-      storyLlmLines.some(line => line.includes('max_tokens=2048') && line.includes('error=RESPONSE_TRUNCATED')),
+      storyLlmLines.some(line => line.includes('max_tokens=4096') && line.includes('error=RESPONSE_TRUNCATED')),
       storyLlmLines);
   }
 

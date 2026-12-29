@@ -5,7 +5,7 @@
  "properties":{
   "avatar_config":{"type":"string","minLength":1,"maxLength":4096},
   "tts_config":{"type":"string","minLength":1,"maxLength":4096},
-  "llm":{"type":"object","additionalProperties":false,"required":["base_url","model","api_key_ref","deadline_ms","max_answer_chars"],"properties":{"base_url":{"type":"string","pattern":"^https://","minLength":1,"maxLength":2048},"model":{"type":"string","minLength":1,"maxLength":128},"api_key_ref":{"type":"string","minLength":1,"maxLength":400,"pattern":"^keyring:[^/]+/[^/]+$"},"deadline_ms":{"type":"integer","minimum":100,"maximum":15000},"max_answer_chars":{"type":"integer","minimum":8,"maximum":128},"max_output_tokens":{"type":"integer","minimum":256,"maximum":2048,"default":512}}},
+  "llm":{"type":"object","additionalProperties":false,"required":["base_url","model","api_key_ref","deadline_ms","max_answer_chars"],"properties":{"base_url":{"type":"string","pattern":"^https://","minLength":1,"maxLength":2048},"model":{"type":"string","minLength":1,"maxLength":128},"api_key_ref":{"type":"string","minLength":1,"maxLength":400,"pattern":"^keyring:[^/]+/[^/]+$"},"deadline_ms":{"type":"integer","minimum":100,"maximum":15000},"max_answer_chars":{"type":"integer","minimum":8,"maximum":128},"max_output_tokens":{"type":"integer","minimum":256,"maximum":4096,"default":512}}},
   "worker":{"type":"string","minLength":1,"maxLength":4096},
   "obs":{"type":"object","additionalProperties":false,"required":["ffmpeg","port","ready"],"properties":{
    "ffmpeg":{"type":"string","minLength":1,"maxLength":4096},
