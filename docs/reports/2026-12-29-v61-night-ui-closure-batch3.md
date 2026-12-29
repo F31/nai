@@ -36,3 +36,4 @@
 | `cargo xtask check --secrets` / `node scripts/check-v561-registry.mjs` / `git diff --check` | 4010 文件 0 命中 / 34 ACC 未改 / 0 差异错误 |
 
 本机 `cargo xtask check --profile workbench` 在 `nai-foundation-sqlite::v561::tests::rejects_symlink_escape_when_parent_exists` 因无 symlink 特权（`Os code 1314`）失败，为工程档案 §7 已记录的本地限制，CI unix 分支通过；此前的 23 契约套件、平台矩阵与 `tests/v561` 两条 glob 均已通过。
+- 双平台 CI（run `52509155775`，head `9849091`，含第二批 `c2708f1` 与第三批）：ubuntu-24.04 与 windows-latest 的 24 步全 `success`，含 step 12 `Workbench engineering scope`（96 项 V5.6.1 套件 + 23 契约 + 平台矩阵）、step 14/16 Windows 原生宿主与桌面构建冒烟、step 18 凭据扫描。

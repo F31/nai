@@ -27,4 +27,4 @@
 | `NAI_CONTRACT_PYTHON=… node --test tests/v561/*.test.cjs` | **71/71** |
 | `NAI_WEBVIEW2_EXTRA_ARGS=--no-sandbox node scripts/check-workbench-pages.mjs --host webview2` | **16/16 clean**，runtime exceptions 0，unsaved-leave guard / request ledger / skills state / policy trial / persona trial 全 `ok` |
 
-未改生产命令面/权限/契约/34 ACC；顶栏回填的真实宿主闭环与「恢复自动」按钮交互将在第三批完成后一并做全量页面、视口与双平台 CI 验证。
+未改生产命令面/权限/契约/34 ACC；顶栏回填的真实宿主闭环与「恢复自动」按钮交互已在 [第三批报告](2026-12-29-v61-night-ui-closure-batch3.md) 中以 WebView2 探针与双平台 CI（run `52509155775`）验证通过。
