@@ -78,3 +78,33 @@ A 的执行顺序按依赖图：**内容层 → 命令面（`xtask-commands`）�
 - 本轮未修改任何生产代码、命令名、权限、proto/OpenAPI、`tests/v561/registry.yaml` 与 34 ACC。
 - `tests/contracts/*` 的 9 个套件仍是**未接入门控**状态（基线如此），本轮只减少了失败面，未让 CI 因此变绿或变红；把它接入门控必须在全部转绿之后，否则会让现有双平台门控转红。
 - `schema.test.mjs` 的 `EACCES` 说明扫描域跨越了 gitignore 的构建缓存目录；修复时应收窄域而不是改权限，否则会把「未跟踪≠仓库事实」的旧漏洞放回来。
+
+## 6. 第二轮进度（P1–P4 完成，P5 已定位）
+
+### 6.1 已转绿套件
+
+| 套件 | 之前 | 现在 | 关键重锚 |
+| --- | --- | --- | --- |
+| `workflow` | 8 失败 | **14/14** | `WORKFLOW_STEPS` 重锚到现行 24 步；`Build workbench desktop frontend` 归 `infra`（不产生判定结论） |
+| `workflow-triggers` | 2 失败 | **15/15** | `SCHEMA_STEP` 常量跟随现行步名 `Check generated contracts` |
+| `step-config` | 5 失败 | **16/16** | 新增 `failure-step` 条件形状；诊断步不再要求 `continue-on-error`（现行 workflow 无容错步，且诊断步绑定失败路径） |
+| `step-target` | 4 失败 | **16/16** | 目标形状闭集增 `cargo` / `script`；`node <脚本>` 明确不是判定目标 |
+| `step-overlap` | 9 失败 | **12/12** | 覆盖类别 `gate/suite/cargo-test/non-test-target`；门控区域改 `workbench_checks` |
+| `tier-payment` | 9 失败 | **18/18** | `TEST_TIERS` 重定义为 `workbench`/`ci`；`ci` 兑付改为「具名 step 的 run → xtask dispatch → 模块」 |
+| `gate-coverage` | 17 失败 | **34/34** | `TEST_SUITES` 收敛为 4 个；删除 `--workspace` 覆盖模型，改为「suite 不得被单条门控命令完整覆盖（重复）」+「门控包名须为真实成员」；`docs/engineering.md` 预构建处方重锚到 `workbench_checks` 的 9 条测试步 |
+| `npm-scripts` | 5 失败 | **34/34** | `SCRIPT_DISPOSITIONS` 重锚到现行 11 个脚本（5 invoked / 6 orphan） |
+| `pending-registration` | 1 失败 | **11/11** | 站点数下限 16→6 跟随现行站点表 |
+
+未回归：`doc-links` 22/22、`archived-proposal` 3/3、`spec-merge` 6/6、`xtask-commands` 18/18、`workbench-source` / `foundation` / `preparation` / `publication` / `workbench-ci` 全绿。真实仓库 `reachabilityErrors` 0 错误（`tests/contracts/*` 与 `tests/v561/*` 共 56 个未接线文件已逐条登记到 `LOCALLY_UNREACHABLE` 台账并带理由，待 P6 接线后自清理）。
+
+### 6.2 P5 `schema` 现状
+
+已修复扫描域把 `target-windows/tool-cache` 读入导致的卡死/EACCES：`EXCLUDED_DIRS` 增加 `target-windows`、`target-check`（两者均在 `.gitignore` 中有据）。`schema.test.mjs` 从卡死变为 **29/39，剩 10 项**，全部是 V4.3 退役子系统的声明漂移，不是本轮重锚引入：
+
+- **OpenAPI 文档集**（22/23）：`schemas/openapi/cosyvoice-stream.yaml` 未进 `OPENAPI_DOCUMENTS`；`apiDocuments()` 今天返回 3 份（control/remote/workbench），测试期望仍是 2 份；`workbench.yaml`、`cosyvoice-stream.yaml` 均无 202 作业面。
+- **job-surface**（27/28/30/31/32）：`tests/job-surface.json` 缺 `workbench.yaml`/`cosyvoice-stream.yaml` 的空条目；`JOB_KINDS`/`JOB_HOSTS`/`JOB_BLOCKERS` 锚定的 `crates/nai-storage`、`crates/nai-control-api`、`crates/nai-upgrade-core` 已被退役删除，执行侧消费者 `crates/nai-control-api/src/tests.rs` 不存在。
+- **capability catalog**（9）：`schemas/catalog/capabilities.json` 已按工作台重写（仅 `workbench.*` 为 `frozen`，其余 32 项为 `draft`），测试仍钉旧的 `show.plan` 等 27 项与「6 个 draft」。
+- **schema 消费台账**（34）：18 个 `schemas/studio/*`、`schemas/config/upgrade-package.schema.json`、`schemas/tests/*` 无执行路径读取；需要按当前仓库事实决定「接消费者」或「具名例外」。
+- **配置 key 归因**（39）：`WIRED`/`UNWIRED` 台账仍按旧 runtime/backup/provider/upgrade-package 的 40 余个 key 登记，当前源码读取面与台账不匹配（含 `session_defaults.allow_auto_without_platform_grant` 标 wired 但无读点）。
+
+这 10 项不是判据实现问题，而是「退役子系统的契约是否保留」的决策：建议下一轮单独按子系统裁定（保留→重锚证据；退役→从判据域中显式移除并在报告登记），避免把退役声明伪装成现状。
