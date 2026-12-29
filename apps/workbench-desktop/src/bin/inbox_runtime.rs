@@ -801,22 +801,30 @@ impl LiveInbox {
         self.voice.as_ref().is_some_and(|voice| voice.status().busy)
     }
 
-    /// 独立安全动作：静音与接管各自只置对应标志，均立即撤权并停止当前出声。
+    /// 独立安全动作：静音与接管各自只置对应标志，均立即撤权并停止当前出声；
+    /// 恢复只解除两道安全闭锁，不伪造在途许可、不改动自动播报设置、不重启已停声音。
     pub(super) fn apply_safety(&mut self, action: LiveSafetyAction) -> LiveSafetyReceipt {
-        match action {
+        let stop_voice = match action {
             LiveSafetyAction::Mute => {
                 self.director.set_muted(true);
                 self.cancel_semantic();
                 self.automatic_voice = false;
+                true
             }
             LiveSafetyAction::Takeover => {
                 self.director.set_takeover(true);
                 self.auto_speak = false;
                 self.cancel_semantic();
                 self.automatic_voice = false;
+                true
             }
-        }
-        if let Some(voice) = self.voice.as_ref().filter(|voice| voice.status().busy) {
+            LiveSafetyAction::Resume => {
+                self.director.set_muted(false);
+                self.director.set_takeover(false);
+                false
+            }
+        };
+        if stop_voice && let Some(voice) = self.voice.as_ref().filter(|voice| voice.status().busy) {
             voice.stop();
         }
         self.safety_receipt()
@@ -1202,6 +1210,7 @@ impl LiveReview {
 pub(super) enum LiveSafetyAction {
     Mute,
     Takeover,
+    Resume,
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize)]

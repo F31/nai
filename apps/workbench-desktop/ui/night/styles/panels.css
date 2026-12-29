@@ -74,6 +74,8 @@ details summary { color: var(--v); }
 .headtools .safety { gap: 8px; }
 .headtools .safety button { white-space: nowrap; }
 .headtools .safety .mutedNow { background: #392327; border-color: transparent; color: #ff9698; }
+.headtools .safety .resume { background: #1d332b; border-color: #2f5748; color: #a8e6c8; }
+.headtools .safety .resume:hover { background: #254236; }
 .preview-note { margin: 10px 0 0; font-size: 12px; }
 /* modal / dialog layer */
 .modal-layer { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 16px; background: #050607ac; }

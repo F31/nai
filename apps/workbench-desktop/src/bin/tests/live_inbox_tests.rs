@@ -255,6 +255,41 @@ fn safety_mute_and_takeover_are_independent_and_revoke_active_permit() {
 }
 
 #[test]
+fn safety_resume_releases_both_latches_without_fabricating_a_permit() {
+    use super::*;
+    let mut inbox = LiveInbox::default();
+    // Narration avoids reply-spacing throttling so the post-resume grant check
+    // isolates the safety latches only.
+    let request = request_director_permit(&mut inbox, DirectorTask::Narration, false).unwrap();
+    let permit = inbox.director.commit_grant(director_now(), request).unwrap();
+
+    let receipt = inbox.apply_safety(LiveSafetyAction::Mute);
+    assert_eq!((receipt.muted, receipt.takeover), (true, false));
+    assert!(inbox.director.active_permit().is_none());
+    let receipt = inbox.apply_safety(LiveSafetyAction::Takeover);
+    assert_eq!((receipt.muted, receipt.takeover), (true, true));
+    assert!(matches!(
+        inbox.director.can_grant(director_now(), request),
+        Err(DirectorError::Muted)
+    ));
+
+    let receipt = inbox.apply_safety(LiveSafetyAction::Resume);
+    assert_eq!((receipt.muted, receipt.takeover), (false, false));
+    assert!(inbox.director.active_permit().is_none());
+    assert!(inbox.director.can_grant(director_now(), request).is_ok());
+    let resumed = inbox.director.commit_grant(director_now(), request).unwrap();
+    assert_ne!(resumed.id, permit.id);
+
+    // Resume is idempotent and never re-arms auto-speak or automatic voice.
+    inbox.auto_speak = false;
+    inbox.automatic_voice = false;
+    let receipt = inbox.apply_safety(LiveSafetyAction::Resume);
+    assert_eq!((receipt.muted, receipt.takeover), (false, false));
+    assert!(!inbox.auto_speak);
+    assert!(!inbox.automatic_voice);
+}
+
+#[test]
 fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
     let root = tempfile::tempdir().unwrap();
     let live = Live {

@@ -39,7 +39,16 @@ const visualErrors: Record<string, string> = {
 
 export type TrialResult = { answer: string; status: string; samples?: number; timing?: AuditionEvent['timing'] };
 export type LogEntry = { at: string; title: string; detail: string };
-export type SafetyState = { muted: boolean; takeover: boolean; notice: string; alert: boolean; busy: boolean };
+export type SafetyState = {
+    muted: boolean;
+    takeover: boolean;
+    autoSpeak?: boolean;
+    smartReview?: boolean;
+    notice: string;
+    alert: boolean;
+    busy: boolean;
+};
+export type SafetyAction = 'mute' | 'takeover' | 'resume';
 
 export type NightSession = {
     view: Event;
@@ -75,7 +84,7 @@ export type NightSession = {
     checkingSetup: boolean;
     checkSetup: () => Promise<void>;
     safety: SafetyState;
-    applySafety: (action: 'mute' | 'takeover') => Promise<void>;
+    applySafety: (action: SafetyAction) => Promise<void>;
     applySafetyEnd: () => Promise<void>;
     audioFallback: string;
     obs: boolean;
@@ -155,7 +164,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
     const alive = useRef(true), ticket = useRef(0);
     const oneClickRef = useRef(false), oneClickText = useRef('');
     const loop = useRef<{ text: string; after: bigint } | null>(null);
-    const safetyActionRef = useRef<(action: 'mute' | 'takeover') => Promise<void>>(async () => {});
+    const safetyActionRef = useRef<(action: SafetyAction) => Promise<void>>(async () => {});
 
     function setError(value: string) { setErrorText(value); }
     function setScript(value: string) {
@@ -230,6 +239,25 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
     }
 
     usePolling(refresh, { intervalMs: TIMING.liveStatus });
+    // Backfill safety latches from the host inbox status, so a mute/takeover
+    // triggered elsewhere (or before this page mounted) is never shown as clear.
+    async function refreshSafetyStatus() {
+        if (!native || !alive.current) return;
+        try {
+            const status = await invoke<{muted?: boolean; takeover?: boolean; auto_speak?: boolean; smart_review?: boolean}>('live_inbox', {action: 'status'});
+            if (!alive.current) return;
+            setSafetyState(prev => ({
+                ...prev,
+                muted: status.muted === true,
+                takeover: status.takeover === true,
+                autoSpeak: status.auto_speak === true,
+                smartReview: status.smart_review === true,
+            }));
+        } catch {
+            // Transient BUSY / timeout: keep the last observed receipt.
+        }
+    }
+    usePolling(refreshSafetyStatus, { intervalMs: TIMING.safetyStatus });
     useEffect(() => {
         alive.current = true;
         void updateVisual({ action: 'read' });
@@ -291,8 +319,8 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         if (started) { setPreparedText(nextScript); void refresh(); }
     }
 
-    async function applySafety(action: 'mute' | 'takeover') {
-        const label = action === 'mute' ? '静音' : '接管';
+    async function applySafety(action: SafetyAction) {
+        const label = action === 'mute' ? '静音' : action === 'takeover' ? '接管' : '恢复自动';
         if (!native) {
             setSafetyState(prev => ({ ...prev, busy: false, alert: true, notice: `未收到${label}回执，状态未知。` }));
             return;
@@ -300,14 +328,22 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         setSafetyState(prev => ({ ...prev, busy: true, alert: false, notice: `正在执行${label}…` }));
         try {
             const receipt = await safetyInvoke(native.core.invoke<{ muted: boolean; takeover: boolean }>('live_safety', { action }));
-            setSafetyState({
+            const autoOn = !receipt.muted && !receipt.takeover
+                && safetyState.autoSpeak === true && safetyState.smartReview === true;
+            setSafetyState(prev => ({
+                ...prev,
                 muted: receipt.muted, takeover: receipt.takeover, busy: false, alert: false,
                 notice: action === 'mute'
-                    ? '已静音：输出已停止，自动播报暂停；恢复请重新开启自动回复。'
-                    : '已接管：自动播报暂停，由人工接管。',
-            });
-            pushLog(label, action === 'mute' ? '输出已静音' : '人工接管');
+                    ? '已静音：输出已停止，自动播报暂停；点击「恢复自动」可解除静音与接管。'
+                    : action === 'takeover'
+                        ? '已接管：自动播报暂停，由人工接管；点击「恢复自动」可解除静音与接管。'
+                        : autoOn
+                            ? '已解除静音与人工接管，自动播报继续。'
+                            : '已解除静音与人工接管；自动播报未开启，可在「实时互动」重新开启。',
+            }));
+            pushLog(label, action === 'mute' ? '输出已静音' : action === 'takeover' ? '人工接管' : '解除安全闭锁');
             await refresh();
+            await refreshSafetyStatus();
         } catch (reason) {
             setSafetyState(prev => ({
                 ...prev, busy: false, alert: true,

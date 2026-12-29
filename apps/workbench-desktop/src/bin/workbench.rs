@@ -959,7 +959,10 @@ fn live_safety(
         let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
         inbox.apply_safety(action)
     };
-    if let Ok(c) = controller(&live) && c.status().busy {
+    if let Ok(c) = controller(&live)
+        && !matches!(action, LiveSafetyAction::Resume)
+        && c.status().busy
+    {
         c.stop();
     }
     Ok(receipt)

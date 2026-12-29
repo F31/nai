@@ -138,8 +138,13 @@ export function LiveDesk() {
                                 <button className="insertBtn" disabled={!native} onClick={() => setModal('insert')} title="互动提问与插播">
                                     <Icon name="mic" /><span>插播</span>
                                 </button>
+                                {(mutedNow || s.safety.takeover) && <button className="plain" disabled={!native || s.safety.busy}
+                                    aria-label="恢复自动" title="解除静音与人工接管"
+                                    onClick={() => void s.applySafety('resume')}>
+                                    <Icon name="play" />
+                                </button>}
                                 <button className="plain" disabled={!native || s.safety.busy || mutedNow}
-                                    aria-label={mutedNow ? '已静音' : '紧急静音'} title={mutedNow ? '已静音：需结束本场后重新开播才恢复输出' : '紧急静音（键盘 Alt+M）'}
+                                    aria-label={mutedNow ? '已静音' : '紧急静音'} title={mutedNow ? '已静音：点击「恢复自动」解除静音' : '紧急静音（键盘 Alt+M）'}
                                     onClick={() => void s.applySafety('mute')}>
                                     <Icon name={mutedNow ? 'mute' : 'sound'} />
                                 </button>

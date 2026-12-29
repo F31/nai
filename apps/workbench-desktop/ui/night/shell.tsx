@@ -163,8 +163,12 @@ function Shell() {
                     </button>
                     <i className="rule" />
                     <div className="row safety" role="group" aria-label="安全控制">
+                        {(s.safety.muted || s.safety.takeover) && <button className="resume" title="解除静音与人工接管"
+                            disabled={!native || s.safety.busy} onClick={() => void s.applySafety('resume')}>
+                            <Icon name="play" />恢复自动
+                        </button>}
                         <button className={s.safety.muted ? 'mutedNow' : ''} title="立即静音（键盘 Alt+M）"
-                            disabled={!native || s.safety.busy} onClick={() => void s.applySafety('mute')}>
+                            disabled={!native || s.safety.busy || s.safety.muted} onClick={() => void s.applySafety('mute')}>
                             <Icon name="mute" />静音
                         </button>
                         <button className="take" title="人工接管"
