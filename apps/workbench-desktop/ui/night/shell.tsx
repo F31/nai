@@ -213,18 +213,25 @@ function Shell() {
         </Modal>}
         {modal === 'guide' && <Modal title="体验指南" onClose={() => setModal(null)}>
             <p className="hint">本工作台按夜航原型重构：左侧六入口（场控 / 方案 / 智能体 / 内容 / 复盘 / 设置）共 16 页，直播工作台为舞台、自主导演、实时互动三栏。</p>
-            <p className="hint">执行仍以 V5.6.1 单引擎为基线：语音服务或数字人不可用时如实显示未准备；原型里的模拟弹幕、剧情投票与模型任务路由尚未接入本机引擎，界面不提供假数据。</p>
-            <p className="hint">安全键「静音 / 接管 / 结束」常驻顶栏，键盘 Alt+M 可随时静音。</p>
+            <p className="hint">执行仍以 V5.6.1 单引擎为基线：语音服务或数字人不可用时如实显示未准备；本机已接入弹幕桥订阅与 HTTP 入站、授权内容库轮播与故事分支投票，按用途的模型任务路由尚未接入，界面只显示真实回执，不提供假数据。</p>
+            <p className="hint">安全键「静音 / 接管 / 结束 / 恢复自动」常驻顶栏，键盘 Alt+M 可随时静音。</p>
         </Modal>}
-        {modal === 'notices' && <Modal title="通知" onClose={() => setModal(null)}>
-            <p className="hint">本机运行状态：{s.sayState}</p>
-            {s.setupIssues && s.setupIssues.length > 0 && <div>
-                <h2>待处理的本机依赖</h2>
-                <ul>{s.setupIssues.map(code => <li key={code}>{message(code)}</li>)}</ul>
-            </div>}
+        {modal === 'notices' && <Modal title="通知中心" onClose={() => setModal(null)} footer={<>
+            <button onClick={() => go(15)}>查看运行记录</button>
+            <button className="solid" onClick={() => setModal(null)}>知道了</button>
+        </>}>
+            <p className="hint">仅汇总本机真实状态与回执，不生成模拟通知。</p>
+            <div className="between line"><div className="grow">当前状态</div><Tag tone="vio">{s.sayState}</Tag></div>
+            <ul>
+                <li>安全闭锁：{s.safety.muted ? '已静音' : '未静音'} · {s.safety.takeover ? '人工接管' : '未接管'} · 自动播报{s.safety.autoSpeak ? '已开启' : '未开启'}</li>
+                {s.setupIssues && s.setupIssues.length > 0 && <li>待处理本机依赖：{s.setupIssues.map(code => message(code)).join('；')}</li>}
+            </ul>
             {s.error && <p role="alert" className="banner alert">{s.error}</p>}
-            {!s.error && s.safety.notice && <p className="hint">{s.safety.notice}</p>}
-            {!s.error && !s.safety.notice && <p className="hint">暂无新的异常通知。</p>}
+            {s.safety.notice && <p role={safetyAlert ? 'alert' : 'status'} className={safetyAlert ? 'banner alert' : 'banner'}>{s.safety.notice}</p>}
+            <h3>最近操作与回执（{s.logs.length}）</h3>
+            {s.logs.length === 0
+                ? <p className="hint">暂无本机操作回执。</p>
+                : <ul>{s.logs.slice(0, 12).map((entry, index) => <li key={index}>{entry.at} · {entry.title}：{entry.detail}</li>)}</ul>}
         </Modal>}
         {modal === 'overview' && <Modal title="本场概览" onClose={() => setModal(null)}>
             <div className="between line"><div className="grow">当前状态</div><Tag tone="vio">{s.sayState}</Tag></div>

@@ -132,8 +132,9 @@ export function KnowledgeImport() {
         {feedback && <p role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
     </section>;
 }
-export function SavedScene({script, disabled, apply}: {
+export function SavedScene({script, disabled, apply, onBaseline}: {
     script: string; disabled: boolean; apply: (script: string, started: boolean) => void;
+    onBaseline?: (script: string, slot: number, title: string) => void;
 }) {
     type Scene = {slot: number; title: string};
     type Response = {scenes: Scene[]; selected: number | null; draft: {title: string; script: string} | null};
@@ -165,6 +166,7 @@ export function SavedScene({script, disabled, apply}: {
             setSlot(selected);
             setTitle(draft.title);
             setScenes(items => [...items.filter(item => item.slot !== selected), {slot: selected, title: draft.title}].sort((a, b) => a.slot - b.slot));
+            onBaseline?.(action === 'save' ? script : draft.script, selected, draft.title);
             if (action !== 'save') apply(draft.script, action === 'start');
             setFeedback(action === 'save' ? '场次已保存。' : action === 'copy' ? '副本已保存，可以独立编辑。' : action === 'read' ? '已读取保存的讲稿。' : '');
         } catch (code) {

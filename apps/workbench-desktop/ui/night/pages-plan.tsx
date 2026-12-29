@@ -1,8 +1,10 @@
 // Pages 1, 3, 4, 11, 12 of the V6.1 night studio.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { invoke } from './api';
+import { message } from './core';
 import { useSession } from './session';
 import { useGo, type PageFocus } from './nav';
-import { useLeave } from './guard';
+import { useDraftGuard, useLeave } from './guard';
 import { Card, Choice, Icon, Line, Modal, Note, PageTitle, Tabs, Tag } from './ui';
 import { ConversationSettings, GiftThanksSettings, SavedScene, SevenDomainMemoryPanel, UnattendedSafetyPanel } from './panels';
 import { PolicyTrial } from './policy-trial';
@@ -13,6 +15,20 @@ export function PlanPage() {
     const lines = s.segments;
     const busy = s.view.busy || s.looping;
     const [edit, setEdit] = useState<{index: number; text: string} | null>(null);
+    const [baseline, setBaseline] = useState(s.script);
+    const savedScene = useRef({slot: 0, title: '本场方案'});
+    const scriptDirty = s.script !== baseline;
+    useDraftGuard('直播方案讲稿', scriptDirty, async () => {
+        try {
+            const slot = savedScene.current.slot || 1;
+            const title = savedScene.current.title.trim() || '本场方案';
+            await invoke('local_scene', {request: {action: 'save', slot, title, script: s.script}});
+            setBaseline(s.script);
+            return {ok: true};
+        } catch (reason) {
+            return {ok: false, error: `讲稿保存失败（${message(reason)}），尚未离开。`};
+        }
+    });
 
     function writeLines(next: string[]) {
         s.setScript(next.length ? next.join('\n') : '');
@@ -43,6 +59,7 @@ export function PlanPage() {
     }
     return <>
         <PageTitle title="直播方案" actions={<>
+            {scriptDirty && <Tag tone="vio">讲稿未保存</Tag>}
             <button className="solid" onClick={() => go(2)}><Icon name="play" />私有彩排</button>
             <button onClick={() => go(0)}>进入场控</button>
         </>} />
@@ -56,7 +73,9 @@ export function PlanPage() {
                     <Note>每一行是一段讲解稿；节目单与播控联动，播放时整段准备后再连续播报。</Note>
                 </Card>
                 <Card title="保存场次">
-                    <SavedScene script={s.script} disabled={busy} apply={s.applyScene} />
+                    <SavedScene script={s.script} disabled={busy} apply={s.applyScene}
+                        onBaseline={(script, slot, title) => { setBaseline(script); savedScene.current = {slot, title}; }} />
+                    {scriptDirty && <Note>当前讲稿与已保存场次不同；离开本页时会提示保存或放弃。</Note>}
                 </Card>
             </div>
             <div className="col">
