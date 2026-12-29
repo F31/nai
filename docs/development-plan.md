@@ -1,3 +1,7 @@
+## 2026-12-30 V6.1 P4 路径 C：隔离模型替换真机验证（仍未闭环）
+
+在不动用户默认模型库、不绕过凭据体系的前提下，以 `vault::open_model_key` / `seal_model_key` 按新模型 AAD 重封到隔离 `--model-db` 种子库（[报告](reports/2026-12-30-v61-p4-model-substitution-verdict.md)）：`agnes-3.0-flash` 5 句 `char_lens=[50,48,44,49,48]` 句长全部达标但段落 239 字 ≈ 15 秒 < 20 秒下限（`STORY_PARAGRAPH_OUT_OF_RANGE`），强化结构化字数要求后波动到 183 字；`agnes-3.0-pro` 返回 `HTTP_403`（当前 key 无权限）；`agnes-2.5-flash` 则稳定 5 句 × 30–36 字低于 48 字/句下限。三模型均已消除 `RESPONSE_TRUNCATED`，但在不放宽 3–8 秒/句、20–40 秒/段、16 字/秒判据下无法稳定闭环 2.3/2.4，34 ACC 保持 `2 passed / 1 blocked / 31 pending`。
+
 ## 2026-12-30 V6.1 P4 路径 B：关闭思考模式解除截断，暴露句长遵循不足
 
 按用户授权落地 [路径 B 报告](reports/2026-12-30-v61-p4-path-b-disable-thinking.md)：Agnes 官方 OpenAI 兼容接口以 `chat_template_kwargs.enable_thinking` 控制思考，故 `LlmWorkerRequest` 增 `disable_thinking=10`（Rust/TS/C++ 绑定同步），仅故事段落请求注入 `{"enable_thinking": false}`；段落提示词强化数组结构并新增确定性切句归一化，句长/段时间判据不放宽。真机 `generate-paragraph` 从 `RESPONSE_TRUNCATED`（4096 顶满、text_len=0）转为真实生成 485–533 字节正文（`out_tokens≈110–126`），但输出稳定为 5 句 × 30–36 字，低于真机基线 48 字/句下限，判为 `STORY_SENTENCE_OUT_OF_RANGE`。**2.3/2.4 仍未闭环**，34 ACC 保持 `2 passed / 1 blocked / 31 pending`；下一步需授权调整口播时长口径、换用长度遵循更强的模型，或转 ④ ACC 点验。离线读数：schema 无漂移、宿主 72/72、适配器 30+17、契约+平台 306/306、V5.6.1 97/97、架构守卫 670 保留项、OpenSpec 207/207、凭据扫描 0 命中。

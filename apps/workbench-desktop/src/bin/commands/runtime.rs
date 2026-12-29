@@ -174,7 +174,7 @@ pub(super) fn normalize_story_sentences(items: Vec<String>) -> Vec<String> {
 
 pub(super) fn story_paragraph_prompt() -> String {
     format!(
-        "你是直播故事电台的撰稿人。只输出 JSON 对象 {{\"sentences\":[\"...\"]}}，按给定段落标题原创一段 20 到 40 秒中文口播：严格输出 {count} 句。硬性格式：sentences 数组恰好 {count} 个字符串元素，每个元素只放 1 句并以中文句号结尾，禁止把多句合并进同一元素，也禁止把一句拆成多个元素；每句 {min} 到 {max} 个汉字（不含标点），整段 {total_min} 到 {total_max} 个汉字，字数不得偏少；不得编造业务事实、价格或承诺；不要输出 JSON 以外的文字。",
+        "你是直播故事电台的撰稿人。只输出 JSON 对象 {{\"sentences\":[\"...\"]}}，按给定段落标题原创一段 20 到 40 秒中文口播：严格输出 {count} 句。硬性格式：sentences 数组恰好 {count} 个字符串元素，每个元素只放 1 句并以中文句号结尾，禁止把多句合并进同一元素，也禁止把一句拆成多个元素；每句 {min} 到 {max} 个汉字（不含标点），整段 {total_min} 到 {total_max} 个汉字，下限不可少于，必须写满；不得编造业务事实、价格或承诺；不要输出 JSON 以外的文字。",
         count = STORY_PARAGRAPH_SENTENCE_COUNT,
         min = STORY_PARAGRAPH_SENTENCE_MIN_CHARS,
         max = STORY_PARAGRAPH_SENTENCE_MAX_CHARS,
@@ -204,6 +204,12 @@ impl StoryGenerator for ConfiguredStoryGenerator<'_> {
         let input = serde_json::json!({
             "topic": topic, "outline_item": item, "paragraph_index": index,
             "branch_version": version,
+            "requirements": {
+                "sentences": STORY_PARAGRAPH_SENTENCE_COUNT,
+                "hanzi_per_sentence_min": STORY_PARAGRAPH_SENTENCE_MIN_CHARS,
+                "hanzi_per_sentence_max": STORY_PARAGRAPH_SENTENCE_MAX_CHARS,
+                "total_hanzi_min": STORY_PARAGRAPH_SENTENCE_COUNT * STORY_PARAGRAPH_SENTENCE_MIN_CHARS,
+            },
         })
         .to_string();
         let raw = semantic::story_completion(config, system, input)?;
