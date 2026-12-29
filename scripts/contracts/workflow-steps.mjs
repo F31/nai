@@ -3,12 +3,12 @@ import {reasonPaymentErrors} from './cause-payment.mjs';
 
 /// CI 工作流的**文件层 + 步层**闭世界。
 ///
-/// 为什么需要它：`cargo xtask check --profile full`（本机门控）与
+/// 为什么需要它：`cargo xtask check --profile workbench`（本机门控）与
 /// `.github/workflows/foundation.yml`（CI）是判定的两个执行入口，而**后者多跑**若干判定步
-/// ——`schema --check`、8 个 `cargo xtask test --suite …`（含 Linux-only 的 `contracts` 套件）、
-/// 含 `descriptor.test.mjs` 的契约步、`pnpm spec:validate`、`openspec validate --archived`。
-/// 这个集合**没有任何在册台账**：它只出现在注释里（`tests/contracts/schema.test.mjs` 里那句
-/// 「本地门控从不读它」是一句**解释**，不是判据）。
+/// ——`schema --check`、`test --suite contracts`（Linux-only）、两条 Windows 专属判定步
+/// （`Windows native engine and host`、`Windows independent desktop build and smoke`）、
+/// `pnpm spec:validate`、`check --secrets`。这个集合**没有任何在册台账**：它只出现在注释里
+/// （`tests/contracts/schema.test.mjs` 里那句「本地门控从不读它」是一句**解释**，不是判据）。
 ///
 /// 实测（W95 两个探针，改前/改后都真跑）：
 /// - 往 workflow 插一个 step ⇒ 本机 3 套件（schema 30 / platform 22 / registry 52）**全绿、零信号**；
@@ -35,7 +35,7 @@ export const WORKFLOW_FILES = ['.github/workflows/foundation.yml'];
 
 /// **步的类别**。闭集，理由与 `DISPOSITIONS`／`TEST_TIERS` 一致：让「这一步在哪儿跑」可判定。
 /// - `infra`：环境/工具链准备，**不产生判定结论**；
-/// - `local`：本机门控（`check --profile full`）**同样执行**它的判定面；
+/// - `local`：本机门控（`check --profile workbench`）**同样执行**它的判定面；
 /// - `ci-only`：**只有 CI** 执行——删掉它，判定面**静默消失**；
 /// - `diagnostic`：仅在失败时跑的诊断通道，**不产生独立判定**。
 export const STEP_KINDS = ['infra', 'local', 'ci-only', 'diagnostic'];
@@ -87,14 +87,19 @@ export const CI_ONLY_REASON_PAYMENTS = {
         marker: 'needs protoc, so these belong to the contracts suite',
         why: '那个测试直接解码生成物（`target/contracts/descriptor.bin`）⇒ 它要 protoc 与编译产物，MUST NOT 进本机门控（同一段注释还写明「静态的那一半留在 schema.test.mjs」）',
       },
+      {
+        file: 'xtask/src/schema.rs',
+        marker: 'generation requires exactly protoc 3.21.12',
+        why: '`Check generated contracts` 走 `schema --check`，而 `generate` 在入口处硬校验 protoc 3.21.12 ⇒ 本机没有该版本时这条判定跑不了；凭据指向执行体的版本校验，不是 workflow 里装 protoc 那一步',
+      },
     ],
   },
   'platform-toolchain': {
     evidence: [
       {
         file: 'xtask/src/schema.rs',
-        marker: '"tests/contracts/cpp"',
-        why: '该套件要 `cmake` 构建 `tests/contracts/cpp` 里的 C++ 往返夹具 ⇒ 需要 Linux C++ 工具链；凭据指向**执行体**，不是 workflow 里那个装 protobuf 运行时的步（后者是被审宿主的另一条目）',
+        marker: '"tests/contracts/workbench-cpp"',
+        why: '`test --suite contracts` 用 `cmake` 构建 `tests/contracts/workbench-cpp` 的 C++ 往返夹具 ⇒ 需要 Linux C++ 工具链；其余 `platform-toolchain` 步（两条 Windows 判定步）同样由平台专属条件兑付',
       },
     ],
   },
@@ -160,90 +165,133 @@ export const WORKFLOW_STEPS = [
   {host: '.github/workflows/foundation.yml', identity: 'Install pinned Rust', kind: 'infra'},
   {
     host: '.github/workflows/foundation.yml',
-    identity: 'Install frontend and OpenSpec dependencies',
+    // `Install dependencies`（`pnpm install --frozen-lockfile`）是环境准备：`JUDGE_COMMAND_SHAPES`
+    // 的 pnpm 规则带 `(?!install\b)`，`targetsOf` 同样跳过 `pnpm install`。
+    identity: 'Install dependencies',
     kind: 'infra',
   },
   {
     host: '.github/workflows/foundation.yml',
-    identity: 'Install protoc (upstream v21.12 is libprotoc 3.21.12)',
+    // `uses: arduino/setup-protoc@v3` 装 protoc 21.12（libprotoc 3.21.12）；是下一步
+    // `schema --check` 的工具链前提，本身不产生判定。
+    identity: 'Install protoc',
     kind: 'infra',
   },
   {
     host: '.github/workflows/foundation.yml',
-    identity: 'Install Linux C++ protobuf runtime',
+    // `if: runner.os == 'Linux'` 装 libprotobuf-dev；平台条件由 W100（`step-config`）判。
+    identity: 'Install Linux protobuf runtime',
     kind: 'infra',
   },
   {
     host: '.github/workflows/foundation.yml',
-    identity: 'Check generated contracts without modifying consumers',
+    // `cargo xtask schema --check`：`generate` 在入口处硬校验 protoc 3.21.12
+    // （`xtask/src/schema.rs`）⇒ 本机没有该版本时跑不了；与 `Build TypeScript contracts`
+    // 同属「编译/生成产物的前提超出本机门控」。
+    identity: 'Check generated contracts',
     kind: 'ci-only',
-    // W108：原为 `host-subprocess`。该成因是**宿主事实**（能不能派生子进程），宿主瞬态 MUST NOT
-    // 成为判定输入（铁律二），因此它**不可能有凭据**、已从闭集逐出。此处按**今日实测的**事实
-    // 重归类：这条命令要 `protoc` 3.21.12（`xtask/src/schema.rs:207-217` 硬校验），与
-    // `Validate schemas and API contract` 同因。⚠️ 这个理由**不随宿主变化**。
     reason: 'compiled-artifact',
     target: [{shape: 'xtask', value: 'schema --check'}],
   },
   {
     host: '.github/workflows/foundation.yml',
-    identity: 'Complete engineering foundation (portable steps + frontend workspace)',
+    // `pnpm --filter @nai/contracts build`：本机 `workbench_checks` 经 `scripts/workbench-frontend.mjs`
+    // 编译同一份 TS 契约，但该 pnpm 脚本本身没有接进 profile；作为判定步登记的是**它这条命令**
+    // 的目标绑定（`step-target` 双向对账），不是「本机也跑它」的 `local` 声明。
+    identity: 'Build TypeScript contracts',
+    kind: 'ci-only',
+    reason: 'not-in-profile',
+    target: [{shape: 'pnpm', value: '--filter @nai/contracts build'}],
+  },
+  {
+    host: '.github/workflows/foundation.yml',
+    // `python -m venv` + `pip install protobuf numpy soxr` + 写 `GITHUB_ENV`：给
+    // `NAI_AVATAR_PYTHON` 准备解释器，不产生判定。
+    identity: 'Prepare studio avatar transport interpreter',
+    kind: 'infra',
+  },
+  {
+    host: '.github/workflows/foundation.yml',
+    // 唯一幸存的全平台 `local` 步：`workbench_checks` 的入口签名逐字在 `xtask/src/lib.rs`。
+    identity: 'Workbench engineering scope',
     kind: 'local',
-    localEvidence: {file: 'xtask/src/lib.rs', marker: '["check", "--profile", "full"]'},
-    target: [{shape: 'xtask', value: 'check --profile full'}],
+    localEvidence: {file: 'xtask/src/lib.rs', marker: '["check", "--profile", "workbench"]'},
+    target: [{shape: 'xtask', value: 'check --profile workbench'}],
   },
   {
     host: '.github/workflows/foundation.yml',
-    identity: 'Publish the gate failure summary as annotations',
-    kind: 'diagnostic',
-  },
-  {
-    host: '.github/workflows/foundation.yml',
-    // W130：诊断产物的凭据扫描。本机**能**跑这条命令（`secrets::check(root)` 就在
-    // `["check", "--secrets"]` 那条 arm 里），但它判定的**产物**只由前序步的 `tee` 产生
-    // ⇒ 本机跑它是空洞的：扫描域为空，报「通过」等于什么都没说。
-    identity: 'Scan the diagnostic artifacts for credential material (W130)',
-    kind: 'ci-only',
-    reason: 'ci-produced-artifact',
-    target: [{shape: 'xtask', value: 'check --secrets'}],
-  },
-  {
-    host: '.github/workflows/foundation.yml',
-    // W134：这里原有 7 条 `test --suite …` 步（storage / kernel / hosts / session / scheduler /
-    // provider / knowledge）。它们的包集全部包含在 `check --profile full` 里
-    // （`engineering_checks` 的 `cargo test --workspace --exclude <harness>`）⇒ 每个平台腿上
-    // 都在跑第二遍同一批测试。删掉它们**不损失判定**，覆盖仍由门控步提供；
-    // 而这个关系现在由 `tests/contracts/step-overlap.test.mjs` 判着（两两覆盖包含 ⇒ 红）。
-    // ⚠️ 这条注释是**记录**，不是判据：真正的守卫在 `scripts/contracts/step-overlap.mjs`。
-    //
-    // 混合步：`schema.test.mjs` 本机跑，`descriptor.test.mjs` 只有 CI 跑（要编译产物）。
-    // 只要有**未被本机覆盖的成分**就归 `ci-only`——保守方向，安全（W92：假阳性与假阴性不对称）。
-    identity: 'Validate schemas and API contract',
-    kind: 'ci-only',
-    reason: 'compiled-artifact',
-    target: [
-      {shape: 'node-test', value: '--test tests/contracts/schema.test.mjs tests/contracts/descriptor.test.mjs'},
-    ],
-  },
-  {
-    host: '.github/workflows/foundation.yml',
-    identity: 'Full three-language contract suite (Linux C++ toolchain)',
+    // `if: runner.os == 'Linux'`：C++ 往返夹具（`tests/contracts/workbench-cpp`）需要
+    // Linux C++ 工具链；平台限制由 W100 与成因 `platform-toolchain` 双向兑付。
+    identity: 'Three-language contract interoperability',
     kind: 'ci-only',
     reason: 'platform-toolchain',
     target: [{shape: 'xtask', value: 'test --suite contracts'}],
   },
   {
     host: '.github/workflows/foundation.yml',
-    identity: 'pnpm spec:validate',
+    // `if: runner.os == 'Windows'`：`cargo build` 两个引擎 + `cargo test -p nai-workbench-host`。
+    // 两条 `cargo` 命令都是判定/产物目标（`step-target` 的 `cargo` 形状按 shell 段界逐条解析）。
+    identity: 'Windows native engine and host',
+    kind: 'ci-only',
+    reason: 'platform-toolchain',
+    target: [
+      {shape: 'cargo', value: 'build -p nai-workbench-engine -p nai-public-output-keeper --locked'},
+      {shape: 'cargo', value: 'test -p nai-workbench-host --locked --tests -- --test-threads=1'},
+    ],
+  },
+  {
+    host: '.github/workflows/foundation.yml',
+    // `if: runner.os == 'Windows'`：`node scripts/build-workbench-ui.mjs` 生成
+    // `target-windows/workbench-ui`（桌面 crate 编译前提，CI 专属）。
+    identity: 'Build workbench desktop frontend',
+    kind: 'ci-only',
+    reason: 'platform-toolchain',
+    target: [{shape: 'node-script', value: 'scripts/build-workbench-ui.mjs'}],
+  },
+  {
+    host: '.github/workflows/foundation.yml',
+    // `if: runner.os == 'Windows'`：`cargo build --manifest-path apps/workbench-desktop/Cargo.toml`
+    // 后由 `./scripts/test-workbench-desktop.ps1` 拉起桌面冒烟；两条目标都由 `step-target` 对账。
+    identity: 'Windows independent desktop build and smoke',
+    kind: 'ci-only',
+    reason: 'platform-toolchain',
+    target: [
+      {shape: 'cargo', value: 'build --manifest-path apps/workbench-desktop/Cargo.toml --locked'},
+      {
+        shape: 'script',
+        value:
+          "./scripts/test-workbench-desktop.ps1 -Desktop (Join-Path $pwd 'target-windows/build/debug/nai-workbench.exe') -Engine (Join-Path $pwd 'target-windows/build/debug/nai-workbench-engine.exe') -Foundation (Join-Path $pwd 'target-windows/build/debug/nai-foundation-engine.exe')",
+      },
+    ],
+  },
+  {
+    host: '.github/workflows/foundation.yml',
+    // `pnpm spec:validate`：脚本真实存在、能跑，只是没接进 `check --profile workbench`。
+    identity: 'OpenSpec validation',
     kind: 'ci-only',
     reason: 'not-in-profile',
     target: [{shape: 'pnpm', value: 'spec:validate'}],
   },
   {
     host: '.github/workflows/foundation.yml',
-    identity: 'pnpm exec openspec validate --archived --no-interactive',
+    // `if: always()`：`cargo xtask check --secrets` 扫的是前序步 `tee` 落盘的
+    // `.nai-diagnostics/nai-gate.log` ⇒ 本机跑它是空洞的（扫描域为空）。
+    identity: 'Scan repository and diagnostics',
     kind: 'ci-only',
-    reason: 'not-in-profile',
-    target: [{shape: 'pnpm', value: 'exec openspec validate --archived --no-interactive'}],
+    reason: 'ci-produced-artifact',
+    target: [{shape: 'xtask', value: 'check --secrets'}],
+  },
+  {
+    host: '.github/workflows/foundation.yml',
+    // `if: failure() && steps.gate.outcome == 'failure'`：把门控日志尾部转成注释。
+    identity: 'Surface engineering gate failure',
+    kind: 'diagnostic',
+  },
+  {
+    host: '.github/workflows/foundation.yml',
+    // `if: failure()`：上传 `.nai-diagnostics/nai-gate.log` artifact。
+    identity: 'Upload engineering gate diagnostics',
+    kind: 'diagnostic',
   },
 ];
 

@@ -24,10 +24,10 @@ const GATE = 'xtask/src/lib.rs';
 /// ⇒ `replace` 变成**静默 no-op**、注入根本没发生，于是「注入后应当红」的用例
 /// 反过来全红。锚点 MUST 是那种**删掉它就整条消失**的单行步，并且 MUST 在改动后
 /// 立刻被现测（`assert.notEqual(injected, workflowText)`）确认命中。
-const SCHEMA_STEP = 'Validate schemas and API contract';
+const SCHEMA_STEP = 'Check generated contracts';
 
 /// 唯一幸存的全平台 `local` 步：`localEvidence` 类断言（W75）只能锚在它身上。
-const GATE_STEP = 'Complete engineering foundation (portable steps + frontend workspace)';
+const GATE_STEP = 'Workbench engineering scope';
 
 /// 凭据文件的**内容**从兑付表自己派生——**不写第二份文件清单**（两份清单会各自漏掉对方的新增）。
 /// 表改了，输入自动跟上。读不到的文件**不抛**：让**判据**去具名报告「未提供」，
@@ -110,11 +110,11 @@ test('an unregistered step is named', async () => {
 test('a registered step that vanished is named', async () => {
   const {workflowText, gateSources, reasonInput} = await load();
   // 删掉一条**单行**步：它整条消失，不多留半截 `run:` 块。
-  const injected = workflowText.replace('      - run: pnpm spec:validate\n', '');
+  const injected = workflowText.replace('      - name: OpenSpec validation\n        run: pnpm spec:validate\n', '');
   assert.notEqual(injected, workflowText, 'the fixture anchor must hit the workflow');
   const errors = workflowStepErrors(HOST, injected, WORKFLOW_STEPS, gateSources, reasonInput);
   assert.ok(
-    errors.some(error => error.includes('"pnpm spec:validate"') && error.includes('does not')),
+    errors.some(error => error.includes('"OpenSpec validation"') && error.includes('does not')),
     `a vanished step must be named, saw ${JSON.stringify(errors)}`,
   );
 });
@@ -171,7 +171,7 @@ test('local coverage has to cite a gate site that exists', async () => {
 test('a reason outside the closed set is a label, not a reason', async () => {
   const {workflowText, gateSources, reasonInput} = await load();
   const injected = registryOf(copy => {
-    entry(copy, 'Full three-language contract suite (Linux C++ toolchain)').reason = 'because';
+    entry(copy, 'Three-language contract interoperability').reason = 'because';
   });
   assert.ok(
     workflowStepErrors(HOST, workflowText, injected, gateSources, reasonInput).some(error =>
@@ -192,7 +192,7 @@ test('a reason outside the closed set is a label, not a reason', async () => {
 test('a ci-only step must not also claim local coverage', async () => {
   const {workflowText, gateSources, reasonInput} = await load();
   const injected = registryOf(copy => {
-    entry(copy, 'pnpm spec:validate').localEvidence = {file: GATE, marker: '["check", "--profile", "full"]'};
+    entry(copy, 'OpenSpec validation').localEvidence = {file: GATE, marker: '["check", "--profile", "workbench"]'};
   });
   assert.ok(
     workflowStepErrors(HOST, workflowText, injected, gateSources, reasonInput).some(error =>
@@ -227,7 +227,7 @@ test('a diagnostic step is recognised by its condition, not by its name', async 
   );
   // 反向：`if: runner.os == 'Linux'` 是平台条件，不是失败条件。
   const platform = registryOf(copy => {
-    entry(copy, 'Install Linux C++ protobuf runtime').kind = 'diagnostic';
+    entry(copy, 'Install Linux protobuf runtime').kind = 'diagnostic';
   });
   assert.ok(
     workflowStepErrors(HOST, workflowText, platform, gateSources, reasonInput).some(error =>
@@ -243,7 +243,7 @@ test('a legitimate registration is not reported', async () => {
   const other = registryOf(copy => {
     entry(copy, GATE_STEP).localEvidence = {
       file: GATE,
-      marker: '["check", "--profile", "full"]',
+      marker: '["check", "--secrets"]',
     };
   });
   assert.deepEqual(
