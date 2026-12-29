@@ -136,7 +136,7 @@ mod tests {
     use super::*;
     #[test]
     fn live_generation_budget_is_bounded_and_legacy_budget_remains_fixed() {
-        for tokens in [0, 1025] {
+        for tokens in [0, 2049] {
             let mut r = request("https://example.invalid/v1".into());
             r.max_output_tokens = tokens;
             let result =
@@ -149,7 +149,7 @@ mod tests {
     }
     #[test]
     fn live_generation_sends_configured_budget_and_rejects_partial_response() {
-        for truncated in [false, true] {
+        for (tokens, truncated) in [(512, false), (512, true), (2048, false), (2048, true)] {
             let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
             let url = format!("http://{}/v1", server.server_addr());
             let worker = std::thread::spawn(move || {
@@ -160,7 +160,7 @@ mod tests {
                 let mut body = String::new();
                 r.as_reader().read_to_string(&mut body).unwrap();
                 let v: serde_json::Value = serde_json::from_str(&body).unwrap();
-                assert_eq!(v["max_tokens"], 512);
+                assert_eq!(v["max_tokens"], tokens);
                 r.respond(tiny_http::Response::from_string(serde_json::json!({"choices":[{"finish_reason":if truncated{"length"}else{"stop"},"message":{"content":"{\"text\":\"支持插问。\"}"}}],"usage":{"prompt_tokens":10,"completion_tokens":300}}).to_string())).unwrap();
                 assert!(
                     server
@@ -170,7 +170,7 @@ mod tests {
                 );
             });
             let mut r = request(url);
-            r.max_output_tokens = 512;
+            r.max_output_tokens = tokens;
             let result =
                 run_with_connect_budget(r, Operation::model_task(15000).unwrap(), true, 15000);
             worker.join().unwrap();

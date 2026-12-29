@@ -830,4 +830,26 @@ mod tests {
         }
         server.join().unwrap();
     }
+
+    #[test]
+    fn config_accepts_story_output_budget_up_to_2048() {
+        let mut cfg = Config {
+            base_url: "https://example.invalid/v1".into(),
+            model: "fixture".into(),
+            api_key_ref: String::new(),
+            credential_cipher: None,
+            deadline_ms: 4000,
+            _max_answer_chars: 32,
+            max_output_tokens: None,
+        };
+        assert!(cfg.validate().is_ok());
+        for tokens in [256, 1024, 2048] {
+            cfg.max_output_tokens = Some(tokens);
+            assert_eq!(cfg.validate(), Ok(()));
+        }
+        for tokens in [0, 255, 2049] {
+            cfg.max_output_tokens = Some(tokens);
+            assert_eq!(cfg.validate(), Err("LLM_CONFIG_INVALID"));
+        }
+    }
 }
