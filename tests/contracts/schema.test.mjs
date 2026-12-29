@@ -1,33 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir, writeFile, mkdir, rm } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import SwaggerParser from '@apidevtools/swagger-parser';
 import { validators, readJson, validateSemantic, apiDocument, apiDocuments, AJV_SOURCES, TS_GENERATED_SOURCES } from '../../scripts/contracts/validation.mjs';
 import { parseIndex, readTrackedPaths, describeFailure } from '../../scripts/contracts/git-index.mjs';
-import {
-  CONFIG_SCHEMAS,
-  EXTERNAL_READERS,
-  guardedKeys,
-  keyLabel,
-  consumersOf,
-  readSites,
-  indexShape,
-  helperShape,
-  keyHelpersByFile,
-  serdeFieldsByFile,
-  WIRED,
-  UNWIRED,
-  UNWIRED_CAUSES,
-  partitionErrors,
-  evidenceErrors,
-  causeErrors,
-  attributionErrors,
-  scanExclusionErrors,
-  SCAN_EXCLUSIONS,
-  inScan,
-} from '../../scripts/contracts/config-consumption.mjs';
 import {
   HTTP_METHODS,
   PATH_ITEM_FIELDS,
@@ -39,23 +15,14 @@ import {
   operationShapeErrors,
   operationErrors,
 } from '../../scripts/contracts/openapi-ops.mjs';
-import {
-  ACCEPTED_STATUS_KEY,
-  JOB_ACCEPTED_SCHEMA,
-  JOB_KINDS,
-  JOB_BLOCKERS,
-  JOB_HOSTS,
-  JOB_REGISTRY,
-  acceptingOperations,
-  jobSurfaceErrors,
-  jobSourceErrors,
-} from '../../scripts/contracts/job-surface.mjs';
 
 /// 本文件判据用到的两份描述与它们**各自**的已实现声明。W86 起「已实现的是哪些操作」是
 /// **每一份文档各自的属性**（`remote-knowledge.yaml` 自述 `client-only`，它的表为空）——
 /// 把 `control.yaml` 的八条套上去只会得到八条孤儿声明。
 const CONTROL = 'schemas/openapi/control.yaml';
 const REMOTE = 'schemas/openapi/remote-knowledge.yaml';
+const WORKBENCH_API = 'schemas/openapi/workbench.yaml';
+const COSYVOICE_API = 'schemas/openapi/cosyvoice-stream.yaml';
 const controlDeclared = OPENAPI_DOCUMENTS[CONTROL].implemented;
 
 const check = await validators();
@@ -142,10 +109,50 @@ test('capability catalog declares a stage for every entry and no duplicate IDs',
     // A half-declared draft would make the stage field unreadable.
     if (capability.stage === 'draft') for (const key of ['request','response','stream','session_scoped']) assert.equal(capability[key], undefined, `${capability.id} is draft yet declares ${key}`);
   }
-  for (const required of ['platform.events','agent.decide','guard.check','knowledge.retrieve','memory.access','skill.invoke','show.plan','llm.generate','tts.synthesize','avatar.render','output.deliver','control.manage','storage.persist','runtime.observe','platform.capabilities','platform.lifecycle','avatar.profile','media.preview','channel.open','media.clock','audio.timeline','embedding.generate','rerank.rank','moderation.check','classification.classify','skill.list','gateway.invoke']) assert.ok(ids.has(`${required}@1`),required);
-  // The six §37.4 open-platform contracts are declared but not frozen. Pin the
-  // set so "declared" cannot silently become "negotiable", nor vanish again.
-  assert.deepEqual(catalog.capabilities.filter(capability=>capability.stage==='draft').map(capability=>capability.id).sort(), ['asr.transcribe@1','data.query@1','data.subscribe@1','device.control@1','device.sense@1','market.catalog@1']);
+  // RF01/RF02 是当前可授予的三个能力（冻结集）；继续钉死集合而不是数量，避免一次替换静默通过。
+  assert.deepEqual(
+    catalog.capabilities.filter(capability=>capability.stage==='frozen').map(capability=>capability.id).sort(),
+    ['workbench.foundation@1','workbench.inspect@1','workbench.prepare@1'],
+  );
+  // V4.3 的 32 项平台/能力目标仍留在目录里但全部为 draft（RF01 未实现，不授予 Ready）。
+  // 台账化钉住整集：删掉一项（目录静默收缩）与多出一项（未评级的能力）都会红。
+  assert.deepEqual(
+    catalog.capabilities.filter(capability=>capability.stage==='draft').map(capability=>capability.id).sort(),
+    [
+      'agent.decide@1',
+      'avatar.profile@1',
+      'avatar.render@1',
+      'collaboration.handoff@1',
+      'content.impact@1',
+      'content.objects@1',
+      'content.scenes@1',
+      'control.manage@1',
+      'data.query@1',
+      'data.subscribe@1',
+      'delivery.dispatch@1',
+      'device.control@1',
+      'device.sense@1',
+      'embedding.embed@1',
+      'guard.check@1',
+      'knowledge.retrieve@1',
+      'live.assist@1',
+      'live.program@1',
+      'live.review@1',
+      'llm.generate@1',
+      'market.catalog@1',
+      'media.channel@1',
+      'media.timeline@1',
+      'memory.access@1',
+      'output.deliver@1',
+      'platform.events@1',
+      'presentation.run@1',
+      'rerank.rank@1',
+      'runtime.observe@1',
+      'skill.invoke@1',
+      'storage.persist@1',
+      'tts.synthesize@1',
+    ],
+  );
   const bad = structuredClone(catalog); bad.capabilities.push(bad.capabilities[0]);
   assert.throws(()=>validateSemantic('catalog',bad),/duplicate/);
   const half = structuredClone(catalog); half.capabilities.find(capability=>capability.stage==='draft').request='nai.v1.Handshake';
@@ -364,7 +371,8 @@ test('every tracked OpenAPI description is declared, and every declaration has a
   assert.ok(repository.ok, repository.ok ? '' : describeFailure(repository));
   // 非空洞：文档集必须真的非空，否则闭世界对空集恒真。
   const onDisk = openapiDocumentPaths(repository.paths);
-  assert.ok(onDisk.length >= 2, `expected the repository's OpenAPI descriptions, saw ${JSON.stringify(onDisk)}`);
+  assert.ok(onDisk.length >= 4, `expected the repository's OpenAPI descriptions, saw ${JSON.stringify(onDisk)}`);
+  assert.deepEqual(onDisk, [CONTROL, COSYVOICE_API, REMOTE, WORKBENCH_API].sort(), 'the tracked OpenAPI descriptions must be these four');
   assert.deepEqual(documentSetErrors(repository.paths), [], 'the shipped declaration set must match the repository');
   // 注入一：在册描述**未声明** ⇒ 具名（这正是 W86 的洞）。
   const dropped = { ...OPENAPI_DOCUMENTS };
@@ -411,20 +419,25 @@ test('every tracked OpenAPI description is declared, and every declaration has a
   );
 });
 
-test('the second description is judged by the same closure as the first', async () => {
+test('every declared description is judged by the same closure', async () => {
   const documents = await apiDocuments();
   assert.deepEqual(
     Object.keys(documents).sort(),
-    [CONTROL, REMOTE].sort(),
+    [CONTROL, COSYVOICE_API, REMOTE, WORKBENCH_API].sort(),
     'every declared description must be validated',
   );
-  // 非空洞：remote 真的暴露了操作（判据的输入不是空的）。
+  // 非空洞：每份文档都真的暴露了操作（判据的输入不是空的）。
+  assert.equal(operations(documents[CONTROL]).length, 49);
+  assert.equal(operations(documents[COSYVOICE_API]).length, 3);
   assert.equal(operations(documents[REMOTE]).length, 6);
-  assert.deepEqual(
-    operationErrors(documents[REMOTE], OPENAPI_DOCUMENTS[REMOTE].implemented),
-    [],
-    'the shipped remote description must already be closed',
-  );
+  assert.equal(operations(documents[WORKBENCH_API]).length, 2);
+  for (const [docPath, document] of Object.entries(documents)) {
+    assert.deepEqual(
+      operationErrors(document, OPENAPI_DOCUMENTS[docPath].implemented),
+      [],
+      `the shipped description ${docPath} must already be closed`,
+    );
+  }
   // 洞的**现场**：往 remote 加一个无权限的操作 ⇒ 与 control 走**同一条**判据。
   const probe = structuredClone(documents[REMOTE]);
   probe.paths['/w86-probe'] = { patch: { responses: { '204': { description: 'No content' } } } };
@@ -496,644 +509,6 @@ test('the generator reuses the operation closure instead of restating it', async
   );
 });
 
-/// ── 作业面闭世界（W144 / ADR 0118）──────────────────────────────────────────────
-///
-/// W138 §30.1 第 4 条留下的问题是「12 条路由铸 `job_id` 而无状态来源」，而它自己记的
-/// `grep -c` 是 15、正文写成 12/14。本轮以**解析口径**定案：`control.yaml` 里
-/// `202 + JobAccepted` 的操作是 **15 条**，`remote-knowledge.yaml` 是 **0 条**。
-///
-/// 收口方式不是实现那 15 套状态机（那是 15 次迁移，且每条的状态形状至今没人设计过），
-/// 而是让「声明了 202 却没有状态来源」**不可能再静默**：每条 MUST 在册，在册项 MUST
-/// 恰有 `kind`（真能被 `/jobs/{id}` 轮询）或具名的 `blockedBy`（今天不铸 id 的理由）。
-///
-/// **口径**：这里 MUST 用 `SwaggerParser.parse`，MUST NOT 复用 `apiDocuments()`——
-/// 后者走 `validate`，会把 `$ref` 内联，于是「202 的响应体是不是同一个 `JobAccepted`」
-/// 在入参里已经不可判定（实测：`validate` 口径量出 `0`，`parse` 口径量出 `15`）。
-async function parsedDocuments() {
-  const out = {};
-  for (const docPath of Object.keys(OPENAPI_DOCUMENTS)) {
-    out[docPath] = await SwaggerParser.parse(docPath);
-  }
-  return out;
-}
-
-/// 登记表**从盘上读**，不抄进这个文件：执行侧（`crates/nai-control-api/src/tests.rs`）
-/// 读的是同一份字节，两侧各写一份就会「双绿而分叉」——那正是 W145 要关掉的缺口。
-/// 每次用到都现读，于是「盘上改了、判据没看见」不可能发生。
-function registeredJobSurface() {
-  return JSON.parse(readFileSync(JOB_REGISTRY.path, 'utf8'));
-}
-
-/// 合成文档：`paths` 里每条都是「202 + JobAccepted」，`body` 控制 202 的响应体形态。
-///
-/// MUST NOT 从真实文档 `structuredClone` 之后改：`control.yaml` 的 14 条共用
-/// `&jobResponses` 别名，YAML 展开后它们是**同一个对象**，而结构化克隆**保留共享引用**
-/// ——改一处等于改 14 处，注入就不再是「只动一处」，反向用例会为了错误的原因变绿。
-function jobDocument({ paths = ['/probe'], body = 'ref', statusEnum = ['accepted'], kindEnum = ['upgrade'] } = {}) {
-  const schema =
-    body === 'inline' ? { type: 'object', properties: { job_id: { type: 'string' } } } : { $ref: JOB_ACCEPTED_SCHEMA };
-  const accepted =
-    body === 'none'
-      ? { description: 'Job accepted' }
-      : { description: 'Job accepted', content: { 'application/json': { schema } } };
-  return {
-    paths: Object.fromEntries(
-      paths.map(path => [
-        path,
-        { post: { 'x-required-permission': 'knowledge.edit', responses: { [ACCEPTED_STATUS_KEY]: { ...accepted } } } },
-      ]),
-    ),
-    components: {
-      schemas: {
-        JobAccepted: { type: 'object', properties: { status: { type: 'string', enum: statusEnum } } },
-        JobView: { type: 'object', properties: { kind: { type: 'string', enum: kindEnum } } },
-      },
-    },
-  };
-}
-
-/// 合成文档必须配一份合成登记表：判据的文档键集与 `OPENAPI_DOCUMENTS` 双向相等，
-/// 所以第二份文档也要给（空 `paths`，与真实仓库的 `remote-knowledge.yaml` 同形）。
-function surfaceDocuments(controlDocument) {
-  return { [CONTROL]: controlDocument, [REMOTE]: { paths: {} } };
-}
-function surfaceRegistry(entries) {
-  return { [CONTROL]: entries, [REMOTE]: {} };
-}
-
-/// `jobSourceErrors` 的入参（W146 起是**具名对象**，六项全必需）。
-///
-/// 默认给的是仓库里那几份声明 + 盘上那份登记表；要注入哪一项就覆盖哪一项。
-/// 用具名对象而不是位置参数，是因为这一轮之后它同时喂四张表——按错位参数判出来的绿
-/// 比没有判据更坏，而错位在六个位置参数上是**看得见却容易漏**的。
-function sourceArgs(tracked, readSource, overrides = {}) {
-  return {
-    kinds: JOB_KINDS,
-    blockers: JOB_BLOCKERS,
-    hosts: JOB_HOSTS,
-    surfaces: registeredJobSurface(),
-    tracked,
-    readSource,
-    ...overrides,
-  };
-}
-
-test('every accepting operation is registered and every 202 body is the same JobAccepted', async () => {
-  const documents = await parsedDocuments();
-  const registry = registeredJobSurface();
-  const accepting = acceptingOperations(documents[CONTROL]);
-  // 非空洞：真实文档里真的有一族作业面，否则下面每一条断言都空转。
-  assert.equal(accepting.length, 15, `expected the shipped job surface, saw ${accepting.length}`);
-  // 计数之外还要**清单**：在册键集与实测键集逐个相等（计数相等可以掩盖一次替换）。
-  assert.deepEqual(
-    accepting.map(row => row.key).sort(),
-    Object.keys(registry[CONTROL]).sort(),
-    'the registered job surface must be exactly the operations that answer 202',
-  );
-  assert.deepEqual(
-    acceptingOperations(documents[REMOTE]),
-    [],
-    'the second description exposes no job surface — if it grows one, it must be declared, not discovered',
-  );
-  for (const row of accepting) {
-    assert.equal(
-      row.accepted.content?.['application/json']?.schema?.$ref,
-      JOB_ACCEPTED_SCHEMA,
-      `${row.key} must answer ${ACCEPTED_STATUS_KEY} with ${JOB_ACCEPTED_SCHEMA}`,
-    );
-  }
-  assert.deepEqual(jobSurfaceErrors(documents, registry), [], 'the shipped job surface must already be closed');
-  // 非空洞：缺入参 ⇒ 具名失败，MUST NOT 被当成「没有文档」或「登记表是空的」。
-  assert.ok(jobSurfaceErrors(undefined, registry).some(error => error.includes('requires the parsed OpenAPI documents')));
-  assert.ok(
-    jobSurfaceErrors(documents).some(error => error.includes('requires the registry (tests/job-surface.json)')),
-    'an absent registry must be named — folding it into "nothing registered" would accept everything',
-  );
-});
-
-test('a job surface entry answers exactly one of "which journal" and "why none"', () => {
-  const baseline = jobSurfaceErrors(
-    surfaceDocuments(jobDocument()),
-    surfaceRegistry({ 'post /probe': { blockedBy: 'no_handler' } }),
-  );
-  // pass=0 / fail=1 是「注入自身坏了」的特征信号：基线 MUST 是干净的。
-  assert.deepEqual(baseline, [], 'the synthetic baseline must be clean');
-
-  // 注入一：新增一条 202 而未登记。
-  assert.ok(
-    jobSurfaceErrors(
-      surfaceDocuments(jobDocument({ paths: ['/probe', '/other'] })),
-      surfaceRegistry({ 'post /probe': { blockedBy: 'no_handler' } }),
-    ).some(error => error.includes('post /other') && error.includes('does not declare it')),
-    'a route that mints a job id without being registered must be named',
-  );
-  // 注入二：在册项不再是 202（声明无孤儿）。
-  assert.ok(
-    jobSurfaceErrors(surfaceDocuments(jobDocument({ paths: [] })), surfaceRegistry({ 'post /probe': { blockedBy: 'no_handler' } })).some(
-      error => error.includes('post /probe') && error.includes('no accepting operation'),
-    ),
-    'a registry entry whose operation stopped accepting must be named',
-  );
-  // 注入三：202 的 body 换成内联对象 ⇒ 各条路由可以各自长成不同的作业形状。
-  assert.ok(
-    jobSurfaceErrors(
-      surfaceDocuments(jobDocument({ body: 'inline' })),
-      surfaceRegistry({ 'post /probe': { blockedBy: 'no_handler' } }),
-    ).some(error => error.includes('an inline schema')),
-    'an inline 202 body must be named',
-  );
-  // 注入四：202 没有 body ⇒ 客户端连 job id 都拿不到。
-  assert.ok(
-    jobSurfaceErrors(
-      surfaceDocuments(jobDocument({ body: 'none' })),
-      surfaceRegistry({ 'post /probe': { blockedBy: 'no_handler' } }),
-    ).some(error => error.includes('no application/json body schema')),
-    'a 202 with no body must be named',
-  );
-  // 注入五：两个都写 ⇒ 读的人不知道信哪一句。
-  assert.ok(
-    jobSurfaceErrors(
-      surfaceDocuments(jobDocument()),
-      surfaceRegistry({ 'post /probe': { kind: 'upgrade', blockedBy: 'no_handler' } }),
-    ).some(error => error.includes('both kind and blockedBy')),
-    'an entry claiming both must be named',
-  );
-  // 注入六：两个都不写 ⇒ 正是本轮要消灭的那种沉默。
-  assert.ok(
-    jobSurfaceErrors(surfaceDocuments(jobDocument()), surfaceRegistry({ 'post /probe': {} })).some(error =>
-      error.includes('neither kind nor blockedBy'),
-    ),
-    'an entry answering neither question must be named',
-  );
-  // 注入七：`blockedBy` 落在闭集外 ⇒ 没名字的理由与没看过的理由不可区分。
-  assert.ok(
-    jobSurfaceErrors(
-      surfaceDocuments(jobDocument()),
-      surfaceRegistry({ 'post /probe': { blockedBy: 'because' } }),
-    ).some(error => error.includes('not one of')),
-    'an unnamed blocker must be named',
-  );
-  // 注入八：`kind` 没有状态来源 ⇒ 轮询那个 id 会到一张没有人登记的表。
-  assert.ok(
-    jobSurfaceErrors(surfaceDocuments(jobDocument()), surfaceRegistry({ 'post /probe': { kind: 'thumbnail' } })).some(
-      error => error.includes('no journal and no reader'),
-    ),
-    'a kind with no state source must be named',
-  );
-  // 注入九：有 `kind` 却未实现 ⇒ 能被轮询但永远起不来的状态源。
-  assert.ok(
-    jobSurfaceErrors(surfaceDocuments(jobDocument()), surfaceRegistry({ 'post /probe': { kind: 'upgrade' } })).some(
-      error => error.includes('not declared implemented'),
-    ),
-    'a kind on an unimplemented route must be named',
-  );
-  // 注入十：已实现却声称不铸 id ⇒ 与自己的声明相矛盾。用一条**真的**在已实现表里的操作。
-  assert.ok(
-    jobSurfaceErrors(
-      surfaceDocuments(jobDocument({ paths: ['/upgrades/plan'] })),
-      surfaceRegistry({ 'post /upgrades/plan': { blockedBy: 'no_handler' } }),
-    ).some(error => error.includes('contradicts its own declaration')),
-    'an implemented route claiming a blocker must be named',
-  );
-});
-
-test('the kind set and JobView.kind are the same set, and accepted is not a progress state', () => {
-  // 双向：契约列了却没有 journal ⇒ 那条分支到不了任何地方。
-  assert.ok(
-    jobSurfaceErrors(
-      surfaceDocuments(jobDocument({ kindEnum: ['upgrade', 'thumbnail'] })),
-      surfaceRegistry({ 'post /probe': { blockedBy: 'no_handler' } }),
-    ).some(error => error.includes('a contract branch that reaches nothing')),
-    'a contract kind with no journal must be named',
-  );
-  // 反向：有 journal 却没有契约分支 ⇒ 一张没有人能报出来的表。
-  assert.ok(
-    jobSurfaceErrors(
-      surfaceDocuments(jobDocument({ kindEnum: [] })),
-      surfaceRegistry({ 'post /probe': { blockedBy: 'no_handler' } }),
-    ).some(error => error.includes('a journal no reader can name')),
-    'a journal the contract cannot name must be named',
-  );
-  // `accepted` 的唯一取值：多一个值就等于让「收到了」自称「进行中」。
-  assert.ok(
-    jobSurfaceErrors(
-      surfaceDocuments(jobDocument({ statusEnum: ['accepted', 'queued'] })),
-      surfaceRegistry({ 'post /probe': { blockedBy: 'no_handler' } }),
-    ).some(error => error.includes('expected exactly')),
-    'a job status vocabulary wider than "accepted" must be named',
-  );
-  // 非空洞：一份文档都没登记作业面 ⇒ 每条规则同时空转。
-  assert.ok(
-    jobSurfaceErrors(surfaceDocuments(jobDocument()), surfaceRegistry({})).some(error =>
-      error.includes('no document declares a job surface'),
-    ),
-    'an empty job surface must not read as "nothing to check"',
-  );
-  // 文档键集与 `OPENAPI_DOCUMENTS` 双向相等：少一份 / 多一份各报一次。
-  assert.ok(
-    jobSurfaceErrors(
-      { [CONTROL]: jobDocument() },
-      surfaceRegistry({ 'post /probe': { blockedBy: 'no_handler' } }),
-    ).some(error => error.includes(`${REMOTE} is a declared OpenAPI description`)),
-  );
-  assert.ok(
-    jobSurfaceErrors(surfaceDocuments(jobDocument()), {
-      ...surfaceRegistry({ 'post /probe': { blockedBy: 'no_handler' } }),
-      'schemas/openapi/gone.yaml': {},
-    }).some(error => error.includes('registry entry with no document')),
-  );
-  assert.ok(
-    jobSurfaceErrors(surfaceDocuments(jobDocument()), { [CONTROL]: { 'post /probe': { blockedBy: 'no_handler' } } }).some(
-      error => error.includes(`the job-surface registry does not declare ${REMOTE}`),
-    ),
-  );
-});
-
-test('every declared state source and every "why not" points at text the repository still has', async () => {
-  const repository = await readTrackedPaths();
-  assert.ok(repository.ok, repository.ok ? '' : describeFailure(repository));
-  const readSource = file => {
-    try {
-      return readFileSync(file, 'utf8');
-    } catch {
-      return null;
-    }
-  };
-  assert.deepEqual(
-    jobSourceErrors(sourceArgs(repository.paths, readSource)),
-    [],
-    'every declared journal, reader, writer and blocker anchor must still be in the tracked tree',
-  );
-
-  // 反例：**只锚那个 kind 词**是不判别性的——同一个文件里 `upgrade_refusal` 的类别名也是它，
-  // 于是「reader 不再报这个 kind」永远不会红。这就是 anchor 必须带 `"kind":` 的理由；
-  // 若有人把它简化回去，下面的等号立刻不成立。
-  const readerSource = readSource(JOB_KINDS.upgrade.reader.file);
-  assert.ok(
-    readerSource.split('"upgrade"').length - 1 > 1,
-    'the bare kind word must occur more than once, which is exactly why it cannot be the anchor',
-  );
-  assert.equal(
-    readerSource.split(JOB_KINDS.upgrade.reader.text).length - 1,
-    1,
-    'the anchored form must be the single discriminator emission',
-  );
-
-  const broken = (kinds, blockers = JOB_BLOCKERS, extra = {}) =>
-    jobSourceErrors(sourceArgs(repository.paths, readSource, { kinds, blockers, ...extra }));
-  // 注入一：journal 指向未跟踪文件 ⇒ 锚点在仓库外，判不了任何东西。
-  assert.ok(
-    broken({ upgrade: { ...JOB_KINDS.upgrade, journal: { file: 'crates/nai-storage/src/gone.rs', text: 'x' } } }).some(
-      error => error.includes('which the repository does not track'),
-    ),
-    'an anchor outside the tracked tree must be named',
-  );
-  // 注入二：锚点文本不在了（改名／搬走）⇒ 声明失去对端。
-  assert.ok(
-    broken({
-      upgrade: { ...JOB_KINDS.upgrade, reader: { ...JOB_KINDS.upgrade.reader, text: '"kind": "thumbnail"' } },
-    }).some(error => error.includes('no longer there')),
-    'an anchor whose text vanished must be named',
-  );
-  // 注入三：锚点为空 ⇒ 声明退化成一个注释。
-  assert.ok(
-    broken({
-      upgrade: { ...JOB_KINDS.upgrade, journal: { file: 'crates/nai-storage/src/upgrade.rs', text: '' } },
-    }).some(error => error.includes('no usable source anchor')),
-    'an empty anchor must be named',
-  );
-  // 注入四：文件读不出来 ≠ 文本不在了。
-  assert.ok(
-    jobSourceErrors(sourceArgs(repository.paths, () => null)).some(error =>
-      error.includes('could not be read'),
-    ),
-    'an unreadable file must be reported separately from an absent anchor',
-  );
-  // 注入五：理由只写在名字里。
-  assert.ok(
-    broken(JOB_KINDS, { ...JOB_BLOCKERS, no_handler: { ...JOB_BLOCKERS.no_handler, why: '  ' } }).some(error =>
-      error.includes('has no why'),
-    ),
-    'a blocker class with no stated reason must be named',
-  );
-  // 注入六：`blockedBy` 的锚点断了 ⇒「今天不铸 id 的理由」失去对端。
-  assert.ok(
-    broken(JOB_KINDS, {
-      ...JOB_BLOCKERS,
-      refuses_without_installer: {
-        ...JOB_BLOCKERS.refuses_without_installer,
-        anchor: { ...JOB_BLOCKERS.refuses_without_installer.anchor, text: 'no job id is minted anywhere' },
-      },
-    }).some(
-      error => error.includes('JOB_BLOCKERS[refuses_without_installer].anchor') && error.includes('no longer there'),
-    ),
-    'a stale blocker anchor must be named',
-  );
-  // 非空洞：声明表被清空 MUST 具名失败，MUST NOT 读成「没有声明」。
-  assert.ok(broken({}).some(error => error.includes('declares no kind')));
-  assert.ok(broken(JOB_KINDS, {}).some(error => error.includes('declares no class')));
-  // 缺输入 ⇒ 具名失败（「没给」与「空集」是两件事）。
-  assert.ok(
-    jobSourceErrors(sourceArgs(undefined, readSource)).some(error =>
-      error.includes('requires the tracked-path set'),
-    ),
-  );
-  assert.ok(
-    jobSourceErrors(sourceArgs(repository.paths, undefined)).some(error =>
-      error.includes('requires a reader'),
-    ),
-  );
-});
-
-/// **登记表与它的执行侧消费者 MUST 是同一份字节**（W145 / ADR 0119）。
-///
-/// W144 留下的缺口是「`blockedBy` 只被文本锚点证明」：锚点证明那句话还在源码里，
-/// 不证明这条路由真的没有分支。补上那一半（Rust 侧逐条探针）之后立刻多出一个**新的**
-/// 失败模式——两侧各自全绿、判的却是两份数据：契约侧读 `tests/job-surface.json`，
-/// 执行侧 `include_str!` 了别的文件。它比任何一处锚点断裂都安静，因为两边都没有红。
-///
-/// 所以这里钉的不是「有个 `include_str!`」（那只能证明它读了**某个**文件），是**路径逐字相同**。
-test('the job-surface registry and its execution-side consumer are the same bytes', async () => {
-  const repository = await readTrackedPaths();
-  assert.ok(repository.ok, repository.ok ? '' : describeFailure(repository));
-  const readSource = file => {
-    try {
-      return readFileSync(file, 'utf8');
-    } catch {
-      return null;
-    }
-  };
-  // 非空洞：两个对象都真的在跟踪树里。**不用**「判据返回空集」当非空洞——那对空输入恒真。
-  assert.ok(repository.paths.has(JOB_REGISTRY.path), `${JOB_REGISTRY.path} must be tracked`);
-  assert.ok(repository.paths.has(JOB_REGISTRY.consumer.file), `${JOB_REGISTRY.consumer.file} must be tracked`);
-  assert.deepEqual(
-    jobSourceErrors(sourceArgs(repository.paths, readSource)),
-    [],
-    'the shipped registry and its consumer must already be the same bytes',
-  );
-
-  // 注入一：登记表不在跟踪集里 ⇒ 干净 checkout 上两侧读的是不同的树。
-  const withoutRegistry = new Set([...repository.paths].filter(entry => entry !== JOB_REGISTRY.path));
-  assert.ok(
-    jobSourceErrors(sourceArgs(withoutRegistry, readSource)).some(
-      error => error.includes('is not tracked') && error.includes(JOB_REGISTRY.path),
-    ),
-    'an untracked registry must be named — a clean checkout would not have it',
-  );
-  // 注入二：执行侧改指另一份文件 ⇒ 两侧可以各绿各的。改的是**被嵌入的路径**而不是「有没有 include_str!」。
-  const otherRegistry = file =>
-    file === JOB_REGISTRY.consumer.file
-      ? JOB_REGISTRY.consumer.text.replace(JOB_REGISTRY.path, 'tests/other-surface.json')
-      : readSource(file);
-  assert.ok(
-    otherRegistry(JOB_REGISTRY.consumer.file) !== readSource(JOB_REGISTRY.consumer.file),
-    'the injection must actually change the embedded path',
-  );
-  assert.ok(
-    jobSourceErrors(sourceArgs(repository.paths, otherRegistry)).some(
-      error => error.includes(JOB_REGISTRY.consumer.file) && error.includes('does not embed'),
-    ),
-    'a consumer pointed at another file must be named — both sides would stay green on different data',
-  );
-  // 注入三：执行侧文件未跟踪 ⇒ 登记表在跟踪树里没有读者。
-  assert.ok(
-    jobSourceErrors(
-      sourceArgs(
-        new Set([...repository.paths].filter(entry => entry !== JOB_REGISTRY.consumer.file)),
-        readSource,
-      ),
-    ).some(error => error.includes('has no reader in the tracked tree')),
-    'a registry whose consumer is untracked must be named',
-  );
-});
-
-/// **`kind` 的第三端：谁写这行、谁推进它**（W146 / ADR 0120）。
-///
-/// W144／W145 收的是「202 那一侧」：每条 202 在册、每条在册项的分类由真实路由器作证。
-/// 但 `kind: upgrade` 这个分类的另一半——「这个 id 能被 `/jobs/{id}` 轮询」——此前只有
-/// 两个锚点作保（表在、有人读），**没有一个判据问过谁写**。
-///
-/// 实测（本轮勘定）：`upgrade_journal` 的唯一写入点在 `record_upgrade`；推进事务的两个
-/// 执行入口 `stage_upgrade`／`activate_staged` **没有任何 `tests/` 之外的调用点**；
-/// `impl UpgradeHost for` 全仓恰一处，是演习替身 `RehearsalHost`。
-/// 也就是说：读面接了（`apps/engine` 真的 `with_jobs`），写面没有任何生产入口 ⇒
-/// `/jobs/{id}` 的 404 分支可达、200 分支不可达。**本轮不实现安装器**（真值缺口不在仓库内），
-/// 只把这三件事变成可判的。
-///
-/// 诚实边界：下面「成对规则」在真实仓库里**两侧都空转**（0 条 `kind` 条目、0 个生产安装器），
-/// 它的判别力只能由合成世界证明——本文件里那几条注入就是它的证据，MUST NOT 记作「已由真实
-/// 仓库验证」。
-test('the journal of every kind has one writer and the installer roster is closed', async () => {
-  const repository = await readTrackedPaths();
-  assert.ok(repository.ok, repository.ok ? '' : describeFailure(repository));
-  const readSource = file => {
-    try {
-      return readFileSync(file, 'utf8');
-    } catch {
-      return null;
-    }
-  };
-  assert.deepEqual(
-    jobSourceErrors(sourceArgs(repository.paths, readSource)),
-    [],
-    'the shipped writer anchor, the one write and the installer roster must already be closed',
-  );
-
-  // 非空洞（真实仓库，不用判据的返回值为证）：写入真的恰好一次，且就在声明的那个文件里。
-  const statement = JOB_KINDS.upgrade.writer.statement;
-  const hits = [];
-  let scanned = 0;
-  for (const path of repository.paths) {
-    if (!/\.(rs|sql)$/.test(path)) continue;
-    const text = readSource(path);
-    if (typeof text !== 'string') continue;
-    scanned += 1;
-    const occurrences = text.split(statement).length - 1;
-    for (let index = 0; index < occurrences; index += 1) hits.push(path);
-  }
-  assert.ok(scanned > 100, `the write-side scan domain must be real, saw ${scanned} files`);
-  assert.deepEqual(
-    hits,
-    [JOB_KINDS.upgrade.writer.file],
-    'the upgrade journal must have exactly one write, in the file the declaration names',
-  );
-
-  // 写入锚点 MUST 带**调用形态**（`(`），MUST NOT 只是声明前缀。
-  // 实测（本轮注入 I2）：`pub fn record_upgrade` 这个锚点在函数被改名成
-  // `record_upgrade_v2` 之后**仍然命中**——前缀是子串，判据照旧绿。
-  // 这条断言把那次注入的结论留在仓库里，否则下次有人「简化」回去不会有信号。
-  assert.ok(
-    JOB_KINDS.upgrade.writer.text.includes('('),
-    'the writer anchor must carry the call form, not just the declaration prefix — a prefix stays green through a rename',
-  );
-
-  // 非空洞：今天没有任何**生产**安装器。这 15 条 `blockedBy` 与「202 零生产者」都建立在这上面，
-  // 所以它必须是一个被断言的取值，而不是一句散文。
-  assert.ok(Object.keys(JOB_HOSTS).length > 0, 'the roster must not be empty');
-  assert.deepEqual(
-    Object.entries(JOB_HOSTS)
-      .filter(([, entry]) => entry.production === true)
-      .map(([name]) => name),
-    [],
-    'no production installer exists today — the pair rule below reads this value, so it cannot be left to prose',
-  );
-});
-
-/// 合成闭世界：一份自洽的最小仓库 + 最小声明，**先证明它是绿的**，再逐处破一处、断言
-/// **恰好一条**具名错误。
-///
-/// 为什么不用真实仓库做这些注入：真实仓库里改坏一处常常同时踩到两条规则（例如「名册多一项」
-/// 会同时触发「没有实现」与「成对规则」），于是「错误条数」不再判别。合成世界的每处破口
-/// 只属于一条规则，`deepEqual(errors, [one])` 才真的在判「只有它被看见了」。
-function syntheticJobWorld() {
-  const files = new Map([
-    ['crates/w/store.rs', 'pub struct Row;\npub fn record_row() {\n    "INSERT INTO row;",\n}\n'],
-    ['crates/w/host.rs', 'impl UpgradeHost for FakeHost {}\n'],
-    ['crates/w/api.rs', '"kind": "sample",\n'],
-    [JOB_REGISTRY.path, '{}\n'],
-    [JOB_REGISTRY.consumer.file, `${JOB_REGISTRY.consumer.text}\n`],
-  ]);
-  return {
-    files,
-    kinds: {
-      sample: {
-        journal: { file: 'crates/w/store.rs', text: 'pub struct Row' },
-        reader: { file: 'crates/w/api.rs', text: '"kind": "sample"' },
-        writer: { file: 'crates/w/store.rs', text: 'pub fn record_row', statement: 'INSERT INTO row;' },
-      },
-    },
-    blockers: {
-      no_handler: { why: 'x', anchor: { file: 'crates/w/api.rs', text: '"kind": "sample"' } },
-    },
-    hosts: { FakeHost: { file: 'crates/w/host.rs', production: false, why: 'x' } },
-    surfaces: { [CONTROL]: {}, [REMOTE]: {} },
-  };
-}
-
-test('the writer, the roster and the pair rule each answer exactly one question', () => {
-  const world = syntheticJobWorld();
-  const run = (overrides = {}, extraFiles = {}) => {
-    const files = new Map([...world.files, ...Object.entries(extraFiles)]);
-    return jobSourceErrors({
-      kinds: world.kinds,
-      blockers: world.blockers,
-      hosts: world.hosts,
-      surfaces: world.surfaces,
-      tracked: new Set(files.keys()),
-      readSource: path => files.get(path) ?? null,
-      ...overrides,
-    });
-  };
-
-  // 先证合成世界是绿的：没有这一条，下面每条「恰好一条错误」都可能是在数别的东西。
-  assert.deepEqual(run(), [], 'the synthetic world must start green');
-
-  // ① 写入点出现第二处 ⇒ 有人绕过 journal 直接写，「谁写的」不再只有一个答案。
-  const twice = run({}, { 'crates/w/side.rs': 'INSERT INTO row;\n' });
-  assert.equal(twice.length, 1, `a second write path must be exactly one error, saw ${JSON.stringify(twice)}`);
-  assert.ok(twice[0].includes('appears 2 times'));
-
-  // ② 写入点消失 ⇒ 这个 kind 的 journal 永远收不到行，它的每个 /jobs/{id} 都是 404。
-  const nowhere = run({
-    kinds: {
-      sample: { ...world.kinds.sample, writer: { ...world.kinds.sample.writer, statement: 'INSERT INTO gone;' } },
-    },
-  });
-  assert.equal(nowhere.length, 1, `a vanished write must be exactly one error, saw ${JSON.stringify(nowhere)}`);
-  assert.ok(nowhere[0].includes('appears nowhere'));
-
-  // ③ 声明指向一个不写这个语句的文件 ⇒ 声明与写入点分居两处。
-  //    注入时把锚点文本也搬过去，让**只有**「写入点不在声明的文件里」这一条成立——
-  //    否则同时断掉锚点，错误条数就不再判别（实测：只搬 file 会得 2 条）。
-  const elsewhere = run(
-    {
-      kinds: {
-        sample: { ...world.kinds.sample, writer: { ...world.kinds.sample.writer, file: 'crates/w/host.rs' } },
-      },
-    },
-    { 'crates/w/host.rs': 'pub fn record_row {}\nimpl UpgradeHost for FakeHost {}\n' },
-  );
-  assert.equal(elsewhere.length, 1, `a writer declared in the wrong file must be exactly one error, saw ${JSON.stringify(elsewhere)}`);
-  assert.ok(elsewhere[0].includes('the declaration points at a file that does not write'));
-
-  // ④ 仓库里多了一个实现者而名册没写 ⇒ 「生产安装器落地了而登记表没动」正是本轮要防的事。
-  const unregistered = run({}, { 'crates/w/extra.rs': 'impl UpgradeHost for PhantomHost {}\n' });
-  assert.equal(
-    unregistered.length,
-    1,
-    `an unregistered installer must be exactly one error, saw ${JSON.stringify(unregistered)}`,
-  );
-  assert.ok(unregistered[0].includes('JOB_HOSTS does not declare it'));
-
-  // ⑤ 名册多一项而仓库里没有实现 ⇒ 名册在描述一个不存在的世界。
-  const phantom = run({
-    hosts: { ...world.hosts, GhostHost: { file: 'crates/w/host.rs', production: false, why: 'x' } },
-  });
-  assert.equal(phantom.length, 1, `a roster entry with no implementation must be exactly one error, saw ${JSON.stringify(phantom)}`);
-  assert.ok(phantom[0].includes('no tracked file contains "impl UpgradeHost for GhostHost"'));
-
-  // ⑥ 生产安装器在、而契约里没有任何作业面声称能被轮询 ⇒ 能力落地了、契约还说全被挡着。
-  const hostWithoutKind = run({
-    hosts: { FakeHost: { ...world.hosts.FakeHost, production: true } },
-  });
-  assert.equal(
-    hostWithoutKind.length,
-    1,
-    `a production installer with no pollable surface must be exactly one error, saw ${JSON.stringify(hostWithoutKind)}`,
-  );
-  assert.ok(hostWithoutKind[0].includes('but no job surface claims a kind'));
-
-  // ⑦ 反向：作业面声称 kind，而没有生产安装器 ⇒ 那个 id 永远没有行，「你能轮询它」是假承诺。
-  const kindWithoutHost = run({
-    surfaces: { [CONTROL]: { 'post /probe': { kind: 'sample' } }, [REMOTE]: {} },
-  });
-  assert.equal(
-    kindWithoutHost.length,
-    1,
-    `a pollable surface with no installer must be exactly one error, saw ${JSON.stringify(kindWithoutHost)}`,
-  );
-  assert.ok(kindWithoutHost[0].includes('declares no production host'));
-
-  // ⑧ `production` 不是布尔 ⇒ 「不知道」与「不是生产」是两件事，且成对规则读的就是这个值。
-  const untyped = run({ hosts: { FakeHost: { ...world.hosts.FakeHost, production: 'no' } } });
-  assert.equal(untyped.length, 1, `a non-boolean production flag must be exactly one error, saw ${JSON.stringify(untyped)}`);
-  assert.ok(untyped[0].includes('expected a boolean'));
-
-  // 非空洞：名册被清空 MUST 具名失败，MUST NOT 读成「没有声明」。
-  assert.ok(run({ hosts: {} }).some(error => error.includes('JOB_HOSTS declares no host')));
-  // 缺输入（一张表都没给）⇒ 具名失败，且不进入下面的规则。
-  assert.ok(
-    jobSourceErrors({ tracked: new Set(['a.rs']) }).some(error => error.includes('requires a reader')),
-    'the reader is checked before the tables, and its absence must be named',
-  );
-  // 扫描域里没有一个可读的源文件 ⇒ 「没扫到」与「不存在」必须分开报。
-  const blind = jobSourceErrors({
-    kinds: world.kinds,
-    blockers: world.blockers,
-    hosts: world.hosts,
-    surfaces: world.surfaces,
-    tracked: new Set(['docs/readme.md']),
-    readSource: () => '',
-  });
-  assert.ok(
-    blind.some(error => error.includes('holds no readable tracked file')),
-    'an empty scan domain must be named — otherwise it reads as "this kind has no writer"',
-  );
-  // 文件读不出来 ⇒ 单独一条，MUST NOT 当成「里面没有写入点」。
-  const unreadable = jobSourceErrors({
-    kinds: world.kinds,
-    blockers: world.blockers,
-    hosts: world.hosts,
-    surfaces: world.surfaces,
-    tracked: new Set(world.files.keys()),
-    readSource: () => null,
-  });
-  assert.ok(
-    unreadable.some(error => error.includes('could not be read')),
-    'an unreadable source file must be reported separately from an absent write',
-  );
-});
-
 /// ── 每份 schema 要么被执行体消费，要么被具名声明（ADR 0051 决策 3 / ADR 0052）────────
 ///
 /// 「有一份 schema」MUST NOT 被当作「有一份契约」：`schemas/tests/registry.schema.json`
@@ -1199,7 +574,8 @@ async function schemasOnDisk(dir = 'schemas', out = []) {
   return out.sort();
 }
 
-/// 被消费的 schema ⇒ 它的消费来源。来源是**具名的两条**，MUST NOT 写死清单。
+/// 被消费的 schema ⇒ 它的消费来源。来源是**具名的三条**（Ajv 清单 / Rust include_str! /
+/// 仓库脚本直接加载），MUST NOT 写死清单。
 ///
 /// **本文件自己被排除在扫描之外**：它**按设计**要逐个写出 schema 路径（声明例外、构造注入），
 /// 若把这些线索算作「消费」，判据就会**自我满足**——`NAMED_EXCEPTIONS` 里的那份会被判成
@@ -1213,7 +589,13 @@ async function schemasOnDisk(dir = 'schemas', out = []) {
 const SELF = 'tests/contracts/schema.test.mjs';
 const AJV_SOURCE_LABEL = 'the Ajv validator list';
 const RUST_SOURCE_LABEL = 'the Rust-side include_str!';
+const SCRIPT_SOURCE_LABEL = 'the tracked scripts that load the schema file';
 const RUST_INCLUDE = /include_str!\(\s*"(?:\.\.\/)*schemas\/([A-Za-z0-9_./-]+\.schema\.json)"/g;
+/// 仓库脚本里**直接读文件**的 schema 路径字面量（如 `scripts/assess-v561-experience.mjs` 用 Ajv
+/// 编译 `schemas/tests/v561-experience-budget.schema.json`）。W74 删掉过一条「任意文件路径字面量」
+/// 来源，因为未跟踪的散落脚本就能凭空造出消费者；现在证据来源受 `repositoryErrors` 约束，
+/// 且本条**只看已跟踪的 `scripts/`**，范围收窄到「仓库自带的执行脚本」。
+const SCRIPT_SCHEMA_PATH = /schemas\/[A-Za-z0-9_./-]+\.schema\.json/g;
 
 async function consumptionOf(files) {
   const consumed = new Map();
@@ -1227,7 +609,8 @@ async function consumptionOf(files) {
   // ① 校验器清单（`schemas/<值>.schema.json`）——注意它不含 `.schema.json` 后缀，
   //    所以文本扫描抓不到它，必须由导出清单派生。
   for (const source of Object.values(AJV_SOURCES)) add(`schemas/${source}.schema.json`, AJV_SOURCE_LABEL);
-  // ② Rust 侧 `include_str!`。`config/upgrade-package` 只在这里被消费。
+  // ② Rust 侧 `include_str!`（运行时嵌入的校验器 schema）。
+  // ③ 仓库自带脚本里直接加载 schema 文件的路径（如 v561 验收脚本）。
   for (const file of files) {
     if (file === SELF) continue;
     const text = stripCommentLines(await readFile(file, 'utf8'), CODE_LANGUAGES.get(path.extname(file)));
@@ -1235,6 +618,12 @@ async function consumptionOf(files) {
     const hits = [...text.matchAll(RUST_INCLUDE)];
     for (const match of hits) add(`schemas/${match[1]}`, RUST_SOURCE_LABEL);
     if (hits.length > 0) evidenceSources.add(file);
+    if (file.startsWith('scripts/')) {
+      SCRIPT_SCHEMA_PATH.lastIndex = 0;
+      const scriptHits = [...text.matchAll(SCRIPT_SCHEMA_PATH)].map(match => match[0]);
+      for (const schemaPath of scriptHits) add(schemaPath, SCRIPT_SOURCE_LABEL);
+      if (scriptHits.length > 0) evidenceSources.add(file);
+    }
   }
   return { consumed, evidenceSources };
 }
@@ -1248,11 +637,18 @@ function exclusiveTo(consumed, label) {
     .sort();
 }
 
-/// 每条来源 MUST 自负其责：至少找到一份**只有它能找到**的 schema。
+/// 每条来源 MUST 至少找到一份 schema：一条一份都找不到的来源对覆盖集合**零贡献**，
+/// 那它就不是守卫，是装饰。
+///
+/// W74 时要求「**独有**覆盖」——当时 Ajv 清单与 Rust `include_str!` 的命中集互不包含。
+/// 去版本化重构后，Rust 运行时嵌入的 9 份 schema 全部也在 Ajv 校验清单里（两份清单本来就该
+/// 重叠：一份是校验器清单、一份是运行时嵌入），独有覆盖恒为空集 ⇒ 旧的判据失去意义。
+/// 现行事实改为：每条来源都须有命中；Rust 嵌入集**逐条钉死**（见测试里的 `rustEmbedded`），
+/// 实现里删掉一次嵌入立刻红。
 function sourceErrors(consumed, labels) {
   return labels
-    .filter(label => exclusiveTo(consumed, label).length === 0)
-    .map(label => `${label} finds no schema that no other source finds; a source with no exclusive hit changes no verdict — remove it or merge it`);
+    .filter(label => ![...consumed.values()].some(reasons => reasons.includes(label)))
+    .map(label => `${label} finds no schema at all; a source that finds nothing changes no verdict — remove it or merge it`);
 }
 
 /// 提供消费证据的文件 MUST 是**仓库里已跟踪的文件**。
@@ -1302,6 +698,89 @@ const NAMED_EXCEPTIONS = new Map([
     '载荷格式的**文档陈述**（供题集产出方按结构手写 *.json）。执行体是 xtask/src/golden.rs 的 parse_case_set：' +
       '它对每类缺陷产出稳定 token（unknown_field / field_missing / case_set_schema_unsupported…），调用方据此定位。' +
       '再接一份 JSON Schema 会形成同一形状的第二处判定，而两份判定的失败措辞不同 ⇒ 只会让「为什么被拒」有两个答案。',
+  ],
+  // ── 退役的 V4.x 执行路径（去版本化重构后执行体已删除）────────────────────────────
+  [
+    'schemas/config/upgrade-package.schema.json',
+    'V4.3 升级子系统（crates/nai-upgrade-core、crates/nai-control-api）已在重构中退役删除；' +
+      '本 schema 作为 control.yaml `UpgradePlanRequest` 说明中引用的历史清单契约保留，仓库内已无执行路径读取它。' +
+      '升级面重启时应随新执行体一起重新接线，而不是把旧锚点当作现状。',
+  ],
+  [
+    'schemas/operator/manual-session.schema.json',
+    'V4.x 引擎的 `--operator-config <manual-session.json>` provision 路径已随 apps/engine 退役删除' +
+      '（docs/engine.md 只保留历史说明）；仓库内已无执行路径读取它。',
+  ],
+  // ── V5.6.1 本机工作室数据格式文档（运行时用类型化 Rust 结构校验，不加载 JSON Schema）──
+  [
+    'schemas/studio/chat-connection.schema.json',
+    'V5.6.1 本机工作室「聊天连接」数据格式文档：桌面端用 typed 结构校验同一形状（apps/workbench-desktop/src/bin/chat/mod.rs 的 Platform 解码与 collector_url 回环约束），' +
+      '仓库不在运行时加载该 JSON Schema；保留为操作者/夹具可读的格式契约。',
+  ],
+  [
+    'schemas/studio/confirmed-faq.schema.json',
+    'V5.6.1 本机工作室 FAQ 文档格式：由 apps/workbench-desktop/src/bin/faq_catalog.rs 的 `confirmed_faq::read_document` 读取并校验，' +
+      '不加载该 JSON Schema；保留为本地 FAQ 文件的格式文档。',
+  ],
+  [
+    'schemas/studio/confirmed-faq-catalog.schema.json',
+    'V5.6.1 FAQ 目录/草稿文档格式：由 apps/workbench-desktop/src/bin/faq_catalog.rs 管理编辑版本与发布快照，' +
+      '不加载该 JSON Schema；保留为目录文件的格式文档。',
+  ],
+  [
+    'schemas/studio/trial-faq-candidate.schema.json',
+    'V5.6.1 试用 FAQ 候选格式：由 apps/workbench-desktop/src/bin/commands/runtime.rs 的 trial 流程暂存与晋升，' +
+      '不加载该 JSON Schema；保留为候选记录格式文档。',
+  ],
+  [
+    'schemas/studio/danmaku-bridge-address.schema.json',
+    'V5.6.1 弹幕桥地址（本机监听端口）格式：由 crates/nai-studio/src/danmaku_bridge/mod.rs 的桥接实现约束，' +
+      '不加载该 JSON Schema；保留为数据格式文档。',
+  ],
+  [
+    'schemas/studio/danmaku-bridge-comment.schema.json',
+    'V5.6.1 弹幕桥评论事件格式：由 crates/nai-studio/src/danmaku_bridge/mod.rs 的事件类型解码校验，' +
+      '不加载该 JSON Schema；保留为数据格式文档。',
+  ],
+  [
+    'schemas/studio/danmaku-bridge-social.schema.json',
+    'V5.6.1 弹幕桥社交事件（礼物/进房等）格式：由 crates/nai-studio/src/danmaku_bridge/mod.rs 的事件解码与聚合实现约束，' +
+      '不加载该 JSON Schema；保留为数据格式文档。',
+  ],
+  [
+    'schemas/studio/gift-thanks-policy.schema.json',
+    'V5.6.1 礼物致谢策略格式：由 crates/nai-studio/src/gift_thanks.rs 的 serde 默认值与合并窗口逻辑约束，' +
+      '不加载该 JSON Schema；保留为数据格式文档。',
+  ],
+  [
+    'schemas/studio/live-chat-decision.schema.json',
+    'V5.6.1 直播聊天决策格式：由 apps/workbench-desktop/src/bin/faq/semantic.rs 的 `ChatDecision`（deny_unknown_fields，' +
+      '且注释明确引用本 schema 的 id ≤ 15 上限）解码校验，不加载该 JSON Schema；保留为数据格式文档。',
+  ],
+  [
+    'schemas/studio/live-conversation-preferences.schema.json',
+    'V5.6.1 直播会话偏好格式：由 apps/workbench-desktop/src/bin/inbox_runtime.rs 的会话偏好解码校验（mode/persona/remember_gifters），' +
+      '不加载该 JSON Schema；保留为数据格式文档。',
+  ],
+  [
+    'schemas/studio/local-scene.schema.json',
+    'V5.6.1 本机场次草稿格式：由 apps/workbench-desktop/src/bin/workbench.rs 的 `scene::Draft` 读写与校验，' +
+      '不加载该 JSON Schema；保留为场次文件格式文档。',
+  ],
+  [
+    'schemas/studio/semantic-model.schema.json',
+    'V5.6.1 语义模型配置格式：由 apps/workbench-desktop/src/bin/faq/semantic.rs 的 `Config::load` 读取 semantic-model.json 并校验，' +
+      '不加载该 JSON Schema；保留为数据格式文档。',
+  ],
+  [
+    'schemas/studio/tts-settings.schema.json',
+    'V5.6.1 语音设置格式：由 apps/workbench-desktop/src/bin/commands/runtime.rs 读取 tts-settings.json 并经 ' +
+      'tts_settings::Catalog 解码校验，不加载该 JSON Schema；保留为数据格式文档。',
+  ],
+  [
+    'schemas/studio/video-library.schema.json',
+    'V5.6.1 视频库请求格式：由 apps/workbench-desktop/src/bin/video_library/mod.rs 的 `Request`（tagged enum，deny_unknown_fields）' +
+      '解码校验，不加载该 JSON Schema；保留为数据格式文档。',
   ],
 ]);
 
@@ -1356,7 +835,7 @@ test('every schema under schemas/ is enforced by an execution path or named with
   const files = await codeFiles();
   const { consumed, evidenceSources } = await consumptionOf(files);
   assert.deepEqual(coverageErrors(all, consumed, NAMED_EXCEPTIONS), []);
-  assert.deepEqual(sourceErrors(consumed, [AJV_SOURCE_LABEL, RUST_SOURCE_LABEL]), []);
+  assert.deepEqual(sourceErrors(consumed, [AJV_SOURCE_LABEL, RUST_SOURCE_LABEL, SCRIPT_SOURCE_LABEL]), []);
   // 判据的输入 MUST 等于它断言的对象：要断言「**仓库**里没有孤儿」，就必须读**仓库**。
   const repository = await readTrackedPaths();
   assert.ok(repository.ok, repository.ok ? '' : describeFailure(repository));
@@ -1381,19 +860,46 @@ test('every schema under schemas/ is enforced by an execution path or named with
     files.includes('tests/registry.yaml'),
     'the scan must reach .yaml, not just .yml — the two are one language',
   );
-  // 每条来源的自负其责，**逐条钉死成员**（不是「非空就行」——那正是原先那句空洞断言的形式）。
+  // Rust 运行时嵌入集**逐条钉死成员**：删掉任何一处 include_str! 校验都会在这里红。
+  // （Ajv 清单与它是超集关系而非互斥，所以不再断言「独有」——见 sourceErrors 的注释。）
+  const rustEmbedded = [...consumed]
+    .filter(([, reasons]) => reasons.includes(RUST_SOURCE_LABEL))
+    .map(([schema]) => schema)
+    .sort();
   assert.deepEqual(
-    exclusiveTo(consumed, RUST_SOURCE_LABEL),
+    rustEmbedded,
     [
-      'schemas/config/upgrade-package.schema.json',
-      'schemas/operator/manual-session.schema.json',
+      'schemas/config/avatar-2d.schema.json',
+      'schemas/config/model-migration-backup.schema.json',
+      'schemas/config/personal-live-policy.schema.json',
+      'schemas/config/personal-policy-migration-journal.schema.json',
+      'schemas/content/preparation.schema.json',
+      'schemas/content/publication.schema.json',
+      'schemas/plugin/avatar.schema.json',
+      'schemas/plugin/manifest.schema.json',
+      'schemas/plugin/model.schema.json',
     ],
-    'the Rust-side include_str! is the only source for exactly the schemas it loads',
+    'the Rust-side include_str! must embed exactly these nine schemas',
+  );
+  // 脚本侧来源**自负其责**：恰为两份 V5.6.1 验收 schema（由脚本加载，而非 Ajv 清单 / Rust 嵌入）。
+  assert.deepEqual(
+    exclusiveTo(consumed, SCRIPT_SOURCE_LABEL),
+    [
+      'schemas/tests/v561-experience-budget.schema.json',
+      'schemas/tests/v561-registry.schema.json',
+    ],
+    'the tracked scripts must be the only source for exactly the two V5.6.1 acceptance schemas they load',
   );
   assert.ok(
-    exclusiveTo(consumed, AJV_SOURCE_LABEL).includes('schemas/tests/registry.schema.json') &&
-      exclusiveTo(consumed, AJV_SOURCE_LABEL).includes('schemas/platform-matrix/platforms.schema.json'),
-    'the Ajv validator list must be the only source for the registry and platform-matrix schemas',
+    exclusiveTo(consumed, AJV_SOURCE_LABEL).includes('schemas/tests/registry.schema.json'),
+    'the Ajv validator list must be the only source for the registry schema',
+  );
+  // platform-matrix 自 W74 起由 `scripts/platform/matrix.mjs` 直接加载，与 Ajv 清单**双源**：
+  // 两者都在用，不再断言「独有」。
+  assert.ok(
+    (consumed.get('schemas/platform-matrix/platforms.schema.json') ?? []).includes(SCRIPT_SOURCE_LABEL) &&
+      (consumed.get('schemas/platform-matrix/platforms.schema.json') ?? []).includes(AJV_SOURCE_LABEL),
+    'the platform-matrix schema is read by both the script and the Ajv validator list',
   );
   assert.ok(
     NAMED_EXCEPTIONS.size > 0 && all.includes([...NAMED_EXCEPTIONS.keys()][0]),
@@ -1439,7 +945,7 @@ test('every schema under schemas/ is enforced by an execution path or named with
       .filter(([, reasons]) => reasons.length > 0),
   );
   assert.ok(
-    sourceErrors(noAjv, [AJV_SOURCE_LABEL, RUST_SOURCE_LABEL]).some(error => error.includes(AJV_SOURCE_LABEL)),
+    sourceErrors(noAjv, [AJV_SOURCE_LABEL, RUST_SOURCE_LABEL, SCRIPT_SOURCE_LABEL]).some(error => error.includes(AJV_SOURCE_LABEL)),
     'a source with no exclusive hit must be named',
   );
   assert.ok(
@@ -1448,17 +954,28 @@ test('every schema under schemas/ is enforced by an execution path or named with
     ),
     'the schemas only the Ajv list finds must become orphans when it is dropped',
   );
-  // 注入六：把 Rust 来源整条抽掉 ⇒ `upgrade-package` 变成孤儿（它只由 Rust 找到）。
+  // 注入六：把 Rust 来源整条抽掉 ⇒ 「只由 Rust 找到」的 schema 立刻变成孤儿。
+  // 真实仓库里 Rust 集是 Ajv 集的子集（所以抽掉 Rust 不会立刻产生孤儿），因此用一格
+  // 合成世界证明 Rust 来源本身仍承重：把 avatar-2d 的消费理由改成**只剩** Rust 嵌入。
+  const rustOnly = new Map(consumed);
+  rustOnly.set('schemas/config/avatar-2d.schema.json', [RUST_SOURCE_LABEL]);
   const noRust = new Map(
-    [...consumed]
+    [...rustOnly]
       .map(([schema, reasons]) => [schema, reasons.filter(reason => reason !== RUST_SOURCE_LABEL)])
       .filter(([, reasons]) => reasons.length > 0),
   );
   assert.ok(
     coverageErrors(all, noRust, NAMED_EXCEPTIONS).some(
-      error => error.includes('schemas/config/upgrade-package.schema.json') && error.includes('nobody reads'),
+      error => error.includes('schemas/config/avatar-2d.schema.json') && error.includes('nobody reads'),
     ),
-    'dropping the Rust source must leave upgrade-package an orphan',
+    'dropping the Rust source must leave a Rust-only schema an orphan',
+  );
+  // 反向：真实世界里删掉 Ajv 清单后，只有 Rust 嵌入的那 9 份仍然有主（Rust 来源真的承重）。
+  assert.ok(
+    coverageErrors(all, noAjv, NAMED_EXCEPTIONS).every(
+      error => !error.includes('schemas/plugin/manifest.schema.json'),
+    ),
+    'the Rust include_str! source must still vouch for the schemas it embeds when the Ajv list is dropped',
   );
   // 注入七：注释里的路径 MUST NOT 被算作消费——否则「删掉真正的加载点、只留一句注释」就能骗过守卫，
   // 而这正是本守卫唯一要抓的东西（没人读的契约）。同时确认代码里的路径仍然算数。
@@ -1709,257 +1226,3 @@ async function configSources(files) {
   }
   return out;
 }
-
-test('every required config key is read, pinned, or attributed', async () => {
-  const schemas = new Map();
-  for (const schemaPath of CONFIG_SCHEMAS) schemas.set(schemaPath, await readJson(schemaPath));
-  const files = await codeFiles();
-  const sources = await configSources(files);
-  const consumers = consumersOf(sources, schemas);
-  const scanned = readSites(schemas, sources, consumers, EXTERNAL_READERS);
-  // 判据的输入 MUST 等于它断言的对象：要断言「**仓库**里没有读者」，证据文件就必须在仓库里。
-  const repository = await readTrackedPaths();
-  assert.ok(repository.ok, repository.ok ? '' : describeFailure(repository));
-  assert.deepEqual(partitionErrors(schemas, scanned, WIRED, UNWIRED), []);
-  assert.deepEqual(evidenceErrors(WIRED, sources, repository.paths), []);
-  assert.deepEqual(causeErrors(UNWIRED, UNWIRED_CAUSES), []);
-  assert.deepEqual(attributionErrors(schemas, EXTERNAL_READERS, consumers, sources), []);
-  assert.deepEqual(scanExclusionErrors(SCAN_EXCLUSIONS, files), []);
-
-  // 非空洞①：**受判面 MUST 派生自磁盘** —— 受判的是 `schemas/config/` 下**全部** schema，
-  // MUST NOT 是一份会过期的手写清单（新增一份 config schema 却没纳入 ⇒ 立刻红）。
-  const onDisk = (await schemasOnDisk('schemas/config')).sort();
-  assert.deepEqual([...schemas.keys()].sort(), onDisk, 'the config schemas under judgement must be exactly the ones on disk');
-  assert.ok(onDisk.length > 1, `expected more than one config schema on disk, found ${onDisk.length}`);
-
-  // 非空洞②：三类都非空 —— 任一类为空，对它的断言就在空集上空转（「非空洞」≠「数量 > 0」，
-  // 所以下面还有逐类的**具体**断言：读取点必须落在具名的文件上、在册键必须指向真实成因）。
-  const pinned = [...schemas].flatMap(([schemaPath, schema]) =>
-    guardedKeys(schema)
-      .filter(key => !scanned.has(keyLabel(schemaPath, key.path)) && key.node.const !== undefined)
-      .map(key => keyLabel(schemaPath, key.path)),
-  );
-  const guardedTotal = [...schemas.values()].reduce((total, schema) => total + guardedKeys(schema).length, 0);
-  assert.ok(guardedTotal > 0, 'the guard must have keys to judge');
-  assert.ok(sources.length > 100, `the scan set looks too small: ${sources.length}`);
-  for (const [label, size] of [
-    ['read', scanned.size],
-    ['pinned', pinned.length],
-    ['registered', UNWIRED.size],
-  ]) {
-    assert.ok(size > 0, `the ${label} class is empty; an assertion over an empty class cannot fail`);
-  }
-  // 非空洞③：**三种读取形状都要真的出现** —— 少一种，那一族键就会整体掉进「无读者」，
-  // 而判据仍然全绿（「只覆盖一种写法」时发生的就是这件事）。
-  const shapesSeen = new Set();
-  for (const shapes of scanned.values()) for (const shape of shapes.keys()) shapesSeen.add(shape);
-  assert.deepEqual([...shapesSeen].sort(), ['helper', 'index', 'serde'], 'all three read shapes must actually occur');
-  // 非空洞④：归因集必须真的被派生。除 `binding-plan`（只有 Ajv 校验、无运行时读取）外，
-  // 每份 config schema 都 MUST 有 `include_str!` 消费者。
-  const withoutConsumers = [...schemas.keys()].filter(schemaPath => (consumers.get(schemaPath) ?? new Set()).size === 0);
-  assert.deepEqual(withoutConsumers, ['schemas/config/binding-plan.schema.json'], 'binding-plan is the only config schema expected to have no include_str! consumer');
-
-  // **回归**：`runtime` 的 37 个受判键在**扩面之后** MUST 逐项不变（W90 = 10 / 4 / 23）。
-  // 这一条是「扩面没有顺手改动老口径」的证据；它不绿，说明扩面把既有判定改了。
-  const runtimePath = 'schemas/config/runtime.schema.json';
-  const runtimeKeys = guardedKeys(schemas.get(runtimePath));
-  const count = predicate => runtimeKeys.filter(predicate).length;
-  assert.deepEqual(
-    [
-      runtimeKeys.length,
-      count(key => scanned.has(keyLabel(runtimePath, key.path))),
-      count(key => !scanned.has(keyLabel(runtimePath, key.path)) && key.node.const !== undefined),
-      count(key => UNWIRED.has(keyLabel(runtimePath, key.path))),
-    ],
-    [37, 10, 4, 23],
-    'the runtime schema must keep the exact classification it had before the surface was widened',
-  );
-  // 非空洞⑤：定义面凭**语言闭包**就在扫描集之外（`.json` 不在语言表里）——所以排除表里没有它。
-  // 一旦有人把 `.json` 加进 `CODE_LANGUAGES`，这条会开火，逼他在 `SCAN_EXCLUSIONS` 里补一条有理由的排除。
-  assert.ok(
-    !CODE_EXTENSIONS.includes('.json'),
-    'JSON must stay outside the scan set: the schema is the asserted object, it MUST NOT also be its own evidence',
-  );
-  for (const schemaPath of CONFIG_SCHEMAS) assert.ok(!files.includes(schemaPath), 'a schema file must not be a scanned source');
-  // 非空洞⑥：两张台账都**承重** —— 清空任何一张都必须产生错误，否则它只是注释。
-  assert.ok(
-    partitionErrors(schemas, scanned, new Map(), UNWIRED).length > 0,
-    'emptying the wired ledger must be reported — otherwise the ledger proves nothing',
-  );
-  assert.ok(
-    partitionErrors(schemas, scanned, WIRED, new Map()).length > 0,
-    'emptying the registration ledger must be reported — otherwise the ledger proves nothing',
-  );
-
-  // 注入 F1：真跑那一行——把**真实源码文本**里的一条读取点挖掉（不是造桩）。
-  // 挖的是 `store.rs` 的 `["max_buffer_ms"]` ⇒ 该键从 [A] 掉出来，而它既未被钉死也未在册。
-  const store = 'crates/nai-storage/src/store.rs';
-  const gutted = sources.map(source =>
-    source.file === store ? { ...source, text: source.text.replace('["max_buffer_ms"]', '["max_buffer_ms_"]') } : source,
-  );
-  assert.notEqual(gutted.find(source => source.file === store).text, sources.find(source => source.file === store).text, 'the injection must actually change the text');
-  const guttedScanned = readSites(schemas, gutted, consumers, EXTERNAL_READERS);
-  const maxBuffer = keyLabel(runtimePath, 'media.max_buffer_ms');
-  assert.ok(!guttedScanned.has(maxBuffer), 'the injected read site must be gone');
-  assert.ok(
-    partitionErrors(schemas, guttedScanned, WIRED, UNWIRED).some(error => error.startsWith(maxBuffer)),
-    'a key whose only reader was removed must be reported',
-  );
-  assert.ok(
-    evidenceErrors(WIRED, gutted, repository.paths).some(error => error.includes('media.max_buffer_ms')),
-    'the ledger must also be caught naming a reader that no longer reads',
-  );
-
-  // 注入 F2：把 [A] 的证据文件指到一个**不含**该读取形状的文件 ⇒ 自清理开火（读取点搬家/被删）。
-  const runtimeEdition = keyLabel(runtimePath, 'edition');
-  assert.ok(
-    evidenceErrors(new Map([[runtimeEdition, { shape: 'index', evidence: 'crates/nai-kernel/src/session.rs' }]]), sources, repository.paths).some(error =>
-      error.includes(runtimeEdition),
-    ),
-    'a named reader that does not read the key must be reported',
-  );
-  // 注入 F3：在册遮蔽真消费者 ⇒ 报「这是让判据自我满足的那条路」。
-  assert.ok(
-    partitionErrors(schemas, scanned, WIRED, new Map([...UNWIRED, [maxBuffer, 'surface-absent']])).some(error =>
-      error.includes(maxBuffer) && error.includes('shadows a real reader'),
-    ),
-    'registering a key that does have a reader must be reported',
-  );
-  // 注入 F4：陈旧在册（schema 里没有这个键）⇒ 报错。台账 MUST 自清理。
-  const stale = keyLabel(runtimePath, 'cloud.gone');
-  assert.ok(
-    partitionErrors(schemas, scanned, WIRED, new Map([...UNWIRED, [stale, 'surface-absent']])).some(error => error.includes(stale)),
-    'a stale registration must be reported',
-  );
-  // 注入 F5：缺成因 / 成因不在成因表里 ⇒ 两条都报（理由就是台账的全部价值）。
-  const bindings = keyLabel(runtimePath, 'bindings');
-  assert.ok(
-    partitionErrors(schemas, scanned, WIRED, new Map([...UNWIRED, [bindings, '   ']])).some(error => error.includes('without a cause')),
-    'a registration without a cause must fail',
-  );
-  assert.ok(
-    partitionErrors(schemas, scanned, WIRED, new Map([...UNWIRED, [bindings, 'unknown-cause']])).some(error => error.includes('not in the cause table')),
-    'an unknown cause is a label, not a reason',
-  );
-  // 注入 F6：把一个**被钉死**的键登记成死键 ⇒ 报「值不可能不同，不需要读者」。
-  const pinnedLabel = keyLabel(runtimePath, 'schema_version');
-  assert.ok(
-    partitionErrors(schemas, scanned, WIRED, new Map([...UNWIRED, [pinnedLabel, 'surface-absent']])).some(error => error.includes('pins its value')),
-    'registering a pinned key as unwired must be reported',
-  );
-  // 注入 F7：新增一个 required 键、不接线也不登记 ⇒ 立刻被指名（这条就是「不许新增死键」）。
-  const grown = new Map(schemas);
-  const grownRuntime = structuredClone(grown.get(runtimePath));
-  grownRuntime.properties.cloud.required.push('relay_region');
-  grownRuntime.properties.cloud.properties.relay_region = { type: 'string' };
-  grown.set(runtimePath, grownRuntime);
-  assert.ok(
-    partitionErrors(grown, readSites(grown, sources, consumers, EXTERNAL_READERS), WIRED, UNWIRED).some(error => error.includes('cloud.relay_region')),
-    'a new required key that nobody wired must be named',
-  );
-  // 注入 F7b：**新增一份 config schema** 却把它留在受判面之外 ⇒ 立刻红（受判面派生自磁盘）。
-  assert.ok(
-    ![...schemas.keys()].includes('schemas/config/nine.schema.json'),
-    'the injected schema must not already be under judgement',
-  );
-  assert.ok(
-    JSON.stringify([...schemas.keys()].sort()) !== JSON.stringify([...onDisk, 'schemas/config/nine.schema.json'].sort()),
-    'a config schema that never enters the judgement must not pass the derived-surface assertion',
-  );
-  // 注入 F8：**取消钉死**（`const` → `boolean`）⇒ 它从 [B] 掉到「未登记」⇒ 证明 [B] 是**派生**的，
-  // 不是一份手写清单（若 [B] 是硬写的，这一条不会开火）。
-  const unpinned = new Map(schemas);
-  const unpinnedRuntime = structuredClone(unpinned.get(runtimePath));
-  unpinnedRuntime.properties.cache.properties.invalidate_on_fact_change = { type: 'boolean' };
-  unpinned.set(runtimePath, unpinnedRuntime);
-  assert.ok(
-    partitionErrors(unpinned, readSites(unpinned, sources, consumers, EXTERNAL_READERS), WIRED, UNWIRED).some(error => error.includes('cache.invalidate_on_fact_change')),
-    'unpinning a key must drop it out of [B] and be reported',
-  );
-  // 注入 F9：容器传递的**健全性**（这一条决定了「受判键」这个集合是否真的封闭）——
-  // 有 `required` 子键的容器不受判（`cloud`），无 `required` 子键的 object 键必须自己受判（`bindings`）。
-  assert.ok(!runtimeKeys.some(entry => entry.path === 'cloud'), 'a container is covered by its required children');
-  assert.ok(runtimeKeys.some(entry => entry.path === 'bindings'), 'an object key with no required children cannot be covered — it must be guarded');
-  const escaped = new Map(schemas);
-  const escapedRuntime = structuredClone(escaped.get(runtimePath));
-  escapedRuntime.properties.runtime.required.push('empty_bag');
-  escapedRuntime.properties.runtime.properties.empty_bag = { type: 'object', additionalProperties: { type: 'string' } };
-  escaped.set(runtimePath, escapedRuntime);
-  assert.ok(
-    partitionErrors(escaped, readSites(escaped, sources, consumers, EXTERNAL_READERS), WIRED, UNWIRED).some(error => error.includes('runtime.empty_bag')),
-    'a required object with no required children must not escape the guard by looking like a container',
-  );
-
-  // 注入 F10：**index 形状的两个方向**。顶层形状要求 `[` 前是表达式字符 ⇒ Rust 的**数组字面量**
-  // MUST NOT 算（实测 `xtask/src/deps.rs` 的 `&["knowledge"]` 骗过过一版宽松正则），真索引 MUST 算。
-  assert.ok(indexShape('schema_version').test('value["schema_version"]'), 'a real top-level index must be recognised');
-  assert.ok(!indexShape('schema_version').test('&["schema_version"]'), 'a Rust array literal must not count as a read site');
-  // 注入 F11：**index 形状 MUST 精确到父键锚**。实测 `snapshot.rs` 的 `entry["path"]` 是 artifacts
-  // 数组元素的 path，MUST NOT 被算作 `database.path` 的读者；而**中间变量**写法 MUST 仍被算作
-  // `media.lease_renew_ms` 的读者（只用完整路径会漏掉它 —— 假阴性）。
-  assert.ok(indexShape('database.path').test('manifest["database"]["path"]'), 'a parent-anchored index must be recognised');
-  assert.ok(!indexShape('database.path').test('entry["path"]'), 'an index under a different object must not count');
-  assert.ok(indexShape('media.lease_renew_ms').test('media["lease_renew_ms"].as_u64()'), 'the intermediate-variable form must still count');
-  // 注入 F12：**serde 形状的判定域**。`plugins/avatar-2d/src/lib.rs` 里 `Manifest` 与 `Config`
-  // **同在**该文件、且都被反序列化 ⇒ 「同文件」不承重；拦下 Manifest 字段的是
-  // 「字段名 ∩ 受判键名」。逐键钉死 avatar-2d 的 [A] = `Config` 的 7 个字段，多一个少一个都红。
-  const avatarPath = 'schemas/config/avatar-2d.schema.json';
-  const avatarFile = 'plugins/avatar-2d/src/lib.rs';
-  const avatarSerde = serdeFieldsByFile(sources).get(avatarFile) ?? new Set();
-  assert.ok(avatarSerde.has('output_width'), 'the Manifest fields are in the decode set — otherwise this injection proves nothing');
-  assert.deepEqual(
-    guardedKeys(schemas.get(avatarPath))
-      .filter(key => scanned.has(keyLabel(avatarPath, key.path)))
-      .map(key => key.path)
-      .sort(),
-    ['attack_ms', 'full_open_rms', 'layers', 'max_buffer_samples', 'noise_gate', 'release_ms', 'sample_rate'],
-    'only the Config fields that are also guarded keys may be attributed to this schema',
-  );
-  // 注入 F13：**helper 形状**。`manifest.rs` 的读法是 `amount(&value, "install_bytes")`，键名是
-  // **字符串实参**，`["install_bytes"]` 在该文件里零命中。少这一态，`upgrade-package` 会被误判成
-  // 「22 个键只有 7 个有读者」—— 那正是本轮要堵的假阴性。
-  const manifestFile = 'crates/nai-upgrade-core/src/manifest.rs';
-  const manifestHelpers = keyHelpersByFile(sources).get(manifestFile) ?? new Set();
-  assert.ok(manifestHelpers.has('text') && manifestHelpers.has('amount'), 'the read-key helpers must be derived (amount calls text)');
-  assert.ok(helperShape(manifestHelpers, 'install_bytes').test('install_bytes: amount(&value, "install_bytes")?,'), 'a helper call with the key as a string argument must count as a read');
-  assert.ok(!helperShape(manifestHelpers, 'install_bytes').test('Err(error(ErrorCode::Internal, "install_bytes"))'), 'a call that is not a read-key helper must not count');
-  assert.ok(
-    !indexShape('install_bytes').test(sources.find(source => source.file === manifestFile).text),
-    'the helper form is invisible to the index shape — that is exactly why the third shape exists',
-  );
-  // 注入 F14：**归因集外的裸名命中 MUST NOT 授权**。实测 `binding-plan#session_id` 的裸名在
-  // `crates/nai-control-api` 命中，那是**另一个对象**的同名键；`binding-plan` 没有归因文件。
-  const bindingSession = keyLabel('schemas/config/binding-plan.schema.json', 'session_id');
-  assert.ok(!scanned.has(bindingSession), 'a hit outside the attribution set must not be a reader');
-  assert.ok(
-    indexShape('session_id').test(sources.find(source => source.file === 'crates/nai-control-api/src/lib.rs').text),
-    'the out-of-attribution hit must really exist, or this injection proves nothing',
-  );
-  // 注入 F15：**归因集 MUST 自清理** —— 声明了外部读者却不再读 ⇒ 红。
-  assert.ok(
-    attributionErrors(
-      schemas,
-      new Map([['schemas/config/avatar-2d.schema.json', new Set(['crates/nai-kernel/src/session.rs'])]]),
-      consumers,
-      sources,
-    ).some(error => error.includes('reads none of its keys')),
-    'an external reader that stopped reading must be reported',
-  );
-  assert.ok(
-    attributionErrors(schemas, new Map([['schemas/config/gone.schema.json', new Set(['x.rs'])]]), consumers, sources).some(error =>
-      error.includes('not a config schema'),
-    ),
-    'an attribution for a schema that is not under judgement must be reported',
-  );
-  // 注入 F16：整行注释里的读取 MUST NOT 算（`configSources` 已按语言去注释）。
-  assert.ok(
-    !indexShape('http_enabled').test(stripCommentLines('// value["http_enabled"]', 'slash')),
-    'a read mentioned in a comment must not count as a reader',
-  );
-  // 注入 F17：陈旧排除 ⇒ 排除不是豁免，一条匹配不到任何文件的排除必须被指名。
-  assert.ok(
-    scanExclusionErrors(new Map([...SCAN_EXCLUSIONS, ['vendor/', '一个不存在的目录']]), files).some(error => error.includes('vendor/')),
-    'an exclusion that matches no file must be reported',
-  );
-});
-

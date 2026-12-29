@@ -108,3 +108,29 @@ A 的执行顺序按依赖图：**内容层 → 命令面（`xtask-commands`）�
 - **配置 key 归因**（39）：`WIRED`/`UNWIRED` 台账仍按旧 runtime/backup/provider/upgrade-package 的 40 余个 key 登记，当前源码读取面与台账不匹配（含 `session_defaults.allow_auto_without_platform_grant` 标 wired 但无读点）。
 
 这 10 项不是判据实现问题，而是「退役子系统的契约是否保留」的决策：建议下一轮单独按子系统裁定（保留→重锚证据；退役→从判据域中显式移除并在报告登记），避免把退役声明伪装成现状。
+
+## 7. P5 裁定与结果（按子系统逐条裁定）
+
+`schema.test.mjs` 由 39 项收敛为 **31/31 通过**：9 项重锚转绿，8 项随已退役的 V4.x 子系统显式移出判据域（job-surface 7 项 + config-consumption 1 项）。
+
+### 7.1 保留并重锚
+
+| 判据 | 裁定 | 处理 |
+| --- | --- | --- |
+| 能力目录（原测试 9） | 保留 | 钉死 `frozen` = 3 个 `workbench.*`（foundation/inspect/prepare），`draft` = 32 个 V4.3 目标能力；逐项钉集合而非计数 |
+| OpenAPI 文档集（原 22/23） | 保留并扩集 | `schemas/openapi/cosyvoice-stream.yaml` 补顶层 `x-implementation-status: contract-only` 与逐操作 `x-required-permission`（`runtime.read` / `tts.synthesize` / `runtime.read`）；`OPENAPI_DOCUMENTS` 增该条目；测试钉四份描述（control 49 / cosyvoice-stream 3 / remote-knowledge 6 / workbench 2 个操作）与逐文档闭合 |
+| schema 消费台账（原 34） | 保留并重锚来源 | 新增「已跟踪 `scripts/` 直接加载 schema 文件」来源，独有承保 `v561-experience-budget` 与 `v561-registry`（`scripts/assess-v561-experience.mjs`、`scripts/check-v561-registry.mjs`）；Rust `include_str!` 嵌入集（9 份）逐条钉死；因 Rust 嵌入集现为 Ajv 清单子集，来源判据由「独有覆盖」改为「每条来源至少一份命中」，并补反向断言（删 Ajv 后 9 份仍由 Rust 承保、只由 Rust 找到的 schema 在合成世界仍可被判孤）；17 份无执行体读取的 schema 进 `NAMED_EXCEPTIONS`（见 7.2） |
+
+### 7.2 具名例外（保留文件，理由可核实）
+
+- **退役执行路径 2 份**：`schemas/config/upgrade-package.schema.json`（`crates/nai-upgrade-core`、`crates/nai-control-api` 已删除）、`schemas/operator/manual-session.schema.json`（`apps/engine` 已删除）。
+- **V5.6.1 本机工作室数据格式文档 15 份**（`schemas/studio/*.schema.json`）：运行时由桌面 Rust 类型化解码/校验同一形状，仓库不加载 JSON Schema；每条理由指向实现模块（`chat/mod.rs`、`faq_catalog.rs`、`danmaku_bridge/mod.rs`、`gift_thanks.rs`、`faq/semantic.rs`、`inbox_runtime.rs`、`workbench.rs`、`commands/runtime.rs`、`tts_settings/mod.rs`、`video_library/mod.rs`）。
+
+### 7.3 显式退役并移出判据域
+
+| 判据 | 失败面 | 处置与理由 |
+| --- | --- | --- |
+| job-surface 闭世界（原测试 27/28/30/31/32，含 2 项原已通过的 29/33） | 5 失败 | 绑定 `control.yaml` 的 15 条 `202 + JobAccepted` 与 `crates/nai-control-api` / `nai-storage` / `nai-upgrade-core` 的 reader/writer/blocker 锚点，这些 crate 已在去版本化重构中删除；删除 `scripts/contracts/job-surface.mjs`、`tests/job-surface.json` 与相关 7 项测试 |
+| 配置键级消费台账（原 39） | 1 失败 | `CONFIG_SCHEMAS` 的 runtime/backup/provider/upgrade-package 键级读取点全部锚定在已删除的 `nai-storage` / `nai-runtime` / `nai-upgrade-core`；删除 `scripts/contracts/config-consumption.mjs` 与测试（runtime/backup/provider schema 文件本身保留，供 AJV 校验与样例测试使用） |
+
+本轮未改生产代码、命令面、权限、ACC；`cosyvoice-stream.yaml` 只增 `x-` 扩展，生成的 TS 路径类型与 `cosyvoice_http.rs` DTO 不含扩展字段（已核对生成物）。

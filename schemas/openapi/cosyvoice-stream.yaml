@@ -2,10 +2,13 @@ openapi: 3.0.3
 info:
   title: nai local CosyVoice streaming boundary
   version: 1.1.0
+  description: Local audio boundary served by the CosyVoice runtime; this repository only consumes it as a client.
+x-implementation-status: contract-only
 paths:
   /health:
     get:
       operationId: observeCosyVoiceDrain
+      x-required-permission: runtime.read
       responses:
         '200':
           description: Read-only drain observation; does not cancel GPU work or grant admission
@@ -20,6 +23,7 @@ paths:
   /inference_zero_shot:
     post:
       operationId: streamCosyVoice
+      x-required-permission: tts.synthesize
       requestBody:
         required: true
         content:
@@ -51,6 +55,7 @@ paths:
   /nai/tts/status/{request_id}:
     get:
       operationId: getCosyVoiceCompletion
+      x-required-permission: runtime.read
       parameters:
         - name: request_id
           in: path
