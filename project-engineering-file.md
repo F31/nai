@@ -171,7 +171,7 @@
 4. TTS/数字人全链路实机界面截图待补。
 5. 34 ACC 放行（3/1/30：`SETUP-02`/`SETUP-03`/`TTS-01` passed，`SETUP-01` blocked，其余 30 项 pending；TTS-01 于 2026-12-30 凭 run14 真机同场证据登记）需按 T/E/U 组合核查；任何越权、双播、错分支、重复结算、部分冒充完播、泄露或停后复活均阻断放行。
 6. 去版本化阶段 0–6：全部落地（阶段 4 域库/适配下沉/桌面壳 1,224 行；阶段 5 前端按域拆面板 + `api.ts`/`usePolling`/CSS 分层；阶段 6 常量收口 + 只读 `status` 零写入 24→0 + `workbench-harness` 12 脚本复用）。阶段 4 最终 CI run `52339785657`、阶段 5 run `52349009741`/`52350255235`/`52350331216`、阶段 6 最终 run `52401270484`（head `8bc97b0`）均双平台 24 步 `BAD []`。阶段 6 两项后续已于 2026-12-29 落地：读路径写库审计（`session_evidence` 只读动作 12→0、`StorySkill::open` 首开不落库，提交 `857131f`/`94c3f77`）与 CSS 死选择器清理 205 行（`1ea0981`，构建样式 41.20→29.02 kB），见 [报告 2026-12-29 V6.1 读路径写库审计与 CSS 死选择器清理](docs/reports/2026-12-29-v61-workbench-read-path-and-css-cleanup.md)；`scripts/contracts/*` 历史元门控表重启仍单独排期。
-7. 2026-12-30 远端 main 曾出现误删 `docs/` 的提交 `165d5ba`（1151 文件、CI 双平台 step 12 失败），已以 `git revert` 恢复为 `a10167d`（树与 `6a29f78` 一致）；台账 ACC 基线同步为 3/1/30（`f0f278e`）。`6a29f78` CI 双平台最终 `completed/success`（Ubuntu `06:43:04Z`、Windows `07:02:06Z` 完成，后台轮询 `ALL_DONE`；期间匿名 API 多次 TLS 失败已跳过）。TTS-02 run1 机器侧 5/5（[记录](docs/reports/2026-12-30-v61-tts02-run1-attempt.md)）待操作员试听 WAV 后决定是否登记 `passed`。
+7. 2026-12-30 远端 main 曾出现误删 `docs/` 的提交 `165d5ba`（1151 文件、CI 双平台 step 12 失败），已以 `git revert` 恢复为 `a10167d`（树与 `6a29f78` 一致）；台账 ACC 基线同步为 3/1/30（`f0f278e`）。`6a29f78` CI 双平台最终 `completed/success`（Ubuntu `06:43:04Z`、Windows `07:02:06Z` 完成，后台轮询 `ALL_DONE`；期间匿名 API 多次 TLS 失败已跳过）。TTS-02 run1 机器侧 5/5（[记录](docs/reports/2026-12-30-v61-tts02-run1-attempt.md)）待操作员试听 WAV 后决定是否登记 `passed`；`bf022ed` CI 双平台 `completed/success`（Ubuntu `07:09:58Z`、Windows `07:24:26Z`，轮询 `CI_DONE`）。
 
 ## 约束锚（防漂移）
 - 不切换 V5.6.1 执行基线、不改 34 ACC、无向前兼容、不新增云依赖或第二套内核；安全控制（静音/接管/结束）始终可抢占；仅 `Complete` 提交播放游标与历史。
