@@ -1,7 +1,7 @@
 #![cfg(windows)]
 //! Explicit real-media endurance runner; no automatic model retries.
 use nai_contracts::studio_live::Kind;
-use nai_workbench_host::v561_live::Controller;
+use nai_workbench_host::live_supervisor::Controller;
 use std::{
     fs::OpenOptions,
     io::Write,

@@ -10,7 +10,7 @@ pub const MIN_FACE_RATIO: f64 = 1.5;
 pub const MAX_FACE_RATIO: f64 = 4.0;
 pub const CROP_INVALID: &str = "PORTRAIT_CROP_INVALID";
 
-/// 肖像裁剪比例（面部区域放大倍率）。与 `v561_avatar_worker::Config` 的
+/// 肖像裁剪比例（面部区域放大倍率）。与 `avatar::worker::Config` 的
 /// `face_ratio` 校验保持同一闭区间 `[1.5, 4.0]`，只接受有限数值。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CropSetting {

@@ -1,5 +1,5 @@
 //! Validate authenticated current-wire stream receipts. Authentication is the caller's job.
-use crate::v561_clock_bridge::ClockBridge;
+use crate::clock_bridge::ClockBridge;
 use nai_contracts::{
     studio_media::{ClockState, PlaybackClockObservation},
     studio_stream_audio::{Receipt, State, WireVersion},
@@ -82,6 +82,8 @@ mod tests {
             sealed: state == State::Completed,
             mac: vec![],
             clock_age_ms: 0,
+            output_peak_q16: None,
+            output_rms_q16: None,
             clock: Some(PlaybackClockObservation {
                 epoch: 7,
                 device_generation: 3,

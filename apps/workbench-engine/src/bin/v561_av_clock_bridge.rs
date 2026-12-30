@@ -20,9 +20,9 @@ mod windows {
     };
     use nai_kernel::output_owner::Speaker;
     use nai_media_core::{
-        v561_clock_bridge::ClockBridge,
-        v561_frame_scheduler::{Offer, Scheduler},
-        v561_shared_receiver,
+        clock_bridge::ClockBridge,
+        frame_scheduler::{Offer, Scheduler},
+        shared_receiver,
     };
     use nai_workbench_engine::{v561_audio, v561_tasks::Tasks};
     use std::{
@@ -102,7 +102,7 @@ mod windows {
         let (frames_tx, frames_rx) = mpsc::sync_channel(1);
         let input_args = args[..8].to_vec();
         std::thread::spawn(move || {
-            let result = v561_shared_receiver::receive(input_args.into_iter(), |frame, pixels| {
+            let result = shared_receiver::receive(input_args.into_iter(), |frame, pixels| {
                 frames_tx
                     .send(Input::Frame(frame, pixels))
                     .map_err(|_| "window stopped".into())

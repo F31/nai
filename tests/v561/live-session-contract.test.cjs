@@ -28,7 +28,7 @@ for(const change of [{api_key:"secret"},{base_url:"http://example.invalid"},{dea
 
 test('published example matches the live-session schema and uses the documented companion filenames',()=>{
  const validate=new Ajv({strict:true}).compile(JSON.parse(fs.readFileSync('schemas/config/live-session.schema.json','utf8')));
- const folder='docs/examples/v561-live-session';
+ const folder='docs/examples/live-session';
  const read=name=>JSON.parse(fs.readFileSync(folder+'/'+name,'utf8'));
  const session=read('live-session.example.json');
  const avatar=read('avatar.example.json');

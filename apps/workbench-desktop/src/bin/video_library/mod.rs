@@ -1,4 +1,4 @@
-use nai_foundation_sqlite::v561::{V561DataRoot, V561WorkbenchSetting};
+use nai_foundation_sqlite::workbench_store::{DataRoot, WorkbenchSetting};
 use std::{
     fs::{self, File, Metadata},
     io::{self, Read, Write},
@@ -303,13 +303,13 @@ fn check_paths(paths: &[PathBuf]) -> Result<()> {
 
 pub(super) fn references(
     root: &Path,
-    data: &V561DataRoot,
+    data: &DataRoot,
     request: Request,
     selected: Option<PathBuf>,
 ) -> std::result::Result<Catalog, String> {
-    let key = V561WorkbenchSetting::VideoReferences;
+    let key = WorkbenchSetting::VideoReferences;
     // 旧格式 assets/video-references.json 不再迁移（项目规则：不向前兼容）；
-    // 授权目录状态只来自 V561WorkbenchSetting::VideoReferences。
+    // 授权目录状态只来自 WorkbenchSetting::VideoReferences。
     let original = super::setting_state(data, key, || Ok(None))?;
     let mut paths = original
         .clone()
@@ -428,7 +428,7 @@ mod tests {
         let source = tempfile::tempdir().unwrap();
         let library = data.path().join("videos");
         fs::create_dir(&library).unwrap();
-        let database = V561DataRoot::open(data.path()).unwrap();
+        let database = DataRoot::open(data.path()).unwrap();
         fs::create_dir(source.path().join("课程")).unwrap();
         fs::write(source.path().join("课程/演示.mp4"), b"fixture").unwrap();
         fs::write(source.path().join("课程/备注.txt"), b"text").unwrap();
@@ -439,7 +439,7 @@ mod tests {
             Some(source.path().to_owned()),
         )
         .unwrap();
-        let reopened = V561DataRoot::open(data.path()).unwrap();
+        let reopened = DataRoot::open(data.path()).unwrap();
         let catalog = references(&library, &reopened, Request::List, None).unwrap();
         let item = &catalog.references[0];
         assert_eq!(item.entries.len(), 2);
@@ -458,7 +458,7 @@ mod tests {
         assert!(cleared.references.is_empty());
         let legacy = database.resolve("assets/video-references.json").unwrap();
         fs::write(&legacy, serde_json::to_vec(&[source.path()]).unwrap()).unwrap();
-        let reopened = V561DataRoot::open(data.path()).unwrap();
+        let reopened = DataRoot::open(data.path()).unwrap();
         assert!(
             references(&library, &reopened, Request::List, None)
                 .unwrap()

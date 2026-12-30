@@ -25,7 +25,7 @@ impl FrameLease {
     pub fn observe_verified(
         &mut self,
         generation: NonZeroU64,
-        frame: &crate::v561_frame_scheduler::OwnedVerifiedFrame,
+        frame: &crate::frame_scheduler::OwnedVerifiedFrame,
         now: Instant,
     ) -> bool {
         let metadata = frame.metadata();

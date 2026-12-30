@@ -14,7 +14,7 @@ use nai_contracts::{
     studio_media_validation::FrameLimits,
     workbench::WorkbenchError as Error,
 };
-use nai_media_core::v561_frame_scheduler::{Frame, Offer, OwnedVerifiedFrame, Scheduler};
+use nai_media_core::frame_scheduler::{Frame, Offer, OwnedVerifiedFrame, Scheduler};
 use nai_runtime_core::foundation::Operation;
 use std::{
     path::Path,
@@ -182,13 +182,13 @@ impl MediaSink for Sink {
     }
     fn frame(&mut self, frame: Frame) -> Result<(), Error> {
         let verified =
-            nai_media_core::v561_frame_scheduler::OwnedVerifiedFrame::verify(frame, self.limits)
+            nai_media_core::frame_scheduler::OwnedVerifiedFrame::verify(frame, self.limits)
                 .map_err(|_| Error::ProtocolError)?;
         self.verified_frame(verified)
     }
     fn verified_frame(
         &mut self,
-        frame: nai_media_core::v561_frame_scheduler::OwnedVerifiedFrame,
+        frame: nai_media_core::frame_scheduler::OwnedVerifiedFrame,
     ) -> Result<(), Error> {
         let source = frame.metadata().source_sample.ok_or(Error::ProtocolError)?;
         {

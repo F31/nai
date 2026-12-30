@@ -1,8 +1,8 @@
 use super::avatar_stage::{CropSetting, DEFAULT_FACE_RATIO, StageResources};
 use super::{Live, data_path, find_root, load, python_executable};
 use base64::Engine as _;
-use nai_foundation_sqlite::v561::{
-    V561AssetKind, V561DataRoot, V561ImportOptions, V561WorkbenchSetting,
+use nai_foundation_sqlite::workbench_store::{
+    AssetKind, DataRoot, ImportOptions, WorkbenchSetting,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -83,13 +83,13 @@ fn default_face_ratio() -> f64 {
 }
 
 // 旧文件 video-model-directory.json / live-portrait-selection.json 不再迁移（项目规则：不向前兼容）；
-// 两项状态只来自 V561WorkbenchSetting::{VideoModelDirectory, LivePortrait}。
-fn model_state(data: &V561DataRoot) -> Result<Option<serde_json::Value>, String> {
-    super::setting_state(data, V561WorkbenchSetting::VideoModelDirectory, || Ok(None))
+// 两项状态只来自 WorkbenchSetting::{VideoModelDirectory, LivePortrait}。
+fn model_state(data: &DataRoot) -> Result<Option<serde_json::Value>, String> {
+    super::setting_state(data, WorkbenchSetting::VideoModelDirectory, || Ok(None))
 }
 
-fn portrait_state(data: &V561DataRoot) -> Result<Option<serde_json::Value>, String> {
-    super::setting_state(data, V561WorkbenchSetting::LivePortrait, || Ok(None))
+fn portrait_state(data: &DataRoot) -> Result<Option<serde_json::Value>, String> {
+    super::setting_state(data, WorkbenchSetting::LivePortrait, || Ok(None))
 }
 
 fn selected_id(state: Option<&serde_json::Value>) -> Option<String> {
@@ -106,7 +106,7 @@ fn selected_selection(state: Option<&serde_json::Value>) -> Result<PortraitSelec
         .map(|selection| selection.unwrap_or_default())
 }
 
-fn portraits(data: &V561DataRoot) -> Result<Vec<Portrait>, String> {
+fn portraits(data: &DataRoot) -> Result<Vec<Portrait>, String> {
     let db = data.open_db().map_err(|_| "PORTRAIT_LIBRARY_IO")?;
     let mut statement = db
         .prepare(
@@ -165,7 +165,7 @@ fn digest(bytes: &[u8]) -> String {
 }
 
 /// 肖像资源检查：路径、格式/大小与内容哈希必须与导入时一致。
-fn portrait_problem(data: &V561DataRoot, portrait: &Portrait) -> Option<&'static str> {
+fn portrait_problem(data: &DataRoot, portrait: &Portrait) -> Option<&'static str> {
     let Ok(path) = data_path(data, &portrait.relative) else {
         return Some("PORTRAIT_MISSING");
     };
@@ -225,7 +225,7 @@ fn base_resources(live: &Live, model: Option<&Path>) -> StageResources {
 }
 
 fn full_resources(
-    data: &V561DataRoot,
+    data: &DataRoot,
     live: &Live,
     model: Option<&Path>,
     portrait: Option<&Portrait>,
@@ -275,7 +275,7 @@ pub(super) fn blocker(live: &Live) -> Option<&'static str> {
 
 fn activate(
     live: &Live,
-    data: &V561DataRoot,
+    data: &DataRoot,
     portrait: &Portrait,
     model: Option<PathBuf>,
     crop: CropSetting,
@@ -315,7 +315,7 @@ fn checks(live: &Live, model: Option<&Path>) -> Vec<Check> {
     ]
 }
 
-fn preview(data: &V561DataRoot, portrait: &Portrait) -> Option<String> {
+fn preview(data: &DataRoot, portrait: &Portrait) -> Option<String> {
     let path = data_path(data, &portrait.relative).ok()?;
     validate_source(&path).ok()?;
     let file = fs::File::open(&path).ok()?;
@@ -409,7 +409,7 @@ pub(super) fn operation(
                 }
                 super::persist_setting_state(
                     data,
-                    V561WorkbenchSetting::VideoModelDirectory,
+                    WorkbenchSetting::VideoModelDirectory,
                     model_state_value.as_ref(),
                     &ModelDirectory {
                         directory: model_dir.clone(),
@@ -429,9 +429,9 @@ pub(super) fn operation(
                 }
                 validate_source(&path)?;
                 data.import_asset(
-                    V561AssetKind::Portrait,
+                    AssetKind::Portrait,
                     path,
-                    V561ImportOptions {
+                    ImportOptions {
                         name: None,
                         license_note: Some("operator authorized live portrait"),
                     },
@@ -456,7 +456,7 @@ pub(super) fn operation(
                 };
                 super::persist_setting_state(
                     data,
-                    V561WorkbenchSetting::LivePortrait,
+                    WorkbenchSetting::LivePortrait,
                     portrait_state_before.as_ref(),
                     &selection,
                 )?;
@@ -487,7 +487,7 @@ pub(super) fn operation(
             };
             super::persist_setting_state(
                 data,
-                V561WorkbenchSetting::LivePortrait,
+                WorkbenchSetting::LivePortrait,
                 portrait_state_before.as_ref(),
                 &selection,
             )?;
@@ -520,7 +520,7 @@ mod tests {
         Live {
             controller: Mutex::new(None),
             runtime: workspace.to_owned(),
-            data: Ok(V561DataRoot::open(workspace.join("data")).unwrap()),
+            data: Ok(DataRoot::open(workspace.join("data")).unwrap()),
             importing: Arc::new(Mutex::new(())),
             trial: Mutex::default(),
             live_inbox: Mutex::default(),
@@ -545,7 +545,7 @@ mod tests {
     #[test]
     fn legacy_manual_path_is_not_migrated_and_auto_choice_persists_after_reopen() {
         let root = tempfile::tempdir().unwrap();
-        let data = V561DataRoot::open(root.path()).unwrap();
+        let data = DataRoot::open(root.path()).unwrap();
         let legacy = data.resolve("video-model-directory.json").unwrap();
         fs::write(&legacy, serde_json::to_vec(&root.path()).unwrap()).unwrap();
         // 旧文件还在磁盘上，但不再被读入：初始状态为空，只能走新的设置记录。
@@ -553,12 +553,12 @@ mod tests {
         assert!(legacy.is_file());
         super::super::persist_setting_state(
             &data,
-            V561WorkbenchSetting::VideoModelDirectory,
+            WorkbenchSetting::VideoModelDirectory,
             None,
             &ModelDirectory { directory: None },
         )
         .unwrap();
-        let reopened = V561DataRoot::open(root.path()).unwrap();
+        let reopened = DataRoot::open(root.path()).unwrap();
         assert!(model_state(&reopened).unwrap().unwrap()["directory"].is_null());
         assert!(legacy.is_file());
     }
@@ -612,7 +612,7 @@ mod tests {
                     .unwrap()
                     .starts_with("data:image/png;base64,")
             );
-            let reopened_data = V561DataRoot::open(workspace.path().join("data")).unwrap();
+            let reopened_data = DataRoot::open(workspace.path().join("data")).unwrap();
             assert_eq!(
                 selected_id(portrait_state(&reopened_data).unwrap().as_ref()).as_deref(),
                 selected.selected.as_deref()
@@ -665,7 +665,7 @@ mod tests {
             );
         }
 
-        let reopened_data = V561DataRoot::open(workspace.path().join("data")).unwrap();
+        let reopened_data = DataRoot::open(workspace.path().join("data")).unwrap();
         let stored = selected_selection(portrait_state(&reopened_data).unwrap().as_ref()).unwrap();
         assert_eq!(stored.id.as_deref(), Some(id.as_str()));
         assert_eq!(stored.face_ratio, 3.2);
@@ -692,7 +692,7 @@ mod tests {
     #[test]
     fn legacy_portrait_selection_file_is_rejected_not_migrated() {
         let root = tempfile::tempdir().unwrap();
-        let data = V561DataRoot::open(root.path()).unwrap();
+        let data = DataRoot::open(root.path()).unwrap();
         let legacy = data.resolve("live-portrait-selection.json").unwrap();
         fs::write(&legacy, serde_json::to_vec("portrait-1").unwrap()).unwrap();
         assert!(portrait_state(&data).unwrap().is_none());

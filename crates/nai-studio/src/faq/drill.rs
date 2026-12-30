@@ -1,5 +1,5 @@
 use super::Preview;
-use nai_workbench_host::v561_live::AutomaticReplyTicket;
+use nai_workbench_host::live_supervisor::AutomaticReplyTicket;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 

@@ -23,7 +23,7 @@ test('only the implemented foundation command is frozen; future domain services 
 test('native UI is not a second database writer',async()=>{
  // foundation.sqlite has exactly one writer: the foundation engine, through
  // Store::open -> root::open. The desktop shell persists V6 state in its own
- // data root (nai.db) via V561DataRoot, a physically separate database that
+ // data root (nai.db) via DataRoot, a physically separate database that
  // even rejects a legacy foundation.sqlite. A Cargo.toml dependency name cannot
  // tell which database the code actually writes, so assert on the write entry
  // points themselves: the shell must never reference them, the engine must,
@@ -36,6 +36,6 @@ test('native UI is not a second database writer',async()=>{
  }
  const engine=await readFile('apps/workbench-engine/src/bin/foundation.rs','utf8');assert.match(engine,/\bStore::open\b/);
  const root=await readFile('adapters/storage-sqlite/src/root.rs','utf8');assert.match(root,/"foundation\.sqlite"/);
- const v561=await readFile('adapters/storage-sqlite/src/v561.rs','utf8');assert.match(v561,/"nai\.db"/);assert.match(v561,/IncompatibleDatabase/);
+ const v561=await readFile('adapters/storage-sqlite/src/workbench_store.rs','utf8');assert.match(v561,/"nai\.db"/);assert.match(v561,/IncompatibleDatabase/);
  const schema=await readFile('schemas/storage/foundation-v2.sql','utf8');assert.match(schema,/UNIQUE|PRIMARY KEY/);assert.match(schema,/attempts BETWEEN 0 AND 1/);assert.match(schema,/command_results/);assert.match(schema,/actual_minor INTEGER/);
 });

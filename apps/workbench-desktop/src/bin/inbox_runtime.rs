@@ -34,14 +34,14 @@ pub(super) struct LiveInbox {
     pub(super) gift_memory: Option<viewer_memory::GiftMemory>,
     pub(super) gift_memory_watermark: u32,
     pub(super) stream_generation: u32,
-    pub(super) active: Option<nai_workbench_host::v561_live::AutomaticReplyTicket>,
+    pub(super) active: Option<nai_workbench_host::live_supervisor::AutomaticReplyTicket>,
     pub(super) avatar_round: Option<u64>,
     pub(super) avatar_binding: Option<AvatarBinding>,
     pub(super) avatar_reply: Option<AvatarReply>,
     pub(super) review_sequence: u32,
     pub(super) semantic: Option<(u32, nai_runtime_core::foundation::Operation)>,
     pub(super) voice_mode: bool,
-    pub(super) voice: Option<nai_workbench_host::v561_audition::Controller>,
+    pub(super) voice: Option<nai_workbench_host::audition_supervisor::Controller>,
     pub(super) smart_review: bool,
     pub(super) auto_speak: bool,
     pub(super) smart_epoch: u64,
@@ -172,7 +172,7 @@ pub(super) fn wall_clock_ms() -> u64 {
 }
 
 pub(super) fn next_program_candidate(
-    data: &V561DataRoot,
+    data: &DataRoot,
 ) -> Result<narrative_library::Candidate, String> {
     let mut library = open_narrative_library(data)?;
     let now = wall_clock_ms();
@@ -191,7 +191,7 @@ pub(super) fn next_program_candidate(
 /// 一句提交后由 `commit_program_receipt` 换成下一候选。
 pub(super) fn mark_program_pending(
     inbox: &mut LiveInbox,
-    data: Option<&V561DataRoot>,
+    data: Option<&DataRoot>,
     index: usize,
 ) -> Result<(), String> {
     let program = inbox
@@ -523,7 +523,7 @@ impl LiveInbox {
     pub(super) fn load_conversation_preferences(&mut self, live: &Live) -> Result<(), String> {
         if self.conversation_preferences.is_none() {
             let data = live.data.as_ref().map_err(Clone::clone)?;
-            let old = data.workbench_setting(V561WorkbenchSetting::ConversationPreferences)
+            let old = data.workbench_setting(WorkbenchSetting::ConversationPreferences)
                 .map_err(|_| "CONVERSATION_PREFS_IO")?;
             let prefs: ConversationPreferences = old.map(serde_json::from_value)
                 .transpose().map_err(|_| "CONVERSATION_PREFS_INVALID")?.unwrap_or_default();
@@ -535,7 +535,7 @@ impl LiveInbox {
     pub(super) fn save_conversation_preferences(&mut self, live: &Live, prefs: ConversationPreferences) -> Result<(), String> {
         let prefs = prefs.normalize()?;
         let data = live.data.as_ref().map_err(Clone::clone)?;
-        let key = V561WorkbenchSetting::ConversationPreferences;
+        let key = WorkbenchSetting::ConversationPreferences;
         let old = data.workbench_setting(key).map_err(|_| "CONVERSATION_PREFS_IO")?;
         persist_setting_state(data, key, old.as_ref(), &prefs)?;
         if self.conversation_preferences.as_ref().is_none_or(|old| old.remember_gifters != prefs.remember_gifters) {
@@ -565,7 +565,7 @@ impl LiveInbox {
         }
         let data = live.data.as_ref().map_err(Clone::clone)?;
         let stored = data
-            .workbench_setting(V561WorkbenchSetting::PolicyRevisions)
+            .workbench_setting(WorkbenchSetting::PolicyRevisions)
             .map_err(|_| "POLICY_REVISION_IO")?;
         let revisions: PolicyRevisions = stored
             .map(serde_json::from_value)
@@ -578,7 +578,7 @@ impl LiveInbox {
 
     pub(super) fn store_policy_revisions(&mut self, live: &Live, next: PolicyRevisions) -> Result<(), String> {
         let data = live.data.as_ref().map_err(Clone::clone)?;
-        let key = V561WorkbenchSetting::PolicyRevisions;
+        let key = WorkbenchSetting::PolicyRevisions;
         let old = data
             .workbench_setting(key)
             .map_err(|_| "POLICY_REVISION_IO")?;
@@ -658,7 +658,7 @@ impl LiveInbox {
         self.read_gift_policy(live)?;
         let changed = self.gift_policy.as_ref() != Some(&policy);
         let data = live.data.as_ref().map_err(Clone::clone)?;
-        let key = V561WorkbenchSetting::GiftThanksPolicy;
+        let key = WorkbenchSetting::GiftThanksPolicy;
         let old = data.workbench_setting(key).map_err(|_| "GIFT_POLICY_IO")?;
         persist_setting_state(data, key, old.as_ref(), &policy)?;
         self.gift_policy = Some(policy);
@@ -691,7 +691,7 @@ impl LiveInbox {
         }
         let now = viewer_memory::wall_time_ms().ok_or("VIEWER_MEMORY_IO")?;
         let data = live.data.as_ref().map_err(Clone::clone)?;
-        let key = V561WorkbenchSetting::ViewerGiftMemory;
+        let key = WorkbenchSetting::ViewerGiftMemory;
         let old = data.workbench_setting(key).map_err(|_| "VIEWER_MEMORY_IO")?;
         let mut memory: viewer_memory::GiftMemory = old.clone().map(serde_json::from_value)
             .transpose().map_err(|_| "VIEWER_MEMORY_IO")?.unwrap_or_default();
@@ -743,7 +743,7 @@ impl LiveInbox {
     pub(super) fn read_gift_policy(&mut self, live: &Live) -> Result<(), String> {
         if self.gift_policy.is_none() {
             let data = live.data.as_ref().map_err(Clone::clone)?;
-            let saved = data.workbench_setting(V561WorkbenchSetting::GiftThanksPolicy)
+            let saved = data.workbench_setting(WorkbenchSetting::GiftThanksPolicy)
                 .map_err(|_| "GIFT_POLICY_IO")?;
             let policy: gift_thanks::Policy = saved.map(serde_json::from_value)
                 .transpose().map_err(|_| "GIFT_POLICY_INVALID")?.unwrap_or_default();
@@ -759,7 +759,7 @@ impl LiveInbox {
         }
         let data = live.data.as_ref().map_err(Clone::clone)?;
         let value = data
-            .workbench_setting(V561WorkbenchSetting::DanmakuBridgeAddress)
+            .workbench_setting(WorkbenchSetting::DanmakuBridgeAddress)
             .map_err(|_| "BRIDGE_ADDRESS_IO")?;
         let address = value
             .map(serde_json::from_value::<danmaku_bridge::Address>)
@@ -774,7 +774,7 @@ impl LiveInbox {
     pub(super) fn save_bridge_address(&mut self, live: &Live, raw: &str) -> Result<(), String> {
         let address = danmaku_bridge::Address::parse(raw)?;
         let data = live.data.as_ref().map_err(Clone::clone)?;
-        let key = V561WorkbenchSetting::DanmakuBridgeAddress;
+        let key = WorkbenchSetting::DanmakuBridgeAddress;
         let original = data
             .workbench_setting(key)
             .map_err(|_| "BRIDGE_ADDRESS_IO")?;
@@ -2489,7 +2489,7 @@ pub(super) fn review_live_comment(
             }
         } else {
             let controller = selected.controller.as_ref().ok_or("REPLY_NOT_AVAILABLE")?;
-            let ticket = nai_workbench_host::v561_live::AutomaticReplyTicket::new(
+            let ticket = nai_workbench_host::live_supervisor::AutomaticReplyTicket::new(
                 candidate.event.expires,
                 round,
             );

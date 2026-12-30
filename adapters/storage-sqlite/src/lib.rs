@@ -18,7 +18,7 @@ mod review_questions;
 mod shared_catalog;
 mod shared_model_preview;
 pub mod studio;
-pub mod v561;
+pub mod workbench_store;
 mod video_draft;
 pub use migration_backup::ModelMigrationBackup;
 mod tts_task;

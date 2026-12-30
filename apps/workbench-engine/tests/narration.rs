@@ -4,7 +4,7 @@ use nai_llm_openai::audiocpp::AudiocppVoice;
 use nai_llm_openai::cosyvoice::{Config, ProviderSpec};
 use nai_runtime_core::{
     foundation::Operation,
-    v561_narration::{Plan, Policy},
+    script_preparation::{Plan, Policy},
 };
 use nai_workbench_engine::v561_narration::produce;
 #[cfg(windows)]
@@ -499,7 +499,7 @@ fn wait_values(values: &Mutex<Vec<u8>>, n: usize) {
 #[ignore = "explicit Windows independent silent stream with priority IPC"]
 fn native_priority_ipc_discards_prefetch_and_resumes_in_one_device_task() {
     use nai_contracts::studio_audition::Kind;
-    use nai_workbench_host::v561_audition::Controller;
+    use nai_workbench_host::audition_supervisor::Controller;
     let provider = Provider::with_samples(false, 48000, true);
     let path = provider._directory.path().join("voice.json");
     std::fs::write(&path,serde_json::to_vec(&serde_json::json!({"endpoint":provider.config.endpoint,"provider":{"audiocpp":{"model":"cosyvoice3","voice":"","language":"chinese"}},"deadline_ms":15000,"max_samples":480000})).unwrap()).unwrap();
@@ -586,7 +586,7 @@ fn authenticated_stream_clock_drives_frames_across_sentence_boundary() {
         studio_media::{ClockState, FrameRef, PixelFormat},
         studio_media_validation::FrameLimits,
     };
-    use nai_media_core::v561_frame_scheduler::Scheduler;
+    use nai_media_core::frame_scheduler::Scheduler;
     use nai_workbench_engine::{
         v561_stream_audio::{Options, audition_with_clock},
         v561_stream_clock,

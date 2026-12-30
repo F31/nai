@@ -216,7 +216,7 @@ pub fn audition_with_clock(
         nai_kernel::output_owner::Speaker::Narration,
         config.deadline_ms,
     )?;
-    let plan = nai_runtime_core::v561_narration::Plan::new(
+    let plan = nai_runtime_core::script_preparation::Plan::new(
         &text,
         config.lookahead.clone(),
         task.operation(),
@@ -249,7 +249,7 @@ pub fn audition_in_task(
     options: Options,
     parent: Operation,
 ) -> Result<Report, Error> {
-    let plan = nai_runtime_core::v561_narration::Plan::new(
+    let plan = nai_runtime_core::script_preparation::Plan::new(
         &text,
         config.lookahead.clone(),
         parent.clone(),
@@ -259,7 +259,7 @@ pub fn audition_in_task(
 #[cfg(not(windows))]
 pub fn audition_plan_in_task(
     _config: Config,
-    _plan: nai_runtime_core::v561_narration::Plan,
+    _plan: nai_runtime_core::script_preparation::Plan,
     _binary: &Path,
     _options: Options,
     _parent: nai_runtime_core::foundation::Operation,
@@ -269,7 +269,7 @@ pub fn audition_plan_in_task(
 #[cfg(windows)]
 pub fn audition_plan_in_task(
     config: Config,
-    plan: nai_runtime_core::v561_narration::Plan,
+    plan: nai_runtime_core::script_preparation::Plan,
     binary: &Path,
     options: Options,
     parent: Operation,
@@ -279,7 +279,7 @@ pub fn audition_plan_in_task(
 #[cfg(not(windows))]
 pub fn audition_plan_with_clock(
     _config: Config,
-    _plan: nai_runtime_core::v561_narration::Plan,
+    _plan: nai_runtime_core::script_preparation::Plan,
     _binary: &Path,
     _options: Options,
     _parent: nai_runtime_core::foundation::Operation,
@@ -290,7 +290,7 @@ pub fn audition_plan_with_clock(
 #[cfg(windows)]
 pub fn audition_plan_with_clock(
     config: Config,
-    plan: nai_runtime_core::v561_narration::Plan,
+    plan: nai_runtime_core::script_preparation::Plan,
     binary: &Path,
     options: Options,
     parent: Operation,
@@ -301,7 +301,7 @@ pub fn audition_plan_with_clock(
 #[cfg(windows)]
 pub fn audition_plan_with_source(
     config: Config,
-    plan: nai_runtime_core::v561_narration::Plan,
+    plan: nai_runtime_core::script_preparation::Plan,
     binary: &Path,
     options: Options,
     parent: Operation,
@@ -320,7 +320,7 @@ pub fn audition_plan_with_source(
 }
 #[cfg(windows)]
 enum SourceInput {
-    Narration(Config, nai_runtime_core::v561_narration::Plan),
+    Narration(Config, nai_runtime_core::script_preparation::Plan),
     Prepared(Vec<u8>, u64, Option<std::sync::mpsc::Receiver<()>>),
     External(crate::v561_external_pcm::Source, u64),
 }

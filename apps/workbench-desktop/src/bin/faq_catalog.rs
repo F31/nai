@@ -1,8 +1,8 @@
 use super::{confirmed_faq::{self, ConfirmedFaq, Document, Entry}, data_path, persist_setting_state};
-use nai_foundation_sqlite::v561::{V561DataRoot, V561WorkbenchSetting};
+use nai_foundation_sqlite::workbench_store::{DataRoot, WorkbenchSetting};
 use serde::{Deserialize, Serialize};
 
-const KEY: V561WorkbenchSetting = V561WorkbenchSetting::ConfirmedFaqCatalog;
+const KEY: WorkbenchSetting = WorkbenchSetting::ConfirmedFaqCatalog;
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -29,7 +29,7 @@ pub(super) struct View {
     entries: Vec<Entry>,
 }
 
-fn state(data: &V561DataRoot) -> Result<(Catalog, Option<serde_json::Value>), String> {
+fn state(data: &DataRoot) -> Result<(Catalog, Option<serde_json::Value>), String> {
     let old = data.workbench_setting(KEY).map_err(|_| "FAQ_CONFIG_IO")?;
     let mut catalog: Catalog = old.clone().map(serde_json::from_value)
         .transpose().map_err(|_| "FAQ_CONFIG_INVALID")?.unwrap_or_default();
@@ -42,12 +42,12 @@ fn state(data: &V561DataRoot) -> Result<(Catalog, Option<serde_json::Value>), St
     Ok((catalog, old))
 }
 
-pub(super) fn published(data: &V561DataRoot) -> Result<ConfirmedFaq, String> {
+pub(super) fn published(data: &DataRoot) -> Result<ConfirmedFaq, String> {
     state(data)?.0.published.map(confirmed_faq::compile).transpose()
         .map(Option::unwrap_or_default).map_err(str::to_owned)
 }
 
-pub(super) fn apply(data: &V561DataRoot, action: Action) -> Result<(View, Option<ConfirmedFaq>), String> {
+pub(super) fn apply(data: &DataRoot, action: Action) -> Result<(View, Option<ConfirmedFaq>), String> {
     let (mut catalog, old) = state(data)?;
     let mut activated = None;
     let expected = match &action {
@@ -89,7 +89,7 @@ mod tests {
     #[test]
     fn keeps_draft_unpublished_until_explicit_revision_commit() {
         let root = tempfile::tempdir().unwrap();
-        let data = V561DataRoot::open(root.path()).unwrap();
+        let data = DataRoot::open(root.path()).unwrap();
         let save = |expected, answer| Action::Save {
             expected,
             entries: serde_json::from_value(serde_json::json!([
@@ -103,7 +103,7 @@ mod tests {
         assert_eq!(view.published_revision, Some(1));
         assert_eq!(faq.unwrap().answer("价格", "", &Default::default()).unwrap().text, "第一版");
         apply(&data, save(2, "第二版")).unwrap();
-        let reopened = V561DataRoot::open(root.path()).unwrap();
+        let reopened = DataRoot::open(root.path()).unwrap();
         assert_eq!(published(&reopened).unwrap().answer("价格", "", &Default::default()).unwrap().text, "第一版");
         assert_eq!(apply(&reopened, Action::Publish { expected: 3 }).unwrap().0.published_revision, Some(2));
         assert_eq!(published(&reopened).unwrap().answer("价格", "", &Default::default()).unwrap().text, "第二版");

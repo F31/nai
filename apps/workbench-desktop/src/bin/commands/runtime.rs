@@ -1,22 +1,22 @@
 use super::*;
 
 pub(super) fn open_narrative_library(
-    data: &V561DataRoot,
+    data: &DataRoot,
 ) -> std::result::Result<NarrativeLibrary<SqliteLibraryStore<'_>>, String> {
     NarrativeLibrary::open(SqliteLibraryStore::new(data)).map_err(|code| code.to_owned())
 }
 
 pub(super) fn seven_domain_memory(
-    data: &V561DataRoot,
+    data: &DataRoot,
 ) -> std::result::Result<SevenDomainMemory<SqliteSevenDomainMemoryStore<'_>>, String> {
     SevenDomainMemory::open(SqliteSevenDomainMemoryStore::new(data)).map_err(|code| code.to_owned())
 }
 
 pub(super) fn playback_checkpoint(
-    data: &V561DataRoot,
+    data: &DataRoot,
 ) -> std::result::Result<(PlaybackCheckpoint, Option<serde_json::Value>), String> {
     let stored = data
-        .workbench_setting(V561WorkbenchSetting::PlaybackCheckpoint)
+        .workbench_setting(WorkbenchSetting::PlaybackCheckpoint)
         .map_err(|_| "CHECKPOINT_IO".to_owned())?;
     let expected = stored.clone();
     Ok((
@@ -26,14 +26,14 @@ pub(super) fn playback_checkpoint(
 }
 
 pub(super) fn save_playback_checkpoint(
-    data: &V561DataRoot,
+    data: &DataRoot,
     expected: Option<&serde_json::Value>,
     checkpoint: &PlaybackCheckpoint,
 ) -> std::result::Result<(), String> {
     let value = checkpoint.persist().map_err(|code| code.to_owned())?;
     if !data
         .compare_workbench_setting(
-            V561WorkbenchSetting::PlaybackCheckpoint,
+            WorkbenchSetting::PlaybackCheckpoint,
             expected,
             &value,
         )
@@ -45,10 +45,10 @@ pub(super) fn save_playback_checkpoint(
 }
 
 pub(super) fn open_unattended_safety(
-    data: &V561DataRoot,
+    data: &DataRoot,
 ) -> std::result::Result<(UnattendedSafety, Option<serde_json::Value>), String> {
     let stored = data
-        .workbench_setting(V561WorkbenchSetting::UnattendedSafety)
+        .workbench_setting(WorkbenchSetting::UnattendedSafety)
         .map_err(|_| "SAFETY_IO".to_owned())?;
     let expected = stored.clone();
     Ok((
@@ -58,14 +58,14 @@ pub(super) fn open_unattended_safety(
 }
 
 pub(super) fn save_unattended_safety(
-    data: &V561DataRoot,
+    data: &DataRoot,
     expected: Option<&serde_json::Value>,
     safety: &UnattendedSafety,
 ) -> std::result::Result<(), String> {
     let value = safety.persist().map_err(|code| code.to_owned())?;
     if !data
         .compare_workbench_setting(
-            V561WorkbenchSetting::UnattendedSafety,
+            WorkbenchSetting::UnattendedSafety,
             expected,
             &value,
         )
@@ -77,10 +77,10 @@ pub(super) fn save_unattended_safety(
 }
 
 pub(super) fn open_session_evidence(
-    data: &V561DataRoot,
+    data: &DataRoot,
 ) -> std::result::Result<(SessionEvidence, Option<serde_json::Value>), String> {
     let stored = data
-        .workbench_setting(V561WorkbenchSetting::SessionEvidence)
+        .workbench_setting(WorkbenchSetting::SessionEvidence)
         .map_err(|_| "EVIDENCE_IO".to_owned())?;
     let expected = stored.clone();
     Ok((
@@ -90,14 +90,14 @@ pub(super) fn open_session_evidence(
 }
 
 pub(super) fn save_session_evidence(
-    data: &V561DataRoot,
+    data: &DataRoot,
     expected: Option<&serde_json::Value>,
     evidence: &SessionEvidence,
 ) -> std::result::Result<(), String> {
     let value = evidence.persist().map_err(|code| code.to_owned())?;
     if !data
         .compare_workbench_setting(
-            V561WorkbenchSetting::SessionEvidence,
+            WorkbenchSetting::SessionEvidence,
             expected,
             &value,
         )
@@ -110,11 +110,11 @@ pub(super) fn save_session_evidence(
 
 /// 故事生成端口：仅使用已激活且已授权的本地/API 文本模型，不编造备用文本。
 pub(super) struct ConfiguredStoryGenerator<'a> {
-    pub(super) data: &'a V561DataRoot,
+    pub(super) data: &'a DataRoot,
 }
 
 pub(super) fn story_model(
-    data: &V561DataRoot,
+    data: &DataRoot,
 ) -> std::result::Result<semantic::Config, &'static str> {
     active_text_model(data)
         .map_err(|_| "STORY_GENERATION_FAILED")?
@@ -237,7 +237,7 @@ impl StoryGenerator for ConfiguredStoryGenerator<'_> {
 }
 
 pub(super) fn open_story_skill(
-    data: &V561DataRoot,
+    data: &DataRoot,
 ) -> std::result::Result<StorySkill<ConfiguredStoryGenerator<'_>, SqliteStoryStore<'_>>, String> {
     StorySkill::open(
         StoryConfig::default(),
@@ -247,9 +247,9 @@ pub(super) fn open_story_skill(
     .map_err(|code| code.to_owned())
 }
 
-pub(super) fn text_model_state(data: &V561DataRoot) -> Result<Option<serde_json::Value>, String> {
+pub(super) fn text_model_state(data: &DataRoot) -> Result<Option<serde_json::Value>, String> {
     use semantic::{Catalog, Config};
-    setting_state(data, V561WorkbenchSetting::TextModels, || {
+    setting_state(data, WorkbenchSetting::TextModels, || {
         let Some(config) = Config::load(&data_path(data, "semantic-model.json")?)? else {
             return Ok(None);
         };
@@ -261,8 +261,8 @@ pub(super) fn text_model_state(data: &V561DataRoot) -> Result<Option<serde_json:
     })
 }
 
-pub(super) fn speech_model_state(data: &V561DataRoot) -> Result<Option<serde_json::Value>, String> {
-    setting_state(data, V561WorkbenchSetting::SpeechModels, || {
+pub(super) fn speech_model_state(data: &DataRoot) -> Result<Option<serde_json::Value>, String> {
+    setting_state(data, WorkbenchSetting::SpeechModels, || {
         let path = data_path(data, "tts-settings.json")?;
         if !path.is_file() {
             return Ok(None);
@@ -277,7 +277,7 @@ pub(super) fn speech_model_state(data: &V561DataRoot) -> Result<Option<serde_jso
 }
 
 pub(super) fn active_text_model(
-    data: &V561DataRoot,
+    data: &DataRoot,
 ) -> Result<Option<semantic::Config>, String> {
     text_model_state(data)?
         .map(semantic::Catalog::from_value)
@@ -327,7 +327,7 @@ pub(super) async fn tts_settings(
     }
     let saved = persist_setting_state(
         data,
-        V561WorkbenchSetting::SpeechModels,
+        WorkbenchSetting::SpeechModels,
         stored.as_ref(),
         &catalog,
     )?;
@@ -481,7 +481,7 @@ pub(super) async fn semantic_settings(
     }
     let saved = persist_setting_state(
         data,
-        V561WorkbenchSetting::TextModels,
+        WorkbenchSetting::TextModels,
         stored.as_ref(),
         &catalog,
     )?;

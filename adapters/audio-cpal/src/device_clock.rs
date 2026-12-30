@@ -186,13 +186,13 @@ mod tests {
 
     #[test]
     #[ignore = "requires a real Windows output device; plays silence"]
-    fn real_device_clock_drives_v561_frame_selection() {
+    fn real_device_clock_drives_frame_selection() {
         use crate::clocked_experiment::{ExperimentalFence, open_silent};
         use nai_contracts::{
             studio_media::{FrameRef, PixelFormat},
             studio_media_validation::FrameLimits,
         };
-        use nai_media_core::v561_frame_scheduler::Scheduler;
+        use nai_media_core::frame_scheduler::Scheduler;
         use std::{
             sync::Arc,
             time::{Duration, Instant},

@@ -1,6 +1,6 @@
 //! Three-frame transfer channel; producer backpressure never masks parent stop.
 use nai_contracts::workbench::WorkbenchError as Error;
-use nai_media_core::v561_frame_scheduler::Frame;
+use nai_media_core::frame_scheduler::Frame;
 use nai_runtime_core::foundation::Operation;
 use std::{sync::mpsc, time::Duration};
 pub const TRANSFER_FRAMES: usize = 3;

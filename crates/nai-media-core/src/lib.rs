@@ -17,8 +17,8 @@ pub mod public_device_loss;
 pub mod stream_clock;
 pub mod stream_pcm;
 pub mod timeline;
-pub mod v561_frame_scheduler;
-pub mod v561_shared_receiver;
+pub mod frame_scheduler;
+pub mod shared_receiver;
 pub mod video_clock;
 pub use lineage::{
     FacetKind, LineageError, LineageId, LineageNode, LineageRef, LineageRegistry, LineageReport,
@@ -431,7 +431,7 @@ pub mod public_pipe;
 pub mod window_preload;
 
 pub mod public_caption;
-pub mod v561_audio_lease;
-pub mod v561_clock_bridge;
-pub mod v561_frame_lease;
-pub mod v561_leased_output;
+pub mod audio_lease;
+pub mod clock_bridge;
+pub mod frame_lease;
+pub mod leased_output;

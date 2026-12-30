@@ -4,7 +4,7 @@ use crate::{
     v561_stream_synthesis::{MediaSink, Production},
 };
 use nai_contracts::{studio_media::FrameRef, workbench::WorkbenchError as Error};
-use nai_media_core::v561_frame_scheduler::Frame;
+use nai_media_core::frame_scheduler::Frame;
 use nai_runtime_core::foundation::Operation;
 use sha2::{Digest, Sha256};
 use std::{

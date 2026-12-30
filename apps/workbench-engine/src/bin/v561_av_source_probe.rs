@@ -1,7 +1,7 @@
 //! One real TTS call -> device-verified source -> resident frame receiver. Not synchronous AV.
 #[cfg(windows)]
 fn run(args: &[String]) -> Result<(), String> {
-    use nai_runtime_core::{foundation::Operation, v561_narration::Plan};
+    use nai_runtime_core::{foundation::Operation, script_preparation::Plan};
     use nai_workbench_engine::{
         v561_avatar_worker::{Config, Resident},
         v561_pcm_source::Source,

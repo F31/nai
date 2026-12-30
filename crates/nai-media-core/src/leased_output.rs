@@ -1,8 +1,8 @@
 //! Independent output state. The host must call `frame` and `permits_audio`
 //! before each output callback and clear its own downstream buffers on denial.
 use crate::{
-    v561_frame_lease::{FrameLease, Identity},
-    v561_frame_scheduler::OwnedVerifiedFrame,
+    frame_lease::{FrameLease, Identity},
+    frame_scheduler::OwnedVerifiedFrame,
 };
 use std::time::{Duration, Instant};
 

@@ -19,7 +19,7 @@ use std::{
 pub const SCHEMA_VERSION: i64 = 2;
 
 #[derive(Debug)]
-pub enum V561StoreError {
+pub enum StoreError {
     Io(std::io::Error),
     Sql(rusqlite::Error),
     Json(serde_json::Error),
@@ -29,7 +29,7 @@ pub enum V561StoreError {
     IncompatibleDatabase,
 }
 
-impl fmt::Display for V561StoreError {
+impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(e) => write!(f, "io: {e}"),
@@ -46,30 +46,30 @@ impl fmt::Display for V561StoreError {
     }
 }
 
-impl StdError for V561StoreError {}
+impl StdError for StoreError {}
 
-impl From<std::io::Error> for V561StoreError {
+impl From<std::io::Error> for StoreError {
     fn from(value: std::io::Error) -> Self {
         Self::Io(value)
     }
 }
 
-impl From<rusqlite::Error> for V561StoreError {
+impl From<rusqlite::Error> for StoreError {
     fn from(value: rusqlite::Error) -> Self {
         Self::Sql(value)
     }
 }
 
-impl From<serde_json::Error> for V561StoreError {
+impl From<serde_json::Error> for StoreError {
     fn from(value: serde_json::Error) -> Self {
         Self::Json(value)
     }
 }
 
-pub type Result<T> = std::result::Result<T, V561StoreError>;
+pub type Result<T> = std::result::Result<T, StoreError>;
 
 #[derive(Debug, Clone, Default)]
-pub struct V561OpenOptions {
+pub struct RootOpenOptions {
     /// Optional config to write on first open. Callers can inject deployment or
     /// test config without changing the adapter. Existing config is never
     /// overwritten by open().
@@ -77,13 +77,13 @@ pub struct V561OpenOptions {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum V561AssetKind {
+pub enum AssetKind {
     Portrait,
     Voice,
     Knowledge,
 }
 
-impl V561AssetKind {
+impl AssetKind {
     fn dir(self) -> &'static str {
         match self {
             Self::Portrait => "assets/characters",
@@ -110,22 +110,22 @@ impl V561AssetKind {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct V561ImportOptions<'a> {
+pub struct ImportOptions<'a> {
     pub name: Option<&'a str>,
     pub license_note: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct V561ImportedAsset {
+pub struct ImportedAsset {
     pub id: String,
-    pub kind: V561AssetKind,
+    pub kind: AssetKind,
     pub path: PathBuf,
     pub hash: String,
     pub bytes: u64,
 }
 
 #[derive(Clone, Copy)]
-pub enum V561WorkbenchSetting {
+pub enum WorkbenchSetting {
     TextModels,
     SpeechModels,
     DouyinChat,
@@ -152,7 +152,7 @@ pub enum V561WorkbenchSetting {
     SessionEvidence,
 }
 
-impl V561WorkbenchSetting {
+impl WorkbenchSetting {
     fn key(self) -> &'static str {
         match self {
             Self::TextModels => "workbench.text_models",
@@ -184,29 +184,29 @@ impl V561WorkbenchSetting {
 }
 
 #[derive(Debug, Clone)]
-pub struct V561DataRoot {
+pub struct DataRoot {
     root: PathBuf,
     config: Value,
 }
 
-impl V561DataRoot {
+impl DataRoot {
     /// Create/open a single data root:
     /// `config.json`, `nai.db`, `assets/`, `logs/`, `recordings/`.
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
-        Self::open_with(root, V561OpenOptions::default())
+        Self::open_with(root, RootOpenOptions::default())
     }
 
-    pub fn open_with(root: impl AsRef<Path>, options: V561OpenOptions) -> Result<Self> {
+    pub fn open_with(root: impl AsRef<Path>, options: RootOpenOptions) -> Result<Self> {
         let root = root.as_ref();
         validate_data_root_path(root)
-            .map_err(|_| V561StoreError::UnsafePath(root.display().to_string()))?;
+            .map_err(|_| StoreError::UnsafePath(root.display().to_string()))?;
         // Refuse existing foreign databases before creating directories/config or
         // applying any writable SQLite pragmas. Legacy data is never migrated.
         if root.exists() {
             let existing_root = root.canonicalize()?;
             // Older foundation roots use a different database filename.
             match std::fs::symlink_metadata(existing_root.join("foundation.sqlite")) {
-                Ok(_) => return Err(V561StoreError::IncompatibleDatabase),
+                Ok(_) => return Err(StoreError::IncompatibleDatabase),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e.into()),
             }
@@ -214,13 +214,13 @@ impl V561DataRoot {
             match std::fs::symlink_metadata(&existing_db) {
                 Ok(meta) => {
                     if !meta.is_file() || meta.file_type().is_symlink() {
-                        return Err(V561StoreError::IncompatibleDatabase);
+                        return Err(StoreError::IncompatibleDatabase);
                     }
                     #[cfg(windows)]
                     {
                         use std::os::windows::fs::MetadataExt;
                         if meta.file_attributes() & 0x400 != 0 {
-                            return Err(V561StoreError::IncompatibleDatabase);
+                            return Err(StoreError::IncompatibleDatabase);
                         }
                     }
                     verify_existing_database(&existing_db)?;
@@ -233,7 +233,7 @@ impl V561DataRoot {
         let root = root.canonicalize()?;
         let config = options.config.unwrap_or_else(|| default_config(&root));
         if !config.is_object() {
-            return Err(V561StoreError::InvalidConfig(
+            return Err(StoreError::InvalidConfig(
                 "root must be an object".into(),
             ));
         }
@@ -282,7 +282,7 @@ impl V561DataRoot {
         self.resolve("nai.db")
     }
 
-    pub fn workbench_setting(&self, setting: V561WorkbenchSetting) -> Result<Option<Value>> {
+    pub fn workbench_setting(&self, setting: WorkbenchSetting) -> Result<Option<Value>> {
         let conn = Connection::open_with_flags(self.db_path()?, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         conn.busy_timeout(std::time::Duration::from_secs(2))?;
         let stored: Option<String> = conn
@@ -300,14 +300,14 @@ impl V561DataRoot {
     /// The expected value is the snapshot read from this table, or None for the first write.
     pub fn compare_workbench_setting(
         &self,
-        setting: V561WorkbenchSetting,
+        setting: WorkbenchSetting,
         expected: Option<&Value>,
         value: &Value,
     ) -> Result<bool> {
         validate_no_plaintext_secrets(value)?;
         let json = serde_json::to_string(value)?;
         if !value.is_object() || json.len() > 192_000 {
-            return Err(V561StoreError::InvalidConfig(
+            return Err(StoreError::InvalidConfig(
                 "workbench settings size or shape".into(),
             ));
         }
@@ -344,22 +344,22 @@ impl V561DataRoot {
     pub fn resolve(&self, relative: impl AsRef<Path>) -> Result<PathBuf> {
         let relative = relative.as_ref();
         if relative.is_absolute() {
-            return Err(V561StoreError::UnsafePath(relative.display().to_string()));
+            return Err(StoreError::UnsafePath(relative.display().to_string()));
         }
         let mut out = self.root.clone();
         for component in relative.components() {
             match component {
                 Component::CurDir => {}
                 Component::Normal(part) => out.push(part),
-                _ => return Err(V561StoreError::UnsafePath(relative.display().to_string())),
+                _ => return Err(StoreError::UnsafePath(relative.display().to_string())),
             }
         }
         let parent = out
             .parent()
-            .ok_or_else(|| V561StoreError::MissingParent(out.clone()))?;
+            .ok_or_else(|| StoreError::MissingParent(out.clone()))?;
         let parent = parent.canonicalize()?;
         if !parent.starts_with(&self.root) {
-            return Err(V561StoreError::UnsafePath(relative.display().to_string()));
+            return Err(StoreError::UnsafePath(relative.display().to_string()));
         }
         match std::fs::symlink_metadata(&out) {
             Ok(metadata) => {
@@ -371,7 +371,7 @@ impl V561DataRoot {
                 #[cfg(not(windows))]
                 let redirect = metadata.file_type().is_symlink();
                 if redirect {
-                    return Err(V561StoreError::UnsafePath(relative.display().to_string()));
+                    return Err(StoreError::UnsafePath(relative.display().to_string()));
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -385,7 +385,7 @@ impl V561DataRoot {
         let raw = std::fs::read_to_string(path)?;
         let value: Value = serde_json::from_str(&raw)?;
         if !value.is_object() {
-            return Err(V561StoreError::InvalidConfig(
+            return Err(StoreError::InvalidConfig(
                 "root must be an object".into(),
             ));
         }
@@ -394,7 +394,7 @@ impl V561DataRoot {
 
     pub fn save_config(&self, value: &Value) -> Result<()> {
         if !value.is_object() {
-            return Err(V561StoreError::InvalidConfig(
+            return Err(StoreError::InvalidConfig(
                 "root must be an object".into(),
             ));
         }
@@ -423,10 +423,10 @@ impl V561DataRoot {
     /// read; only the file bytes and an explicit new license note are stored.
     pub fn import_asset(
         &self,
-        kind: V561AssetKind,
+        kind: AssetKind,
         source: impl AsRef<Path>,
-        options: V561ImportOptions<'_>,
-    ) -> Result<V561ImportedAsset> {
+        options: ImportOptions<'_>,
+    ) -> Result<ImportedAsset> {
         let source = source.as_ref();
         if source.components().any(|part| part == Component::ParentDir) {
             let log = self.resolve("logs/asset-import.log")?;
@@ -439,17 +439,17 @@ impl V561DataRoot {
                 "{} ASSET_IMPORT_REJECTED PARENT_COMPONENT",
                 now_ms()?
             )?;
-            return Err(V561StoreError::UnsafePath(source.display().to_string()));
+            return Err(StoreError::UnsafePath(source.display().to_string()));
         }
         let metadata = std::fs::symlink_metadata(source)?;
         if !metadata.file_type().is_file() || metadata.file_type().is_symlink() {
-            return Err(V561StoreError::InvalidConfig(format!(
+            return Err(StoreError::InvalidConfig(format!(
                 "asset source must be a regular file: {}",
                 source.display()
             )));
         }
         if metadata.len() == 0 || metadata.len() > kind.max_bytes() {
-            return Err(V561StoreError::InvalidConfig(format!(
+            return Err(StoreError::InvalidConfig(format!(
                 "asset size {} out of range for {}",
                 metadata.len(),
                 kind.label()
@@ -457,7 +457,7 @@ impl V561DataRoot {
         }
         let bytes = std::fs::read(source)?;
         if bytes.is_empty() || bytes.len() as u64 > kind.max_bytes() {
-            return Err(V561StoreError::InvalidConfig(
+            return Err(StoreError::InvalidConfig(
                 "asset changed while reading".into(),
             ));
         }
@@ -486,23 +486,23 @@ impl V561DataRoot {
         let now = now_ms()?;
         let conn = self.open_db()?;
         match kind {
-            V561AssetKind::Portrait => {
+            AssetKind::Portrait => {
                 conn.execute(
                     "INSERT OR REPLACE INTO characters(id,name,source_image,driving_idle,license_note,source_hash,created_at)
                      VALUES(?1,?2,?3,NULL,?4,?5,?6)",
                     params![id, name, relative, license_note, hash, now],
                 )?;
             }
-            V561AssetKind::Voice => {
+            AssetKind::Voice => {
                 conn.execute(
                     "INSERT OR REPLACE INTO voices(id,name,ref_audio,params_json,source_hash,created_at)
                      VALUES(?1,?2,?3,'{}',?4,?5)",
                     params![id, name, relative, hash, now],
                 )?;
             }
-            V561AssetKind::Knowledge => {
+            AssetKind::Knowledge => {
                 let size = i64::try_from(bytes.len()).map_err(|_| {
-                    V561StoreError::InvalidConfig("knowledge asset too large".into())
+                    StoreError::InvalidConfig("knowledge asset too large".into())
                 })?;
                 conn.execute(
                     "INSERT OR REPLACE INTO knowledge_docs(id,title,path,hash,bytes,created_at)
@@ -511,7 +511,7 @@ impl V561DataRoot {
                 )?;
             }
         }
-        Ok(V561ImportedAsset {
+        Ok(ImportedAsset {
             id,
             kind,
             path: destination,
@@ -582,7 +582,7 @@ fn validate_no_plaintext_secrets(value: &Value) -> Result<()> {
         Value::Object(map) => {
             for (key, value) in map {
                 if is_sensitive_key(key) && !value.is_null() && value.as_str() != Some("***") {
-                    return Err(V561StoreError::InvalidConfig(format!(
+                    return Err(StoreError::InvalidConfig(format!(
                         "plaintext secret at {key}; store it in the OS keyring and keep only a *_ref"
                     )));
                 }
@@ -795,7 +795,7 @@ fn verify_existing_database(path: &Path) -> Result<()> {
     };
     match inspect() {
         Ok(true) => Ok(()),
-        _ => Err(V561StoreError::IncompatibleDatabase),
+        _ => Err(StoreError::IncompatibleDatabase),
     }
 }
 
@@ -901,9 +901,9 @@ fn create_schema(conn: &Connection) -> Result<()> {
 fn now_ms() -> Result<i64> {
     let ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|e| V561StoreError::InvalidConfig(e.to_string()))?
+        .map_err(|e| StoreError::InvalidConfig(e.to_string()))?
         .as_millis();
-    i64::try_from(ms).map_err(|e| V561StoreError::InvalidConfig(e.to_string()))
+    i64::try_from(ms).map_err(|e| StoreError::InvalidConfig(e.to_string()))
 }
 
 #[cfg(test)]
@@ -917,8 +917,8 @@ mod tests {
     #[test]
     fn model_settings_survive_reopen_and_reject_stale_or_secret_writes() {
         let dir = tempfile::tempdir().unwrap();
-        let data = V561DataRoot::open(dir.path()).unwrap();
-        let key = V561WorkbenchSetting::TextModels;
+        let data = DataRoot::open(dir.path()).unwrap();
+        let key = WorkbenchSetting::TextModels;
         let initial = json!({"api_key_ref":"keyring:nai/llm","model":"first"});
         let next = json!({"api_key_ref":"keyring:nai/llm","model":"second"});
         assert!(data.compare_workbench_setting(key, None, &initial).unwrap());
@@ -936,11 +936,11 @@ mod tests {
             data.compare_workbench_setting(key, Some(&next), &json!({"api_key":"synthetic"}))
                 .is_err()
         );
-        let reopened = V561DataRoot::open(dir.path()).unwrap();
+        let reopened = DataRoot::open(dir.path()).unwrap();
         assert_eq!(reopened.workbench_setting(key).unwrap(), Some(next));
         assert_eq!(
             reopened
-                .workbench_setting(V561WorkbenchSetting::SpeechModels)
+                .workbench_setting(WorkbenchSetting::SpeechModels)
                 .unwrap(),
             None
         );
@@ -949,7 +949,7 @@ mod tests {
     #[test]
     fn creates_single_root_and_default_config() {
         let dir = temp_root();
-        let root = V561DataRoot::open(dir.path()).expect("open root");
+        let root = DataRoot::open(dir.path()).expect("open root");
         for name in ["config.json", "nai.db", "assets", "logs", "recordings"] {
             assert!(root.root().join(name).exists(), "{name}");
         }
@@ -962,9 +962,9 @@ mod tests {
     }
 
     #[test]
-    fn creates_only_the_minimal_v561_tables() {
+    fn creates_only_the_minimal_workbench_tables() {
         let dir = temp_root();
-        let root = V561DataRoot::open(dir.path()).expect("open root");
+        let root = DataRoot::open(dir.path()).expect("open root");
         let conn = root.open_db().expect("db");
         let tables: Vec<String> = conn
             .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
@@ -1021,8 +1021,8 @@ mod tests {
         drop(conn);
         let original = std::fs::read(&path).unwrap();
         assert!(matches!(
-            V561DataRoot::open(dir.path()),
-            Err(V561StoreError::IncompatibleDatabase)
+            DataRoot::open(dir.path()),
+            Err(StoreError::IncompatibleDatabase)
         ));
         assert_eq!(std::fs::read(&path).unwrap(), original);
         assert!(!dir.path().join("config.json").exists());
@@ -1030,12 +1030,12 @@ mod tests {
     }
 
     #[test]
-    fn rejects_legacy_foundation_root_before_creating_any_v561_files() {
+    fn rejects_legacy_foundation_root_before_creating_any_workbench_files() {
         let dir = temp_root();
         std::fs::write(dir.path().join("foundation.sqlite"), b"legacy data").unwrap();
         assert!(matches!(
-            V561DataRoot::open(dir.path()),
-            Err(V561StoreError::IncompatibleDatabase)
+            DataRoot::open(dir.path()),
+            Err(StoreError::IncompatibleDatabase)
         ));
         assert_eq!(
             std::fs::read(dir.path().join("foundation.sqlite")).unwrap(),
@@ -1054,8 +1054,8 @@ mod tests {
         drop(conn);
         let before = std::fs::read(&path).unwrap();
         assert!(matches!(
-            V561DataRoot::open(dir.path()),
-            Err(V561StoreError::IncompatibleDatabase)
+            DataRoot::open(dir.path()),
+            Err(StoreError::IncompatibleDatabase)
         ));
         assert_eq!(std::fs::read(path).unwrap(), before);
         assert!(!dir.path().join("assets").exists());
@@ -1064,10 +1064,10 @@ mod tests {
     #[test]
     fn open_is_idempotent() {
         let dir = temp_root();
-        let root = V561DataRoot::open(dir.path()).expect("open root");
+        let root = DataRoot::open(dir.path()).expect("open root");
         let conn = root.open_db().expect("db");
         drop(conn);
-        let root2 = V561DataRoot::open(dir.path()).expect("reopen root");
+        let root2 = DataRoot::open(dir.path()).expect("reopen root");
         assert_eq!(root.root(), root2.root());
         assert!(root2.db_path().unwrap().exists());
     }
@@ -1080,9 +1080,9 @@ mod tests {
             "avatar": {"engine": "flashhead", "mode": "lite"},
             "tts": {"engine": "qwen3", "model_size": "0.6B"}
         });
-        let root = V561DataRoot::open_with(
+        let root = DataRoot::open_with(
             dir.path(),
-            V561OpenOptions {
+            RootOpenOptions {
                 config: Some(config.clone()),
             },
         )
@@ -1092,7 +1092,7 @@ mod tests {
         updated["avatar"]["mode"] = json!("pro");
         root.save_config(&updated).expect("save config");
         assert_eq!(root.load_config().unwrap()["avatar"]["mode"], "pro");
-        let reopened = V561DataRoot::open(dir.path()).expect("reopen");
+        let reopened = DataRoot::open(dir.path()).expect("reopen");
         let reopened_config = reopened.load_config().unwrap();
         assert_eq!(reopened_config["avatar"]["mode"], "pro");
         assert_eq!(reopened_config["tts"]["model_size"], "0.6B");
@@ -1100,10 +1100,10 @@ mod tests {
 
     #[test]
     fn rejects_relative_root_and_sets_performance_pragmas() {
-        let relative = Path::new("relative-v561-root");
-        assert!(V561DataRoot::open(relative).is_err());
+        let relative = Path::new("relative-workbench-root");
+        assert!(DataRoot::open(relative).is_err());
         let dir = temp_root();
-        let root = V561DataRoot::open(dir.path()).expect("open root");
+        let root = DataRoot::open(dir.path()).expect("open root");
         let conn = root.open_db().expect("db");
         let journal: String = conn
             .query_row("PRAGMA journal_mode", [], |r| r.get(0))
@@ -1128,14 +1128,14 @@ mod tests {
             "nested": [{"password": "p"}, {"ok": "visible"}]
         });
         // open_with rejects plaintext secrets.
-        let opened = V561DataRoot::open_with(
+        let opened = DataRoot::open_with(
             dir.path(),
-            V561OpenOptions {
+            RootOpenOptions {
                 config: Some(config.clone()),
             },
         );
         assert!(opened.is_err());
-        let root = V561DataRoot::open(dir.path()).expect("default root");
+        let root = DataRoot::open(dir.path()).expect("default root");
         root.save_config(&json!({"llm": {"api_key_ref": "keyring:nai/llm"}}))
             .unwrap();
         let redacted = root.redacted_config().unwrap();
@@ -1148,7 +1148,7 @@ mod tests {
     #[test]
     fn rejects_plaintext_secret_on_save() {
         let dir = temp_root();
-        let root = V561DataRoot::open(dir.path()).expect("root");
+        let root = DataRoot::open(dir.path()).expect("root");
         assert!(
             root.save_config(&json!({"llm": {"api_key": "plain"}}))
                 .is_err()
@@ -1158,14 +1158,14 @@ mod tests {
     #[test]
     fn imports_user_assets_with_hash_and_no_old_license_import() {
         let dir = temp_root();
-        let root = V561DataRoot::open(dir.path()).expect("root");
+        let root = DataRoot::open(dir.path()).expect("root");
         let source = dir.path().join("portrait.png");
         std::fs::write(&source, b"not-a-real-png-but-bytes").unwrap();
         let imported = root
             .import_asset(
-                V561AssetKind::Portrait,
+                AssetKind::Portrait,
                 &source,
-                V561ImportOptions {
+                ImportOptions {
                     name: Some("小雅"),
                     license_note: Some("user owns it"),
                 },
@@ -1189,11 +1189,11 @@ mod tests {
     #[test]
     fn rejects_oversized_or_symlink_assets() {
         let dir = temp_root();
-        let root = V561DataRoot::open(dir.path()).expect("root");
+        let root = DataRoot::open(dir.path()).expect("root");
         let big = dir.path().join("big.bin");
         std::fs::write(&big, vec![0u8; 11 * 1024 * 1024]).unwrap();
         assert!(
-            root.import_asset(V561AssetKind::Knowledge, &big, V561ImportOptions::default())
+            root.import_asset(AssetKind::Knowledge, &big, ImportOptions::default())
                 .is_err()
         );
         #[cfg(unix)]
@@ -1201,7 +1201,7 @@ mod tests {
             let link = dir.path().join("link.png");
             std::os::unix::fs::symlink(&big, &link).unwrap();
             assert!(
-                root.import_asset(V561AssetKind::Portrait, &link, V561ImportOptions::default())
+                root.import_asset(AssetKind::Portrait, &link, ImportOptions::default())
                     .is_err()
             );
         }
@@ -1210,7 +1210,7 @@ mod tests {
     #[test]
     fn rejects_absolute_and_parent_escape() {
         let dir = temp_root();
-        let root = V561DataRoot::open(dir.path()).expect("open root");
+        let root = DataRoot::open(dir.path()).expect("open root");
         assert!(root.resolve("../outside").is_err());
         assert!(root.resolve("/etc/passwd").is_err());
         assert!(
@@ -1224,16 +1224,16 @@ mod tests {
     fn rejects_parent_component_at_import_and_records_attempt() {
         let tmp = temp_root();
         let data_path = tmp.path().join("data");
-        let root = V561DataRoot::open(&data_path).unwrap();
+        let root = DataRoot::open(&data_path).unwrap();
         let source = tmp.path().join("source.txt");
         std::fs::write(&source, b"source").unwrap();
         let escaped = data_path.join("..").join("source.txt");
         let result = root.import_asset(
-            V561AssetKind::Knowledge,
+            AssetKind::Knowledge,
             escaped,
-            V561ImportOptions::default(),
+            ImportOptions::default(),
         );
-        assert!(matches!(result, Err(V561StoreError::UnsafePath(_))));
+        assert!(matches!(result, Err(StoreError::UnsafePath(_))));
         assert_eq!(
             std::fs::read_dir(root.assets_dir().unwrap().join("knowledge"))
                 .unwrap()
@@ -1249,7 +1249,7 @@ mod tests {
     #[test]
     fn rejects_symlink_escape_when_parent_exists() {
         let dir = temp_root();
-        let root = V561DataRoot::open(dir.path()).expect("open root");
+        let root = DataRoot::open(dir.path()).expect("open root");
         let outside = temp_root();
         let link = root.root().join("assets").join("escape");
         #[cfg(unix)]

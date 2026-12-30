@@ -165,7 +165,7 @@ pub(super) fn setup_checks(profile: &Path, check_video: bool) -> Vec<&'static st
         }
         None => issues.push("SETUP_AVATAR_CONFIG"),
     }
-    match nai_runtime_core::v561_probe::obs_running() {
+    match nai_runtime_core::dependency_probe::obs_running() {
         Some(false) => issues.push("SETUP_OBS_STOPPED"),
         None => issues.push("SETUP_OBS_UNKNOWN"),
         Some(true) => {}
@@ -227,7 +227,7 @@ pub(super) fn python_executable(root: &Path) -> Result<PathBuf, String> {
     }
     for relative in [
         "target-windows/flashhead-venv/Scripts/python.exe",
-        "target-windows/v561-worker-python/Scripts/python.exe",
+        "target-windows/worker-python/Scripts/python.exe",
     ] {
         let candidate = root.join(relative);
         if !candidates.contains(&candidate) {
@@ -520,23 +520,23 @@ pub(super) fn export_live_examples(destination: PathBuf) -> Result<PathBuf, Stri
     for (name, bytes) in [
         (
             "live-session.example.json",
-            include_str!("../../../../docs/examples/v561-live-session/live-session.example.json"),
+            include_str!("../../../../docs/examples/live-session/live-session.example.json"),
         ),
         (
             "avatar.example.json",
-            include_str!("../../../../docs/examples/v561-live-session/avatar.example.json"),
+            include_str!("../../../../docs/examples/live-session/avatar.example.json"),
         ),
         (
             "tts-cosyvoice.example.json",
-            include_str!("../../../../docs/examples/v561-live-session/tts-cosyvoice.example.json"),
+            include_str!("../../../../docs/examples/live-session/tts-cosyvoice.example.json"),
         ),
         (
             "tts-qwen.example.json",
-            include_str!("../../../../docs/examples/v561-live-session/tts-qwen.example.json"),
+            include_str!("../../../../docs/examples/live-session/tts-qwen.example.json"),
         ),
         (
             "README.md",
-            include_str!("../../../../docs/examples/v561-live-session/README.md"),
+            include_str!("../../../../docs/examples/live-session/README.md"),
         ),
     ] {
         fs::write(draft.path().join(name), bytes).map_err(|_| ERROR)?;
@@ -626,16 +626,16 @@ pub(super) async fn live_import_knowledge(
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = importing.try_lock().map_err(|_| "BUSY")?;
         data.import_asset(
-            V561AssetKind::Knowledge,
+            AssetKind::Knowledge,
             source,
-            V561ImportOptions {
+            ImportOptions {
                 name: None,
                 license_note: Some("operator confirmed use in V5.6.1 workbench"),
             },
         )
         .map(|asset| asset.id)
         .map_err(|error| match error {
-            V561StoreError::UnsafePath(_) => "IMPORT_PATH_REJECTED",
+            StoreError::UnsafePath(_) => "IMPORT_PATH_REJECTED",
             _ => "IMPORT_FAILED",
         })
     })

@@ -47,7 +47,7 @@ const chars = (value: string) => [...value].length;
 const hasControl = (value: string) => /\p{Cc}/u.test(value);
 const isInt = (value: number) => Number.isInteger(value);
 
-/** Mirrors `v561_gift_thanks::render`: `{昵称}`/`{礼物}`/`{数量}`, no stray braces, ≤256 chars. */
+/** Mirrors `gift_thanks::render`: `{昵称}`/`{礼物}`/`{数量}`, no stray braces, ≤256 chars. */
 export function renderGiftTemplate(
     template: string,
     vars: {nick: string; item: string; units: string},
@@ -76,7 +76,7 @@ export function renderGiftTemplate(
     return {ok: true, text: output};
 }
 
-/** Mirrors `v561_gift_thanks::Policy::check`, returning human-readable problems. */
+/** Mirrors `gift_thanks::Policy::check`, returning human-readable problems. */
 export function validateGiftPolicy(policy: GiftPolicyLike, labelText: string): string[] {
     const problems: string[] = [];
     const labels = splitGiftLabels(labelText);

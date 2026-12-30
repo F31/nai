@@ -1,1 +1,1 @@
-pub mod v561_stream_audio_output;
+pub mod stream_audio_output;

@@ -6,8 +6,8 @@
 // a local TCP v1 event source on loopback and points the host's subscription
 // bridge at it through `NAI_DANMAKU_EVENT_PORT_FILE` (the same port-file
 // contract danmaku uses). Everything else is the real host path: real
-// `v561_danmaku_bridge` subscription adapter over TCP, real inbox filtering and
-// queue limits, real `v561_gift_thanks` policy, real director permit gate, real
+// `danmaku_bridge` subscription adapter over TCP, real inbox filtering and
+// queue limits, real `gift_thanks` policy, real director permit gate, real
 // TTS device playback and real `live_safety` / `live_stop` commands.
 //
 // The injected events are synthetic test lines, not comments from a real live

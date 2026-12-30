@@ -1,7 +1,7 @@
 #![cfg(windows)]
 //! Bounded real experience capture. Performance is assessed separately from integrity.
 use nai_contracts::studio_live::{Event, Kind};
-use nai_workbench_host::v561_live::Controller;
+use nai_workbench_host::live_supervisor::Controller;
 use std::{
     path::PathBuf,
     time::{Duration, Instant},

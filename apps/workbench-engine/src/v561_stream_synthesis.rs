@@ -2,7 +2,7 @@
 use crate::v561_avatar_stream::Resident;
 use nai_contracts::{studio_avatar_stream::Event, workbench::WorkbenchError as Error};
 use nai_llm_openai::cosyvoice::{Config, Summary};
-use nai_media_core::v561_frame_scheduler::Frame;
+use nai_media_core::frame_scheduler::Frame;
 use nai_runtime_core::foundation::Operation;
 use sha2::{Digest, Sha256};
 use std::{
@@ -25,7 +25,7 @@ pub trait MediaSink {
     fn frame(&mut self, frame: Frame) -> Result<(), Error>;
     fn verified_frame(
         &mut self,
-        frame: nai_media_core::v561_frame_scheduler::OwnedVerifiedFrame,
+        frame: nai_media_core::frame_scheduler::OwnedVerifiedFrame,
     ) -> Result<(), Error> {
         self.frame(frame.into_frame())
     }

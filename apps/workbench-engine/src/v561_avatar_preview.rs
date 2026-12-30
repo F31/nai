@@ -7,7 +7,7 @@ mod windows {
         studio_media::ClockState, studio_media_validation::FrameLimits,
         workbench::WorkbenchError as Error,
     };
-    use nai_media_core::v561_frame_scheduler::{Frame, Scheduler};
+    use nai_media_core::frame_scheduler::{Frame, Scheduler};
     use nai_runtime_core::foundation::Operation;
     use std::{
         path::PathBuf,
@@ -503,7 +503,7 @@ mod tests {
         studio_media::{ClockState, FrameRef, PixelFormat, PlaybackClockObservation},
         workbench::WorkbenchError as Error,
     };
-    use nai_media_core::v561_frame_scheduler::Frame;
+    use nai_media_core::frame_scheduler::Frame;
     use nai_runtime_core::foundation::Operation;
     use sha2::{Digest, Sha256};
     use std::{

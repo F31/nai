@@ -1,4 +1,4 @@
-use nai_foundation_sqlite::v561::{V561DataRoot, V561WorkbenchSetting};
+use nai_foundation_sqlite::workbench_store::{DataRoot, WorkbenchSetting};
 use serde::{Deserialize, Serialize};
 use std::{fs::File, io::Read, path::Path};
 
@@ -14,14 +14,14 @@ pub(super) enum Platform {
 }
 
 impl Platform {
-    fn setting(self) -> V561WorkbenchSetting {
+    fn setting(self) -> WorkbenchSetting {
         match self {
-            Self::Douyin => V561WorkbenchSetting::DouyinChat,
-            Self::Twitch => V561WorkbenchSetting::TwitchChat,
-            Self::Youtube => V561WorkbenchSetting::YoutubeChat,
-            Self::Kuaishou => V561WorkbenchSetting::KuaishouChat,
-            Self::Wechat => V561WorkbenchSetting::WechatChat,
-            Self::Bilibili => V561WorkbenchSetting::BilibiliChat,
+            Self::Douyin => WorkbenchSetting::DouyinChat,
+            Self::Twitch => WorkbenchSetting::TwitchChat,
+            Self::Youtube => WorkbenchSetting::YoutubeChat,
+            Self::Kuaishou => WorkbenchSetting::KuaishouChat,
+            Self::Wechat => WorkbenchSetting::WechatChat,
+            Self::Bilibili => WorkbenchSetting::BilibiliChat,
         }
     }
 
@@ -67,7 +67,7 @@ pub(super) enum Action {
 }
 
 fn stored_state(
-    data: &V561DataRoot,
+    data: &DataRoot,
     platform: Platform,
 ) -> Result<Option<serde_json::Value>, String> {
     super::setting_state(data, platform.setting(), || {
@@ -79,14 +79,14 @@ fn stored_state(
     })
 }
 
-pub(super) fn read(data: &V561DataRoot, platform: Platform) -> Result<Option<Draft>, String> {
+pub(super) fn read(data: &DataRoot, platform: Platform) -> Result<Option<Draft>, String> {
     stored_state(data, platform)?
         .map(|value| Draft::from_value(value, platform))
         .transpose()
         .map_err(str::to_owned)
 }
 
-pub(super) fn save(data: &V561DataRoot, draft: Draft) -> Result<Draft, String> {
+pub(super) fn save(data: &DataRoot, draft: Draft) -> Result<Draft, String> {
     draft.check()?;
     let platform = draft.platform();
     // 旧格式文件不参与迁移；它存在且无法解析时，只把「数据库里没有当前设置」作为比较基线，
@@ -172,7 +172,7 @@ mod tests {
     #[test]
     fn platform_drafts_roundtrip_independently() {
         let dir = tempfile::tempdir().unwrap();
-        let data = V561DataRoot::open(dir.path()).unwrap();
+        let data = DataRoot::open(dir.path()).unwrap();
         let fixtures = [
             (Platform::Douyin, r#"{"platform":"douyin","room_id":"123","collector_url":"ws://127.0.0.1:1089"}"#),
             (Platform::Bilibili, r#"{"platform":"bilibili","room_id":"456"}"#),
@@ -183,7 +183,7 @@ mod tests {
         for (_, fixture) in fixtures {
             save(&data, serde_json::from_str(fixture).unwrap()).unwrap();
         }
-        let reopened = V561DataRoot::open(dir.path()).unwrap();
+        let reopened = DataRoot::open(dir.path()).unwrap();
         for (platform, fixture) in fixtures {
             let stored = read(&reopened, platform).unwrap().unwrap();
             assert_eq!(serde_json::to_value(stored).unwrap(), serde_json::from_str::<serde_json::Value>(fixture).unwrap());
@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn legacy_flat_platform_draft_is_rejected_not_migrated() {
         let dir = tempfile::tempdir().unwrap();
-        let data = V561DataRoot::open(dir.path()).unwrap();
+        let data = DataRoot::open(dir.path()).unwrap();
         let legacy = r#"{"platform":"douyin","application":"old_app","channel":"123"}"#;
         let path = data.resolve(Platform::Douyin.file()).unwrap();
         std::fs::write(&path, legacy).unwrap();
@@ -208,7 +208,7 @@ mod tests {
             serde_json::from_str(r#"{"platform":"douyin","room_id":"123"}"#).unwrap(),
         )
         .unwrap();
-        let reopened = V561DataRoot::open(dir.path()).unwrap();
+        let reopened = DataRoot::open(dir.path()).unwrap();
         assert_eq!(
             serde_json::to_value(read(&reopened, Platform::Douyin).unwrap().unwrap()).unwrap(),
             serde_json::json!({"platform":"douyin","room_id":"123"})

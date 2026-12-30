@@ -19,15 +19,15 @@ mod windows {
     use minifb::{Window, WindowOptions};
     use nai_audio_cpal::{
         clocked_experiment::{ExperimentalFence, open_pcm_diagnostic},
-        v561_clock::DeviceClock,
+        device_clock::DeviceClock,
     };
     use nai_contracts::studio_media_validation::FrameLimits;
     use nai_kernel::output_owner::{OutputOwner, Speaker};
     use nai_media_core::{
-        v561_frame_lease::Identity,
-        v561_frame_scheduler::{Offer, OwnedVerifiedFrame, Scheduler},
-        v561_leased_output::LeasedOutput,
-        v561_shared_receiver,
+        frame_lease::Identity,
+        frame_scheduler::{Offer, OwnedVerifiedFrame, Scheduler},
+        leased_output::LeasedOutput,
+        shared_receiver,
     };
     use std::{
         num::NonZeroU64,
@@ -128,7 +128,7 @@ mod windows {
         std::thread::spawn(move || {
             let send = tx.clone();
             let result =
-                v561_shared_receiver::receive_verified(input_args.into_iter(), move |frame| {
+                shared_receiver::receive_verified(input_args.into_iter(), move |frame| {
                     send.send(Event::Frame(frame))
                         .map_err(|_| "presentation stopped".into())
                 });
@@ -136,7 +136,7 @@ mod windows {
                 Ok(()) => Event::Closed,
                 Err(error) => {
                     input_stop.store(
-                        error.is::<v561_shared_receiver::StopRequested>(),
+                        error.is::<shared_receiver::StopRequested>(),
                         Ordering::Release,
                     );
                     input_alive.store(false, Ordering::Release);

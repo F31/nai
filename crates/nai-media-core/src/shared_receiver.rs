@@ -1,5 +1,5 @@
 //! Isolated diagnostic receiver. Not authenticated, not a production output path.
-use crate::v561_frame_scheduler::{Frame, OwnedVerifiedFrame};
+use crate::frame_scheduler::{Frame, OwnedVerifiedFrame};
 use nai_contracts::{
     studio_media::{FrameRef, FrameRelease},
     studio_media_validation::{FrameLimits, validate_frame},

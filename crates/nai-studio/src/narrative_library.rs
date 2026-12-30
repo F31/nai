@@ -1,7 +1,7 @@
 //! P2 授权内容库与最小断点（纯逻辑，不依赖 Tauri、设备或模型）。
 //!
 //! 依赖倒置：核心状态机只依赖 `LibraryStore`，生产适配器把 trait 绑到
-//! `V561DataRoot` 的 CAS 设置，测试用内存实现配合虚拟时钟。
+//! `DataRoot` 的 CAS 设置，测试用内存实现配合虚拟时钟。
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

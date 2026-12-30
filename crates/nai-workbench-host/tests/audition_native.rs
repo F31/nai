@@ -1,7 +1,7 @@
 #![cfg(windows)]
 //! Explicit native supervisor tests: local HTTP fixtures and silent device PCM.
 use nai_contracts::studio_audition::{Event, Kind};
-use nai_workbench_host::v561_audition::Controller;
+use nai_workbench_host::audition_supervisor::Controller;
 use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},

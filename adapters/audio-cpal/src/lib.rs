@@ -5,7 +5,7 @@ mod cursor;
 #[cfg(feature = "clocked-experiment")]
 pub mod stream_device;
 #[cfg(feature = "clocked-experiment")]
-pub mod v561_clock;
+pub mod device_clock;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cursor::SubmissionCursor;
 use nai_contracts::workbench::OutputDeviceView;

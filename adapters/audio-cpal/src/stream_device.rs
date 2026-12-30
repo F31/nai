@@ -2,7 +2,7 @@
 use nai_media_core::{
     device_clock::DeviceClockCursor,
     stream_pcm::{Buffer, Timeline},
-    v561_audio_lease::AudioLease,
+    audio_lease::AudioLease,
 };
 use std::{
     sync::{

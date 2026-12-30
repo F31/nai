@@ -7,7 +7,7 @@ pub struct StreamAudioError;
 
 impl std::fmt::Display for StreamAudioError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("v561 stream audio execution failed")
+        f.write_str("stream audio execution failed")
     }
 }
 impl std::error::Error for StreamAudioError {}
@@ -37,7 +37,7 @@ mod windows {
         studio_media::{ClockState, PlaybackClockObservation},
         studio_stream_audio::{Command, Receipt, State, WireVersion, command::Action},
     };
-    use nai_media_core::{stream_pcm::Buffer, v561_audio_lease::AudioLease};
+    use nai_media_core::{stream_pcm::Buffer, audio_lease::AudioLease};
     use prost::Message;
     use ring::hmac;
     use std::{

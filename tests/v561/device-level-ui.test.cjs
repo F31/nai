@@ -114,7 +114,7 @@ test('device level contract flows from output device receipt to live event', () 
   assert.match(device, /struct LevelMeter/);
   assert.match(device, /meter\.observe\(&samples\);/);
   assert.match(device, /pub output_peak_q16: Option<u32>/);
-  const keeper = read('apps', 'public-output-keeper', 'src', 'v561_stream_audio_output.rs');
+  const keeper = read('apps', 'public-output-keeper', 'src', 'stream_audio_output.rs');
   assert.match(keeper, /output_peak_q16: observation\.output_peak_q16,/);
   assert.match(keeper, /output_rms_q16: observation\.output_rms_q16,/);
   const validation = read('crates', 'nai-contracts', 'src', 'studio_live_validation.rs');

@@ -2,7 +2,7 @@ use super::*;
 
 fn seeded_live() -> (tempfile::TempDir, Live) {
     let root = tempfile::tempdir().unwrap();
-    let data = V561DataRoot::open(root.path()).unwrap();
+    let data = DataRoot::open(root.path()).unwrap();
     let state = serde_json::json!({
         "schema_version": 1,
         "revision": 1,
@@ -43,7 +43,7 @@ fn seeded_live() -> (tempfile::TempDir, Live) {
         "last_failure": null
     });
     assert!(
-        data.compare_workbench_setting(V561WorkbenchSetting::StorySkill, None, &state)
+        data.compare_workbench_setting(WorkbenchSetting::StorySkill, None, &state)
             .unwrap()
     );
     let live = Live {

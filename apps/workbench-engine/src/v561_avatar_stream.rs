@@ -4,7 +4,7 @@ use nai_contracts::{
     studio_avatar_stream::{self as wire, request::Action},
     workbench::WorkbenchError as Error,
 };
-use nai_media_core::v561_frame_scheduler::Frame;
+use nai_media_core::frame_scheduler::Frame;
 use nai_runtime_core::foundation::Operation;
 use prost::Message;
 use ring::hmac;

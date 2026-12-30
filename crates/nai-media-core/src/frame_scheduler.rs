@@ -396,7 +396,7 @@ mod tests {
     }
     #[test]
     fn leased_output_clears_idle_video_and_denies_audio_on_timeout_or_stop() {
-        use crate::{v561_frame_lease::Identity, v561_leased_output::LeasedOutput};
+        use crate::{frame_lease::Identity, leased_output::LeasedOutput};
         use std::{
             num::NonZeroU64,
             time::{Duration, Instant},
@@ -446,7 +446,7 @@ mod tests {
     }
     #[test]
     fn lease_accepts_verified_first_frame_and_rejects_wrong_epoch() {
-        use crate::v561_frame_lease::{FrameLease, Identity};
+        use crate::frame_lease::{FrameLease, Identity};
         use std::{
             num::NonZeroU64,
             time::{Duration, Instant},

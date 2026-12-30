@@ -14,7 +14,7 @@ pub struct Config {
     pub deadline_ms: u32,
     pub max_samples: u64,
     #[serde(default)]
-    pub lookahead: nai_runtime_core::v561_narration::Policy,
+    pub lookahead: nai_runtime_core::script_preparation::Policy,
     pub provider: ProviderSpec,
 }
 

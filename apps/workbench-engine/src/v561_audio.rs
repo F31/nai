@@ -50,7 +50,7 @@ mod tests {
         studio_media::{ClockState, FrameRef, PixelFormat},
         studio_media_validation::FrameLimits,
     };
-    use nai_media_core::v561_frame_scheduler::Scheduler;
+    use nai_media_core::frame_scheduler::Scheduler;
     use sha2::{Digest, Sha256};
     #[test]
     #[ignore = "explicit Windows device test: synthetic frames and silent PCM"]
@@ -247,7 +247,7 @@ fn play_scoped(
             }
         };
         let mut sequence = 1;
-        let mut clock_bridge = nai_media_core::v561_clock_bridge::ClockBridge::new(
+        let mut clock_bridge = nai_media_core::clock_bridge::ClockBridge::new(
             epoch,
             count,
             24000,

@@ -1,7 +1,7 @@
 //! Single model request at a time, one bounded verified lookahead buffer.
 use nai_contracts::workbench::WorkbenchError as Error;
 use nai_llm_openai::cosyvoice::{self, Config};
-use nai_runtime_core::{foundation::Operation, v561_narration::Plan};
+use nai_runtime_core::{foundation::Operation, script_preparation::Plan};
 use std::{
     sync::{
         Arc,

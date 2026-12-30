@@ -1,6 +1,6 @@
 use super::*;
 
-fn live_with(data: V561DataRoot) -> Live {
+fn live_with(data: DataRoot) -> Live {
     Live {
         controller: Mutex::default(),
         runtime: PathBuf::new(),
@@ -20,7 +20,7 @@ fn each_program_sentence_marks_pending_and_keeps_its_candidate() {
     let library = tempfile::tempdir().unwrap();
     fs::write(library.path().join("a.txt"), "第一句。第二句！").unwrap();
     fs::write(library.path().join("b.txt"), "第三句。第四句！").unwrap();
-    let data = V561DataRoot::open(root.path()).unwrap();
+    let data = DataRoot::open(root.path()).unwrap();
     let mut opened = open_narrative_library(&data).unwrap();
     opened
         .add_reference(library.path().to_owned(), None, 10)

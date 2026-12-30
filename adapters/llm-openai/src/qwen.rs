@@ -416,7 +416,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_target_the_v561_model() {
+    fn defaults_target_the_model() {
         let config = Config::default();
         assert_eq!(config.endpoint, "http://127.0.0.1:8000/v1");
         assert_eq!(config.model, "qwen3-tts-1.7b-customvoice");

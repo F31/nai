@@ -72,7 +72,7 @@ test('preserved v561 surface is frozen by whitelist and kept out of stable contr
   const anchors = new Set(g.PRESERVED_V561_ANCHORS);
   const legal = [
     'tests/v561/registry.yaml',
-    'adapters/storage-sqlite/src/v561.rs',
+    'adapters/storage-sqlite/src/workbench_store.rs',
     'apps/workbench-engine/src/v561_audio.rs',
     'docs/reports/2026-12-29-v61-meta-gate-restart.md',
     'scripts/check-v561-registry.mjs',

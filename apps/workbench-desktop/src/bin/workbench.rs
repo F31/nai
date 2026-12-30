@@ -10,11 +10,11 @@ use nai_foundation_sqlite::{
         SqliteLibraryStore, SqliteSevenDomainMemoryStore, SqliteStoryStore, data_path,
         persist_setting_state, setting_state,
     },
-    v561::{
-        V561AssetKind, V561DataRoot, V561ImportOptions, V561StoreError, V561WorkbenchSetting,
+    workbench_store::{
+        AssetKind, DataRoot, ImportOptions, StoreError, WorkbenchSetting,
     },
 };
-use nai_workbench_host::v561_live::Controller;
+use nai_workbench_host::live_supervisor::Controller;
 use prost::Message;
 use std::{
     fs,
@@ -78,7 +78,7 @@ struct SelectedSession {
 struct Live {
     controller: Mutex<Option<SelectedSession>>,
     runtime: PathBuf,
-    data: Result<V561DataRoot, String>,
+    data: Result<DataRoot, String>,
     importing: Arc<Mutex<()>>,
     trial: Mutex<trial::Trial>,
     recording: Mutex<Option<nai_audio_cpal::recorder::Recorder>>,
@@ -460,7 +460,7 @@ fn live_ask(
 }
 fn voice_output(
     selected: &SelectedSession,
-) -> Result<nai_workbench_host::v561_audition::Controller, String> {
+) -> Result<nai_workbench_host::audition_supervisor::Controller, String> {
     let config = read_setup_config(&selected.profile, 32768)
         .and_then(|profile| profile.get("tts_config")?.as_str().map(PathBuf::from))
         .ok_or("CONFIG_INVALID")?;
@@ -470,7 +470,7 @@ fn voice_output(
     #[cfg(test)]
     if let Some(programs) = std::env::var_os("NAI_SAME_ROOM_PROGRAMS").map(PathBuf::from) {
         let suffix = std::env::consts::EXE_SUFFIX;
-        return nai_workbench_host::v561_audition::Controller::new_private_trial(
+        return nai_workbench_host::audition_supervisor::Controller::new_private_trial(
             programs.join(format!("{AUDITION_CONTROL_STEM}{suffix}")),
             programs.join(format!("{STREAM_AUDIO_OUTPUT_STEM}{suffix}")),
             config,
@@ -484,7 +484,7 @@ fn voice_output(
         });
     }
     let executable = std::env::current_exe().map_err(|_| "TRIAL_AUDIO_UNAVAILABLE")?;
-    nai_workbench_host::v561_audition::Controller::new_embedded_trial(executable, config)
+    nai_workbench_host::audition_supervisor::Controller::new_embedded_trial(executable, config)
     .map_err(|code| {
         if code == "PROGRAMS_MISSING" {
             "TRIAL_AUDIO_UNAVAILABLE".into()
@@ -848,7 +848,7 @@ struct EvidenceResponse {
 /// (`status`, `trace`, `export-redacted`) never touch SQLite; mutating
 /// actions persist with the snapshot read at entry as their CAS baseline.
 fn apply_session_evidence(
-    data: &V561DataRoot,
+    data: &DataRoot,
     request: EvidenceRequest,
     now: u64,
 ) -> Result<EvidenceResponse, String> {
@@ -989,14 +989,14 @@ fn live_stop(live: tauri::State<Live>) {
 #[path = "setup.rs"]
 mod setup;
 use setup::*;
-fn open_data_root(path: Option<PathBuf>) -> Result<V561DataRoot, String> {
+fn open_data_root(path: Option<PathBuf>) -> Result<DataRoot, String> {
     let path = path
         .or_else(|| {
             std::env::var_os("LOCALAPPDATA").map(|value| PathBuf::from(value).join(DATA_ROOT_DIRNAME))
         })
         .ok_or("DATA_ROOT_UNAVAILABLE")?;
-    V561DataRoot::open(path).map_err(|error| match error {
-        V561StoreError::IncompatibleDatabase => "DATA_ROOT_INCOMPATIBLE".into(),
+    DataRoot::open(path).map_err(|error| match error {
+        StoreError::IncompatibleDatabase => "DATA_ROOT_INCOMPATIBLE".into(),
         _ => "DATA_ROOT_UNAVAILABLE".into(),
     })
 }
@@ -1106,7 +1106,7 @@ fn main() {
         std::process::exit(1);
     }
     if args.first().is_some_and(|arg| arg == "--pipe") {
-        if nai_public_output_keeper::v561_stream_audio_output::run().is_err() {
+        if nai_public_output_keeper::stream_audio_output::run().is_err() {
             std::process::exit(1);
         }
         return;

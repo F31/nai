@@ -156,14 +156,14 @@ fn configured_business_reference_once() {
 #[test]
 fn imports_current_model_files_once_and_prefers_sqlite_after_reopen() {
     let root = tempfile::tempdir().unwrap();
-    let data = V561DataRoot::open(root.path()).unwrap();
+    let data = DataRoot::open(root.path()).unwrap();
     let legacy = data.resolve("semantic-model.json").unwrap();
     std::fs::write(&legacy, r#"{"base_url":"http://127.0.0.1:11434/v1","model":"first","api_key_ref":"keyring:nai/test","deadline_ms":15000}"#).unwrap();
     let old = text_model_state(&data).unwrap().unwrap();
     assert_eq!(old["models"]["已保存模型"]["model"], "first");
     let mut next = old.clone();
     next["models"]["已保存模型"]["model"] = "database".into();
-    persist_setting_state(&data, V561WorkbenchSetting::TextModels, Some(&old), &next).unwrap();
+    persist_setting_state(&data, WorkbenchSetting::TextModels, Some(&old), &next).unwrap();
     let tts = data.resolve("tts-settings.json").unwrap();
     std::fs::write(
         &tts,
@@ -172,7 +172,7 @@ fn imports_current_model_files_once_and_prefers_sqlite_after_reopen() {
     .unwrap();
     let tts_initial = speech_model_state(&data).unwrap().unwrap();
     assert_eq!(tts_initial["active"], "audiocpp 默认");
-    let reopened = V561DataRoot::open(root.path()).unwrap();
+    let reopened = DataRoot::open(root.path()).unwrap();
     assert_eq!(text_model_state(&reopened).unwrap().unwrap(), next);
     assert_eq!(speech_model_state(&reopened).unwrap().unwrap(), tts_initial);
     assert!(legacy.is_file() && tts.is_file());
@@ -295,7 +295,7 @@ fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
     let live = Live {
         controller: Mutex::default(),
         runtime: PathBuf::new(),
-        data: Ok(V561DataRoot::open(root.path()).unwrap()),
+        data: Ok(DataRoot::open(root.path()).unwrap()),
         importing: Arc::default(),
         trial: Mutex::default(),
         live_inbox: Mutex::default(),
@@ -395,7 +395,7 @@ fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
             ..ConversationPreferences::default()
         }).unwrap();
         inbox.refresh_gift_memory(&live).unwrap();
-        assert!(live.data.as_ref().unwrap().workbench_setting(V561WorkbenchSetting::ViewerGiftMemory).unwrap().is_none());
+        assert!(live.data.as_ref().unwrap().workbench_setting(WorkbenchSetting::ViewerGiftMemory).unwrap().is_none());
     }
     event["generation"] = 1.into();
     event["event_id"] = "gift-after-opt-in".into();
@@ -403,8 +403,8 @@ fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
     {
         let mut inbox = live.live_inbox.lock().unwrap();
         inbox.refresh_gift_memory(&live).unwrap();
-        let data = V561DataRoot::open(root.path()).unwrap();
-        let stored = data.workbench_setting(V561WorkbenchSetting::ViewerGiftMemory).unwrap().unwrap();
+        let data = DataRoot::open(root.path()).unwrap();
+        let stored = data.workbench_setting(WorkbenchSetting::ViewerGiftMemory).unwrap().unwrap();
         let body = stored.to_string();
         assert!(!body.contains("same-viewer") && !body.contains("小心心") && !body.contains("room1"));
         let memory: viewer_memory::GiftMemory = serde_json::from_value(stored).unwrap();
@@ -666,7 +666,7 @@ fn begin_audio_validates_text_and_excludes_busy_sessions() {
     let live = Live {
         controller: Mutex::default(),
         runtime: PathBuf::new(),
-        data: Ok(V561DataRoot::open(root.path()).unwrap()),
+        data: Ok(DataRoot::open(root.path()).unwrap()),
         importing: Arc::default(),
         trial: Mutex::default(),
         live_inbox: Mutex::default(),
@@ -788,7 +788,7 @@ fn policy_revisions_reject_stale_writes_and_persist() {
     let live = Live {
         controller: Mutex::default(),
         runtime: PathBuf::new(),
-        data: Ok(V561DataRoot::open(root.path()).unwrap()),
+        data: Ok(DataRoot::open(root.path()).unwrap()),
         importing: Arc::default(),
         trial: Mutex::default(),
         live_inbox: Mutex::default(),
@@ -829,9 +829,9 @@ fn policy_revisions_reject_stale_writes_and_persist() {
         inbox.apply_conversation_preferences(&live, second.clone(), Some(0)),
         Err("POLICY_REVISION_STALE".into())
     );
-    let stored = V561DataRoot::open(root.path())
+    let stored = DataRoot::open(root.path())
         .unwrap()
-        .workbench_setting(V561WorkbenchSetting::ConversationPreferences)
+        .workbench_setting(WorkbenchSetting::ConversationPreferences)
         .unwrap()
         .unwrap();
     let stored: ConversationPreferences = serde_json::from_value(stored).unwrap();
@@ -885,7 +885,7 @@ fn policy_revision_mode_applies_to_next_decision_without_interrupting_in_flight(
     let live = Live {
         controller: Mutex::default(),
         runtime: PathBuf::new(),
-        data: Ok(V561DataRoot::open(root.path()).unwrap()),
+        data: Ok(DataRoot::open(root.path()).unwrap()),
         importing: Arc::default(),
         trial: Mutex::default(),
         live_inbox: Mutex::default(),
@@ -1004,9 +1004,9 @@ fn policy_revision_mode_applies_to_next_decision_without_interrupting_in_flight(
         inbox.load_policy_revisions(&live).unwrap(),
         PolicyRevisions { conversation: 3, gift: 0 }
     );
-    let stored = V561DataRoot::open(root.path())
+    let stored = DataRoot::open(root.path())
         .unwrap()
-        .workbench_setting(V561WorkbenchSetting::ConversationPreferences)
+        .workbench_setting(WorkbenchSetting::ConversationPreferences)
         .unwrap()
         .unwrap();
     let stored: ConversationPreferences = serde_json::from_value(stored).unwrap();

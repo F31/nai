@@ -8,7 +8,7 @@ fn real_desktop_passive_inbox() {
     let live = Live {
         controller: Mutex::new(None),
         runtime: root.path().to_owned(),
-        data: Ok(V561DataRoot::open(root.path()).unwrap()),
+        data: Ok(DataRoot::open(root.path()).unwrap()),
         importing: Arc::default(),
         trial: Mutex::default(),
         live_inbox: Mutex::default(),
@@ -66,7 +66,7 @@ fn real_same_room_voice_receipt_and_stop() {
             memory: confirmed_faq::Memory::default(),
         })),
         runtime: root.clone(),
-        data: Ok(V561DataRoot::open(&root).unwrap()),
+        data: Ok(DataRoot::open(&root).unwrap()),
         importing: Arc::default(), trial: Mutex::default(), live_inbox: Mutex::default(),
         error: Mutex::default(), drill: Mutex::default(), recording: Mutex::default(),
     };

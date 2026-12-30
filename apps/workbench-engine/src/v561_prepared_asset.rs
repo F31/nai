@@ -8,7 +8,7 @@ use nai_contracts::{
     workbench::WorkbenchError as Error,
 };
 use nai_llm_openai::cosyvoice::Config;
-use nai_media_core::v561_frame_scheduler::Frame;
+use nai_media_core::frame_scheduler::Frame;
 use nai_runtime_core::foundation::Operation;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -517,7 +517,7 @@ impl Asset {
                 },
                 pixels: bytes,
             };
-            let verified = nai_media_core::v561_frame_scheduler::OwnedVerifiedFrame::verify(
+            let verified = nai_media_core::frame_scheduler::OwnedVerifiedFrame::verify(
                 frame,
                 nai_contracts::studio_media_validation::FrameLimits {
                     slots: 3,

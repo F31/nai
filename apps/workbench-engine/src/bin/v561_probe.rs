@@ -1,6 +1,6 @@
 //! V5.6.1 dependency probe entrypoint.
-use nai_foundation_sqlite::v561::V561DataRoot;
-use nai_runtime_core::v561_probe::{Overall, probe};
+use nai_foundation_sqlite::workbench_store::DataRoot;
+use nai_runtime_core::dependency_probe::{Overall, probe};
 
 fn main() {
     let mut data_root: Option<String> = None;
@@ -24,7 +24,7 @@ fn main() {
         eprintln!("usage: nai-probe --data-root <path> [--strict]");
         std::process::exit(2);
     };
-    let root = match V561DataRoot::open(&data_root) {
+    let root = match DataRoot::open(&data_root) {
         Ok(root) => root,
         Err(error) => {
             eprintln!("v561 probe: cannot open data root: {error}");

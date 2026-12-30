@@ -371,7 +371,7 @@ fn short_parent_deadline_prevents_a_late_speech_child_from_returning_audio() {
 }
 
 #[test]
-fn v561_qwen_profile_delivers_canonical_pcm_after_wav() {
+fn qwen_profile_delivers_canonical_pcm_after_wav() {
     use nai_llm_openai::cosyvoice::{Config, ProviderSpec, QwenVoice, stream};
     let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}/v1", server.server_addr());

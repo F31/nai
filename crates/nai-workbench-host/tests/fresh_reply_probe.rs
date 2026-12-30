@@ -1,7 +1,7 @@
 #![cfg(windows)]
 //! Explicit feasibility probe, not an implemented LLM/interjection feature.
 use nai_contracts::studio_live::{Event, Kind};
-use nai_workbench_host::v561_live::Controller;
+use nai_workbench_host::live_supervisor::Controller;
 use serde_json::{Value, json};
 use std::{
     path::PathBuf,

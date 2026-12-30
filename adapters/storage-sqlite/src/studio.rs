@@ -3,7 +3,7 @@
 //! `crates/nai-studio` 定义 `*Store` 端口，这里提供唯一具体存储实现；
 //! 桌面壳只做装配，不再内联 SQLite 适配类型。
 
-use crate::v561::{V561DataRoot, V561WorkbenchSetting};
+use crate::workbench_store::{DataRoot, WorkbenchSetting};
 use nai_studio::{
     narrative_library::LibraryStore,
     seven_domain_memory::MemoryStore as SevenDomainMemoryStore,
@@ -11,14 +11,14 @@ use nai_studio::{
 };
 use std::path::PathBuf;
 
-pub fn data_path(data: &V561DataRoot, path: &str) -> Result<PathBuf, String> {
+pub fn data_path(data: &DataRoot, path: &str) -> Result<PathBuf, String> {
     data.resolve(path)
         .map_err(|_| "DATA_ROOT_UNAVAILABLE".into())
 }
 
 pub fn setting_state(
-    data: &V561DataRoot,
-    key: V561WorkbenchSetting,
+    data: &DataRoot,
+    key: WorkbenchSetting,
     legacy: impl FnOnce() -> Result<Option<serde_json::Value>, String>,
 ) -> Result<Option<serde_json::Value>, String> {
     let stored = data.workbench_setting(key).map_err(|_| "MODEL_DB_IO")?;
@@ -35,8 +35,8 @@ pub fn setting_state(
 }
 
 pub fn persist_setting_state(
-    data: &V561DataRoot,
-    key: V561WorkbenchSetting,
+    data: &DataRoot,
+    key: WorkbenchSetting,
     expected: Option<&serde_json::Value>,
     value: &impl serde::Serialize,
 ) -> Result<serde_json::Value, String> {
@@ -53,11 +53,11 @@ pub fn persist_setting_state(
 }
 
 pub struct SqliteLibraryStore<'a> {
-    data: &'a V561DataRoot,
+    data: &'a DataRoot,
 }
 
 impl<'a> SqliteLibraryStore<'a> {
-    pub fn new(data: &'a V561DataRoot) -> Self {
+    pub fn new(data: &'a DataRoot) -> Self {
         Self { data }
     }
 }
@@ -65,7 +65,7 @@ impl<'a> SqliteLibraryStore<'a> {
 impl LibraryStore for SqliteLibraryStore<'_> {
     fn load(&self) -> Result<Option<serde_json::Value>, &'static str> {
         self.data
-            .workbench_setting(V561WorkbenchSetting::NarrativeLibrary)
+            .workbench_setting(WorkbenchSetting::NarrativeLibrary)
             .map_err(|_| "NARRATIVE_IO")
     }
 
@@ -76,7 +76,7 @@ impl LibraryStore for SqliteLibraryStore<'_> {
     ) -> Result<serde_json::Value, &'static str> {
         if !self
             .data
-            .compare_workbench_setting(V561WorkbenchSetting::NarrativeLibrary, expected, value)
+            .compare_workbench_setting(WorkbenchSetting::NarrativeLibrary, expected, value)
             .map_err(|_| "NARRATIVE_IO")?
         {
             return Err("NARRATIVE_CONFLICT");
@@ -86,11 +86,11 @@ impl LibraryStore for SqliteLibraryStore<'_> {
 }
 
 pub struct SqliteSevenDomainMemoryStore<'a> {
-    data: &'a V561DataRoot,
+    data: &'a DataRoot,
 }
 
 impl<'a> SqliteSevenDomainMemoryStore<'a> {
-    pub fn new(data: &'a V561DataRoot) -> Self {
+    pub fn new(data: &'a DataRoot) -> Self {
         Self { data }
     }
 }
@@ -98,7 +98,7 @@ impl<'a> SqliteSevenDomainMemoryStore<'a> {
 impl SevenDomainMemoryStore for SqliteSevenDomainMemoryStore<'_> {
     fn load(&self) -> Result<Option<serde_json::Value>, &'static str> {
         self.data
-            .workbench_setting(V561WorkbenchSetting::SevenDomainMemory)
+            .workbench_setting(WorkbenchSetting::SevenDomainMemory)
             .map_err(|_| "MEMORY_IO")
     }
 
@@ -109,7 +109,7 @@ impl SevenDomainMemoryStore for SqliteSevenDomainMemoryStore<'_> {
     ) -> Result<serde_json::Value, &'static str> {
         if !self
             .data
-            .compare_workbench_setting(V561WorkbenchSetting::SevenDomainMemory, expected, value)
+            .compare_workbench_setting(WorkbenchSetting::SevenDomainMemory, expected, value)
             .map_err(|_| "MEMORY_IO")?
         {
             return Err("MEMORY_CONFLICT");
@@ -119,11 +119,11 @@ impl SevenDomainMemoryStore for SqliteSevenDomainMemoryStore<'_> {
 }
 
 pub struct SqliteStoryStore<'a> {
-    data: &'a V561DataRoot,
+    data: &'a DataRoot,
 }
 
 impl<'a> SqliteStoryStore<'a> {
-    pub fn new(data: &'a V561DataRoot) -> Self {
+    pub fn new(data: &'a DataRoot) -> Self {
         Self { data }
     }
 }
@@ -131,7 +131,7 @@ impl<'a> SqliteStoryStore<'a> {
 impl StoryStore for SqliteStoryStore<'_> {
     fn load(&self) -> Result<Option<serde_json::Value>, &'static str> {
         self.data
-            .workbench_setting(V561WorkbenchSetting::StorySkill)
+            .workbench_setting(WorkbenchSetting::StorySkill)
             .map_err(|_| "STORY_IO")
     }
 
@@ -142,7 +142,7 @@ impl StoryStore for SqliteStoryStore<'_> {
     ) -> Result<serde_json::Value, &'static str> {
         if !self
             .data
-            .compare_workbench_setting(V561WorkbenchSetting::StorySkill, expected, value)
+            .compare_workbench_setting(WorkbenchSetting::StorySkill, expected, value)
             .map_err(|_| "STORY_IO")?
         {
             return Err("STORY_CONFLICT");

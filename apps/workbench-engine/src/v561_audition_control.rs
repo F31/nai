@@ -127,7 +127,7 @@ fn reply_script(
 fn assemble_reply(
     mut config: Config,
     text: &str,
-    plan: Option<nai_runtime_core::v561_narration::Plan>,
+    plan: Option<nai_runtime_core::script_preparation::Plan>,
     operation: &nai_runtime_core::foundation::Operation,
     mut synthesize: impl FnMut(
         &Config,
@@ -193,7 +193,7 @@ fn assemble_reply(
 fn sealed_audition(
     config: Config,
     text: &str,
-    plan: Option<nai_runtime_core::v561_narration::Plan>,
+    plan: Option<nai_runtime_core::script_preparation::Plan>,
     audio: &std::path::Path,
     operation: nai_runtime_core::foundation::Operation,
     done: &mpsc::SyncSender<Input>,
@@ -228,7 +228,7 @@ fn sealed_audition(
 fn sealed_audition(
     _: Config,
     _: &str,
-    _: Option<nai_runtime_core::v561_narration::Plan>,
+    _: Option<nai_runtime_core::script_preparation::Plan>,
     _: &std::path::Path,
     _: nai_runtime_core::foundation::Operation,
     _: &mpsc::SyncSender<Input>,
@@ -256,7 +256,7 @@ fn run_inner(config: PathBuf, audio: PathBuf, sealed_sentence: bool) -> Result<(
     let (tx, rx) = mpsc::sync_channel(2);
     let input_tx = tx.clone();
     let shared_plan = std::sync::Arc::new(std::sync::Mutex::new(
-        None::<nai_runtime_core::v561_narration::Plan>,
+        None::<nai_runtime_core::script_preparation::Plan>,
     ));
     let input_plan = shared_plan.clone();
     std::thread::spawn(move || {
@@ -358,7 +358,7 @@ fn run_inner(config: PathBuf, audio: PathBuf, sealed_sentence: bool) -> Result<(
                     let operation = task.operation();
                     let prepared =
                         reply_script(&request.text, &config, sealed_sentence).and_then(|script| {
-                            nai_runtime_core::v561_narration::Plan::new(
+                            nai_runtime_core::script_preparation::Plan::new(
                                 script.as_deref().unwrap_or(&request.text),
                                 config.lookahead.clone(),
                                 operation.clone(),
@@ -574,7 +574,7 @@ mod reply_tests {
         let task = tasks
             .begin(nai_kernel::output_owner::Speaker::Narration, 45000)
             .unwrap();
-        let plan = nai_runtime_core::v561_narration::Plan::new(
+        let plan = nai_runtime_core::script_preparation::Plan::new(
             &script,
             config.lookahead,
             task.operation(),
@@ -593,7 +593,7 @@ mod reply_tests {
     }
     #[test]
     fn aggregate_is_ordered_bounded_and_never_returns_a_failed_prefix() {
-        use nai_runtime_core::{foundation::Operation, v561_narration::Plan};
+        use nai_runtime_core::{foundation::Operation, script_preparation::Plan};
         let op = Operation::model_task(5000).unwrap();
         let run = |fail: bool| {
             let mut config = local();

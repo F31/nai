@@ -1,7 +1,7 @@
 #![cfg(windows)]
 //! Real private control with an explicit CPU HTTP fault fixture; no model/GPU/audio.
 use nai_contracts::studio_live::Kind;
-use nai_workbench_host::v561_live::Controller;
+use nai_workbench_host::live_supervisor::Controller;
 use std::{
     path::PathBuf,
     sync::{

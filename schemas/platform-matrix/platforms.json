@@ -119,7 +119,7 @@
         "apps/public-output-keeper/src/bin/nai-audio-output.rs",
         "apps/public-output-keeper/src/bin/nai-av-diagnostic.rs",
         "apps/public-output-keeper/src/main.rs",
-        "apps/public-output-keeper/src/v561_stream_audio_output.rs",
+        "apps/public-output-keeper/src/stream_audio_output.rs",
         "apps/public-output-keeper/tests/media_pipe.rs",
         "apps/workbench-engine/examples/public_av_acceptance.rs",
         "apps/workbench-engine/examples/v561_capture_probe.rs",
@@ -142,7 +142,7 @@
         "apps/workbench-engine/src/v561_reply_playback.rs",
         "apps/workbench-engine/src/v561_stream_audio.rs",
         "apps/workbench-engine/tests/foundation.rs",
-        "apps/workbench-engine/tests/v561_narration.rs"
+        "apps/workbench-engine/tests/narration.rs"
       ],
       "note": "显式本机人工辅助播放，私有继承授权与原始媒体分离；supported表示实现，设备提交不等于硬件完成、直播平台送达或发布认证。非Windows在TTS前拒绝。",
       "states": {
@@ -277,7 +277,7 @@
         "adapters/storage-sqlite/src/migration_backup.rs",
         "adapters/storage-sqlite/src/root.rs",
         "adapters/storage-sqlite/src/tests.rs",
-        "adapters/storage-sqlite/src/v561.rs",
+        "adapters/storage-sqlite/src/workbench_store.rs",
         "crates/nai-studio/src/narrative_library.rs"
       ],
       "note": "§900：数据根由壳或操作系统路径 API 解析，安装目录只读。unix 家族（含 macOS）设 0700 与目录权限；Windows 额外拒绝 UNC 与重解析点。三个平台均有实现落点，加固方式按平台不同。原生壳的非机密 host.json 也走同一原则：Unix 0600/父目录 0700，Windows 用替换式 rename；该文件不含密钥。",
@@ -335,11 +335,11 @@
         "apps/workbench-engine/src/lib.rs",
         "apps/workbench-engine/tests/bootstrap.rs",
         "crates/nai-runtime-core/src/lib.rs",
-        "crates/nai-runtime-core/src/v561_probe.rs",
+        "crates/nai-runtime-core/src/dependency_probe.rs",
         "crates/nai-workbench-host/src/foundation.rs",
         "crates/nai-workbench-host/src/lib.rs",
-        "crates/nai-workbench-host/src/v561_audition.rs",
-        "crates/nai-workbench-host/src/v561_live.rs",
+        "crates/nai-workbench-host/src/audition_supervisor.rs",
+        "crates/nai-workbench-host/src/live_supervisor.rs",
         "crates/nai-workbench-host/tests/audition.rs"
       ],
       "note": "监督子进程并解释退出状态。unix 家族（含 macOS）读取信号退出，Windows 读取退出码——同一入口、两套平台分支。原生壳也在此登记：它按目标三元组解析侧车/引擎路径并拥有 engine 子进程（启动与有界停止）；Linux 上已实测，Windows/macOS 构建未认证。",

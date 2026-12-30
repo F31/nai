@@ -90,8 +90,8 @@ export const PRESERVED_V561_TREES = [
   'schemas/tests/v561-',
   'apps/workbench-engine/',
   'apps/public-output-keeper/',
-  'adapters/storage-sqlite/src/v561.rs',
-  'adapters/audio-cpal/src/v561_clock.rs',
+  'adapters/storage-sqlite/src/workbench_store.rs',
+  'adapters/audio-cpal/src/device_clock.rs',
   'adapters/llm-openai/src/',
   'crates/',
   'xtask/src/',
@@ -107,11 +107,11 @@ export const V561_FREE_SURFACES = [
 /** 必须存在的保留锚点，防止数据根实现、判据与真机脚本被误删或误改名。 */
 export const PRESERVED_V561_ANCHORS = [
   'tests/v561/registry.yaml',
-  'adapters/storage-sqlite/src/v561.rs',
+  'adapters/storage-sqlite/src/workbench_store.rs',
   'scripts/check-v561-registry.mjs',
   'apps/workbench-engine/src/v561_live_control.rs',
-  'adapters/audio-cpal/src/v561_clock.rs',
-  'apps/public-output-keeper/src/v561_stream_audio_output.rs',
+  'adapters/audio-cpal/src/device_clock.rs',
+  'apps/public-output-keeper/src/stream_audio_output.rs',
 ];
 
 /** 剥掉 JS/TS 的 `//` 与 `/* *\/` 注释，保留字符串字面量内部（`http://` 不是注释）。 */

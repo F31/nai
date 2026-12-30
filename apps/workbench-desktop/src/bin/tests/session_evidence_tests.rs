@@ -3,10 +3,10 @@ use super::*;
 #[test]
 fn read_only_evidence_actions_never_require_or_create_a_setting_row() {
     let root = tempfile::tempdir().unwrap();
-    let data = V561DataRoot::open(root.path()).unwrap();
+    let data = DataRoot::open(root.path()).unwrap();
     apply_session_evidence(&data, EvidenceRequest::Status, 1_000).unwrap();
     assert!(
-        data.workbench_setting(V561WorkbenchSetting::SessionEvidence)
+        data.workbench_setting(WorkbenchSetting::SessionEvidence)
             .unwrap()
             .is_none()
     );
@@ -32,7 +32,7 @@ fn read_only_evidence_actions_never_require_or_create_a_setting_row() {
         Err(code) if code == "EVIDENCE_NO_SESSION"
     ));
     assert!(
-        data.workbench_setting(V561WorkbenchSetting::SessionEvidence)
+        data.workbench_setting(WorkbenchSetting::SessionEvidence)
             .unwrap()
             .is_none()
     );
@@ -41,7 +41,7 @@ fn read_only_evidence_actions_never_require_or_create_a_setting_row() {
 #[test]
 fn mutating_evidence_actions_persist_with_entry_snapshot_cas() {
     let root = tempfile::tempdir().unwrap();
-    let data = V561DataRoot::open(root.path()).unwrap();
+    let data = DataRoot::open(root.path()).unwrap();
     let started = apply_session_evidence(
         &data,
         EvidenceRequest::StartSession {
@@ -69,7 +69,7 @@ fn mutating_evidence_actions_persist_with_entry_snapshot_cas() {
         2_000,
     )
     .unwrap();
-    let reopened = V561DataRoot::open(root.path()).unwrap();
+    let reopened = DataRoot::open(root.path()).unwrap();
     let status = apply_session_evidence(&reopened, EvidenceRequest::Status, 3_000).unwrap();
     assert_eq!(status.view["event_count"], 1);
     assert_eq!(status.view["request_ids"][0], "req-1");

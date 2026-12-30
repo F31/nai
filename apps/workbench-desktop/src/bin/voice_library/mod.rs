@@ -4,7 +4,7 @@
 //! the preset name. The library under `<数据根>/voice-library/` is the source
 //! of truth; the server `voice_presets` table is its projection.
 
-use nai_foundation_sqlite::v561::{V561DataRoot, V561WorkbenchSetting};
+use nai_foundation_sqlite::workbench_store::{DataRoot, WorkbenchSetting};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -22,7 +22,7 @@ const MAX_BYTES: u64 = 20 * 1024 * 1024;
 const MIN_DURATION_MS: u64 = 2_000;
 const MAX_DURATION_MS: u64 = 60_000;
 const MAX_PRESETS: usize = 64;
-const MANAGE_KEY: V561WorkbenchSetting = V561WorkbenchSetting::VoiceServiceManage;
+const MANAGE_KEY: WorkbenchSetting = WorkbenchSetting::VoiceServiceManage;
 const REGISTER_POLL: Duration = Duration::from_secs(180);
 const RESTART_WAIT: Duration = Duration::from_secs(120);
 
@@ -199,7 +199,7 @@ fn now_ms() -> Result<i64> {
     i64::try_from(ms).map_err(|_| "VOICE_LIBRARY_IO")
 }
 
-fn library(data: &V561DataRoot) -> Result<PathBuf> {
+fn library(data: &DataRoot) -> Result<PathBuf> {
     let dir = data.resolve(LIBRARY_DIR).map_err(|_| "VOICE_LIBRARY_IO")?;
     fs::create_dir_all(&dir).map_err(|_| "VOICE_LIBRARY_IO")?;
     Ok(dir)
@@ -239,7 +239,7 @@ fn load_entry(dir: &Path) -> Option<Entry> {
     Some(entry)
 }
 
-pub(super) fn list(data: &V561DataRoot) -> Result<Vec<Entry>> {
+pub(super) fn list(data: &DataRoot) -> Result<Vec<Entry>> {
     let root = library(data)?;
     let mut entries = Vec::new();
     for item in fs::read_dir(root).map_err(|_| "VOICE_LIBRARY_IO")? {
@@ -255,7 +255,7 @@ pub(super) fn list(data: &V561DataRoot) -> Result<Vec<Entry>> {
 }
 
 pub(super) fn upload(
-    data: &V561DataRoot,
+    data: &DataRoot,
     source: &Path,
     name: &str,
     reference_text: &str,
@@ -351,7 +351,7 @@ fn save_entry(dir: &Path, entry: &Entry) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn manage(data: &V561DataRoot) -> Result<Manage> {
+pub(super) fn manage(data: &DataRoot) -> Result<Manage> {
     let stored = super::setting_state(data, MANAGE_KEY, || Ok(None))
         .map_err(|_| "VOICE_LIBRARY_IO")?;
     stored
@@ -361,7 +361,7 @@ pub(super) fn manage(data: &V561DataRoot) -> Result<Manage> {
         .map(|manage| manage.unwrap_or_default())
 }
 
-pub(super) fn save_manage(data: &V561DataRoot, manage: &Manage) -> Result<()> {
+pub(super) fn save_manage(data: &DataRoot, manage: &Manage) -> Result<()> {
     let original = super::setting_state(data, MANAGE_KEY, || Ok(None))
         .map_err(|_| "VOICE_LIBRARY_IO")?;
     if !manage.config_path.is_empty() {
@@ -504,18 +504,18 @@ fn poll_preset(endpoint: &str, preset: &str, present: bool, budget: Duration) ->
     Err("VOICE_RESTART_TIMEOUT")
 }
 
-fn set_state(data: &V561DataRoot, entry: &mut Entry, state: State) -> Result<()> {
+fn set_state(data: &DataRoot, entry: &mut Entry, state: State) -> Result<()> {
     entry.state = state;
     save_entry(&library(data)?.join(&entry.id), entry)
 }
 
 /// Merge the entry into the audiocpp config, restart if a command is
 /// configured, and only mark Active after the preset shows up live.
-pub(super) fn register(data: &V561DataRoot, id: &str) -> Result<Outcome> {
+pub(super) fn register(data: &DataRoot, id: &str) -> Result<Outcome> {
     register_with(data, id, REGISTER_POLL)
 }
 
-fn register_with(data: &V561DataRoot, id: &str, poll: Duration) -> Result<Outcome> {
+fn register_with(data: &DataRoot, id: &str, poll: Duration) -> Result<Outcome> {
     let dir = library(data)?.join(checked_id(id)?);
     let mut entry = load_entry(&dir).ok_or("VOICE_NOT_FOUND")?;
     let manage = manage(data)?;
@@ -575,7 +575,7 @@ fn register_with(data: &V561DataRoot, id: &str, poll: Duration) -> Result<Outcom
 }
 
 /// TTS configs referencing this preset; used to gate deletion honestly.
-fn referenced_by(data: &V561DataRoot, preset: &str) -> Result<Vec<String>> {
+fn referenced_by(data: &DataRoot, preset: &str) -> Result<Vec<String>> {
     let stored = super::speech_model_state(data).map_err(|_| "VOICE_LIBRARY_IO")?;
     let Some(value) = stored else {
         return Ok(Vec::new());
@@ -586,7 +586,7 @@ fn referenced_by(data: &V561DataRoot, preset: &str) -> Result<Vec<String>> {
 
 /// The audiocpp model id of the active TTS config, when it is an audiocpp
 /// profile; presets are model-scoped in the server config.
-fn active_audiocpp_model(data: &V561DataRoot) -> Result<Option<String>> {
+fn active_audiocpp_model(data: &DataRoot) -> Result<Option<String>> {
     let stored = super::speech_model_state(data).map_err(|_| "VOICE_LIBRARY_IO")?;
     let Some(value) = stored else {
         return Ok(None);
@@ -595,11 +595,11 @@ fn active_audiocpp_model(data: &V561DataRoot) -> Result<Option<String>> {
     Ok(catalog.active_audiocpp_model())
 }
 
-pub(super) fn delete(data: &V561DataRoot, id: &str, force: bool) -> Result<Outcome> {
+pub(super) fn delete(data: &DataRoot, id: &str, force: bool) -> Result<Outcome> {
     delete_with(data, id, force, REGISTER_POLL)
 }
 
-fn delete_with(data: &V561DataRoot, id: &str, force: bool, poll: Duration) -> Result<Outcome> {
+fn delete_with(data: &DataRoot, id: &str, force: bool, poll: Duration) -> Result<Outcome> {
     let id = checked_id(id)?.to_owned();
     let dir = library(data)?.join(&id);
     let entry = load_entry(&dir).ok_or("VOICE_NOT_FOUND")?;
@@ -637,7 +637,7 @@ fn delete_with(data: &V561DataRoot, id: &str, force: bool, poll: Duration) -> Re
     })
 }
 
-pub(super) fn handle(data: &V561DataRoot, request: Request, source: Option<PathBuf>) -> Result<LibraryView> {
+pub(super) fn handle(data: &DataRoot, request: Request, source: Option<PathBuf>) -> Result<LibraryView> {
     let outcome = match request {
         Request::List | Request::ManageRead => None,
         Request::ManageSave {
@@ -721,9 +721,9 @@ mod tests {
         bytes
     }
 
-    fn root() -> (tempfile::TempDir, V561DataRoot) {
+    fn root() -> (tempfile::TempDir, DataRoot) {
         let dir = tempfile::tempdir().unwrap();
-        let data = V561DataRoot::open(dir.path()).unwrap();
+        let data = DataRoot::open(dir.path()).unwrap();
         (dir, data)
     }
 
@@ -791,7 +791,7 @@ mod tests {
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].name, "新音色");
         assert_eq!(listed[0].duration_ms, 5000);
-        let reopened = V561DataRoot::open(tmp.path()).unwrap();
+        let reopened = DataRoot::open(tmp.path()).unwrap();
         assert_eq!(list(&reopened).unwrap().len(), 1);
     }
 
@@ -849,7 +849,7 @@ mod tests {
             restart: vec!["/srv/restart.sh".into()],
         };
         save_manage(&data, &saved).unwrap();
-        let reopened = V561DataRoot::open(tmp.path()).unwrap();
+        let reopened = DataRoot::open(tmp.path()).unwrap();
         assert_eq!(manage(&reopened).unwrap().config_path, absolute);
     }
 
@@ -960,7 +960,7 @@ mod tests {
         let entry = upload(&data, &source, "音色", "你好，这是数字人直播。", Origin::Upload, true)
             .unwrap();
         data.compare_workbench_setting(
-            V561WorkbenchSetting::SpeechModels,
+            WorkbenchSetting::SpeechModels,
             None,
             &serde_json::json!({
                 "active": "默认",
@@ -999,7 +999,7 @@ mod tests {
         let owned;
         let data = if let Ok(path) = std::env::var("NAI_VOICE_CLONE_DATA") {
             // Persistent root so a synthesis smoke can run after this test.
-            V561DataRoot::open(path).unwrap()
+            DataRoot::open(path).unwrap()
         } else {
             owned = root();
             owned.1.clone()

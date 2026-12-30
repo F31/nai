@@ -353,7 +353,7 @@ impl Resident {
         epoch: u64,
         render: Render,
         op: &Operation,
-        mut accept: impl FnMut(nai_media_core::v561_frame_scheduler::Frame) -> Result<(), Error>,
+        mut accept: impl FnMut(nai_media_core::frame_scheduler::Frame) -> Result<(), Error>,
     ) -> Result<Event, Error> {
         if self.pending.is_some()
             || task == 0
