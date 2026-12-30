@@ -204,3 +204,50 @@ fn direct_stale_receipt(permit: Permit) -> PlaybackReceipt {
         expected_samples: 100,
     }
 }
+
+#[test]
+fn aborted_reply_without_audio_does_not_block_the_next_review_request() {
+    let view = LiveVoiceView {
+        busy: false,
+        completed: false,
+        code: "WORKBENCH_ERROR_TRUNCATED".into(),
+    };
+    assert_eq!(
+        settled_playback_state(DirectorTask::Reply, &view, None, 0),
+        PlaybackState::Aborted
+    );
+    assert_eq!(
+        settled_playback_state(DirectorTask::AutoSocial, &view, None, 0),
+        PlaybackState::Aborted
+    );
+    assert_eq!(
+        settled_playback_state(DirectorTask::Reply, &view, Some(48000), 0),
+        PlaybackState::Unknown
+    );
+    assert_eq!(
+        settled_playback_state(DirectorTask::Narration, &view, None, 0),
+        PlaybackState::Unknown,
+        "narration keeps the strict unknown-position protection"
+    );
+    let mut inbox = LiveInbox::default();
+    let first = request_director_permit(&mut inbox, DirectorTask::Reply, false).unwrap();
+    let permit = inbox
+        .director
+        .commit_grant(director_now(), first)
+        .unwrap();
+    assert_eq!(
+        inbox.director.settle(PlaybackReceipt {
+            permit_id: permit.id,
+            epoch: permit.epoch,
+            state: settled_playback_state(DirectorTask::Reply, &view, None, 0),
+            played_samples: 0,
+            expected_samples: 0,
+        }),
+        Ok(())
+    );
+    assert!(!inbox.director.unknown_position());
+    assert!(
+        request_director_permit(&mut inbox, DirectorTask::Narration, true).is_ok(),
+        "a failed reply with no audio must not park later spoken work as BUSY"
+    );
+}

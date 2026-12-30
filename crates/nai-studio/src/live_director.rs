@@ -56,6 +56,10 @@ pub enum PlaybackState {
     Partial,
     Complete,
     Unknown,
+    /// Ended before any audio was produced (for example a synthesis failure or
+    /// a stop before playback). The permit is released without latching the
+    /// mainline unknown-position lock, because no playback position advanced.
+    Aborted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -342,6 +346,12 @@ impl LiveDirector {
                 self.clear_active(active.id);
                 Ok(())
             }
+            // No audio was produced and no position advanced: release the slot
+            // without turning the next automatic task into a mainline stop.
+            PlaybackState::Aborted => {
+                self.clear_active(active.id);
+                Ok(())
+            }
             PlaybackState::Unknown => {
                 self.unknown_position = true;
                 self.clear_active(active.id);
@@ -594,6 +604,36 @@ mod director_tests {
                 req(4, DirectorTask::Narration, now + Duration::from_secs(2))
             ),
             Err(DirectorError::MainProtected)
+        );
+    }
+
+    #[test]
+    fn aborted_receipt_releases_permit_without_unknown_position() {
+        let mut d = LiveDirector::default();
+        let now = Duration::from_secs(10);
+        let permit = d
+            .commit_grant(now, req(1, DirectorTask::Reply, now))
+            .unwrap();
+        assert!(
+            d.settle(PlaybackReceipt {
+                permit_id: permit.id,
+                epoch: permit.epoch,
+                state: PlaybackState::Aborted,
+                played_samples: 0,
+                expected_samples: 0,
+            })
+            .is_ok()
+        );
+        assert!(d.active_permit().is_none());
+        assert!(!d.unknown_position());
+        assert_eq!(d.last_played_sample(), None);
+        assert!(
+            d.can_grant(
+                now + Duration::from_secs(11),
+                req(2, DirectorTask::Reply, now + Duration::from_secs(11))
+            )
+            .is_ok(),
+            "an aborted reply without audio must not lock later automatic speech"
         );
     }
 

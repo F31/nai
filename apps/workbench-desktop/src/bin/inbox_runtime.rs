@@ -128,6 +128,27 @@ pub(super) fn narration_ready(inbox: &LiveInbox, trial_opened: bool) -> bool {
         && !inbox.director.unknown_position()
 }
 
+/// Normalizes a terminal voice status into a director receipt state. A reply or
+/// social task that ended before producing any audio (synthesis failure, stop
+/// before playback) is `Aborted`, not an unknown-position lock: narration keeps
+/// the strict `Unknown` mapping because its sentence cursor must stay protected.
+pub(super) fn settled_playback_state(
+    task: DirectorTask,
+    view: &LiveVoiceView,
+    samples: Option<u64>,
+    played: u64,
+) -> PlaybackState {
+    if view.completed {
+        PlaybackState::Complete
+    } else if played > 0 {
+        PlaybackState::Partial
+    } else if task != DirectorTask::Narration && samples.is_none() {
+        PlaybackState::Aborted
+    } else {
+        PlaybackState::Unknown
+    }
+}
+
 /// Single director gate for every spoken task. Business cooldowns stay in the bridge;
 /// the director owns permit arbitration, protection windows and revocation only.
 pub(super) fn director_request(
@@ -225,7 +246,7 @@ pub(super) fn commit_program_receipt(live: &Live, inbox: &mut LiveInbox) -> Resu
     let mut library = open_narrative_library(data)?;
     let outcome = match state {
         PlaybackState::Complete => library.commit_sentence(wall_clock_ms()),
-        PlaybackState::Partial | PlaybackState::Unknown => Err("NARRATIVE_UNKNOWN_POSITION"),
+        PlaybackState::Partial | PlaybackState::Unknown | PlaybackState::Aborted => Err("NARRATIVE_UNKNOWN_POSITION"),
         PlaybackState::Playing | PlaybackState::Submitted => return Ok(()),
     };
     match outcome {
@@ -264,7 +285,7 @@ pub(super) fn commit_story_receipt(live: &Live, inbox: &mut LiveInbox) -> Result
     };
     match state {
         PlaybackState::Complete => {}
-        PlaybackState::Partial | PlaybackState::Unknown => {
+        PlaybackState::Partial | PlaybackState::Unknown | PlaybackState::Aborted => {
             if let Some(narration) = inbox.narration.as_mut() {
                 narration.failure = Some("STORY_PLAYBACK_INCOMPLETE".to_owned());
             }
@@ -1006,13 +1027,7 @@ impl LiveInbox {
             });
             return None;
         }
-        let state = if view.completed {
-            PlaybackState::Complete
-        } else if played > 0 {
-            PlaybackState::Partial
-        } else {
-            PlaybackState::Unknown
-        };
+        let state = settled_playback_state(permit.task, &view, event.samples, played);
         let settled = match self.director.settle(PlaybackReceipt {
             permit_id: permit.id,
             epoch: permit.epoch,
