@@ -1026,6 +1026,7 @@ impl LiveInbox {
         };
         #[cfg(debug_assertions)]
         trace_voice(
+            "permit",
             u32::try_from(permit.id).unwrap_or(0),
             format_args!(
                 "settle busy={} completed={} code={} kind={} samples={:?} played={:?} state={state:?} settled={settled:?}",
@@ -1058,7 +1059,7 @@ impl LiveInbox {
         if !receipt.busy {
             let complete = receipt.completed && director_state == Some(PlaybackState::Complete);
             #[cfg(debug_assertions)]
-            trace_voice(id, format_args!("completed={} samples={:?} played={:?} code={}", receipt.completed, status.samples, status.played_samples, receipt.code));
+            trace_voice("event", id, format_args!("completed={} samples={:?} played={:?} code={}", receipt.completed, status.samples, status.played_samples, receipt.code));
             if let Some(bridge) = &self.bridge {
                 let disposition = if complete {
                     origin.result(&receipt)
@@ -1076,7 +1077,7 @@ impl LiveInbox {
                 timing.device_ms = status.timing.and_then(|t| t.device_first_observed_ms);
                 timing.terminal_ms = status.timing.and_then(|t| t.terminal_ms);
                 #[cfg(debug_assertions)]
-                trace_voice(id, format_args!("stages={timing:?}"));
+                trace_voice("event", id, format_args!("stages={timing:?}"));
                 self.last_timing = Some(timing);
             }
             self.spoken_event = None;
@@ -1687,11 +1688,11 @@ pub(super) async fn review_live_semantic(live: &Live, event_id: u32, smart_epoch
 
 // Local acceptance only. Never include viewer data, model output or credentials.
 #[cfg(debug_assertions)]
-pub(super) fn trace_voice(event_id: u32, stage: std::fmt::Arguments<'_>) {
+pub(super) fn trace_voice(scope: &str, id: u32, stage: std::fmt::Arguments<'_>) {
     if std::env::var_os("NAI_TRACE_VOICE").as_deref() == Some(std::ffi::OsStr::new("1")) {
         use std::io::Write;
         let ms = viewer_memory::wall_time_ms().unwrap_or_default();
-        let _ = writeln!(std::io::stderr(), "voice-check {ms} event={event_id} {stage}");
+        let _ = writeln!(std::io::stderr(), "voice-check {ms} {scope}={id} {stage}");
     }
 }
 
@@ -1735,7 +1736,7 @@ pub(super) async fn review_live_chat(live: &Live, event_id: u32, epoch: u64) -> 
     let content = event.content.clone();
     let questions = business.as_ref().map(|(_, questions)| questions.clone());
     #[cfg(debug_assertions)]
-    trace_voice(event_id, format_args!("chat=start"));
+    trace_voice("event", event_id, format_args!("chat=start"));
     let output = tauri::async_runtime::spawn_blocking(move || semantic::chat(config, content, context, persona, rules, questions, worker)).await;
     let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
     inbox.finish_semantic(sequence)?;
@@ -1746,7 +1747,7 @@ pub(super) async fn review_live_chat(live: &Live, event_id: u32, epoch: u64) -> 
         return Err("LIVE_REVIEW_STALE".into());
     }
     #[cfg(debug_assertions)]
-    trace_voice(event_id, format_args!("chat={}", match &output {
+    trace_voice("event", event_id, format_args!("chat={}", match &output {
         Ok(Ok(ChatDecision::Reply { .. })) => "reply",
         Ok(Ok(ChatDecision::Skip {})) => "skip",
         Ok(Ok(ChatDecision::Business { .. })) => "business",

@@ -638,6 +638,11 @@ fn begin_audio_live(live: &Live, text: String) -> Result<(), String> {
 }
 
 fn begin_program_live(live: &Live) -> Result<(), String> {
+    // Guard before resolving the candidate: `next_program_candidate` refreshes
+    // and persists the narrative library, so a rejected start must not write.
+    // Guard before resolving the candidate: `next_program_candidate` refreshes
+    // and persists the narrative library, so a rejected start must not write.
+    narration_available(live)?;
     let data = live.data.as_ref().map_err(|error| error.clone())?;
     let candidate = next_program_candidate(data)?;
     let cursor = ProgramCursor {

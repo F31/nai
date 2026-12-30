@@ -118,16 +118,11 @@ const decisionOf = (id) => {
 };
 const completedLineOf = (id) => traceOf(id).find(line => / completed=true /.test(line));
 const settledSamplesOf = (id) => {
-  // the `settle ...` line carries the director permit id in `event=`, which is
-  // not the comment row id; prefer the per-comment completion receipt line.
+  // Per-comment completion receipt. Director settle traces are keyed by
+  // `permit=<id>` (a separate id space) and never alias the comment row id.
   const completed = completedLineOf(id);
-  if (completed) {
-    const match = /samples=Some\((\d+)\) played=Some\((\d+)\)/.exec(completed);
-    if (match) return {samples: Number(match[1]), played: Number(match[2])};
-  }
-  const line = traceOf(id).find(entry => entry.includes(' settle ') && /samples=Some\(\d+\)/.test(entry));
-  if (!line) return null;
-  const match = /samples=Some\((\d+)\) played=Some\((\d+)\)/.exec(line);
+  if (!completed) return null;
+  const match = /samples=Some\((\d+)\) played=Some\((\d+)\)/.exec(completed);
   return match ? {samples: Number(match[1]), played: Number(match[2])} : null;
 };
 

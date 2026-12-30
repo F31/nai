@@ -702,9 +702,16 @@ fn begin_audio_validates_text_and_excludes_busy_sessions() {
         begin_audio_live(&live, "大家好。".into()),
         Err("TRIAL_ACTIVE".into())
     );
-    assert_eq!(
-        begin_program_live(&live),
-        Err("NARRATIVE_REFERENCE_UNAVAILABLE".into())
+    // Trial guard precedes candidate resolution; rejection must not refresh or
+    // persist the narrative library state.
+    assert_eq!(begin_program_live(&live), Err("TRIAL_ACTIVE".into()));
+    assert!(
+        live.data
+            .as_ref()
+            .unwrap()
+            .workbench_setting(WorkbenchSetting::NarrativeLibrary)
+            .unwrap()
+            .is_none()
     );
 }
 
