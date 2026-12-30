@@ -50,8 +50,14 @@ pub struct Config {
     #[serde(default = "default_output_tokens")]
     pub max_output_tokens: u32,
 }
+/// Live answer defaults to the schema default (512); the accepted ceiling follows
+/// `schemas/config/live-session.schema.json` (4096), which also serves story calls
+/// from the shared catalog entry. Spoken length stays bounded by `max_answer_chars`.
+const DEFAULT_OUTPUT_TOKENS: u32 = 512;
+const MIN_OUTPUT_TOKENS: u32 = 256;
+const MAX_OUTPUT_TOKENS: u32 = 4096;
 fn default_output_tokens() -> u32 {
-    512
+    DEFAULT_OUTPUT_TOKENS
 }
 impl Config {
     pub fn validate(&self) -> Result<(), &'static str> {
@@ -65,7 +71,7 @@ impl Config {
             }
             || !(100..=15000).contains(&self.deadline_ms)
             || !(8..=128).contains(&self.max_answer_chars)
-            || !(256..=1024).contains(&self.max_output_tokens)
+            || !(MIN_OUTPUT_TOKENS..=MAX_OUTPUT_TOKENS).contains(&self.max_output_tokens)
         {
             return Err("LLM_CONFIG_INVALID");
         }
@@ -174,10 +180,23 @@ mod tests {
         assert_eq!(config.max_output_tokens, 512);
         assert!(config.validate().is_ok());
         config.max_output_tokens = 1025;
-        assert!(config.validate().is_err());
+        assert!(config.validate().is_ok());
         config.max_output_tokens = 0;
         assert!(config.validate().is_err());
         assert!(answer(r#"{"text":"这是超长回答"}"#, 2).is_err());
+    }
+    #[test]
+    fn output_budget_accepts_live_session_contract_ceiling() {
+        let value = serde_json::json!({"base_url":"https://example.invalid/v1","model":"model","api_key_ref":"keyring:nai/test","deadline_ms":15000,"max_answer_chars":128,"max_output_tokens":512});
+        let mut config: Config = serde_json::from_value(value).unwrap();
+        for accepted in [256, 1024, 2048, 4096] {
+            config.max_output_tokens = accepted;
+            assert_eq!(config.validate(), Ok(()), "budget {accepted} must match the live-session schema");
+        }
+        for rejected in [0, 255, 4097] {
+            config.max_output_tokens = rejected;
+            assert_eq!(config.validate(), Err("LLM_CONFIG_INVALID"));
+        }
     }
     #[test]
     fn pump_close_cancels_worker_and_rejects_its_late_answer() {
