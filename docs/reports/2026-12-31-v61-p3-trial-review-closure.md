@@ -58,6 +58,7 @@
 | `openspec validate --all --strict --no-interactive` | **207 passed / 0 failed** |
 | `cargo xtask check --secrets` | **4,031 文件 0 诊断** |
 | `cargo xtask schema --check` | 35 capabilities / 327 protobuf messages，无漂移 |
+| CI run `52791615860`（head `db670dbe1cada427bb3fa5446cd2cdbd9fd4102d`） | 双平台 `completed/success`，两个 job 各 24 步 `BAD []`（Ubuntu `16:27:20Z→16:35:28Z`、Windows `16:27:21Z→16:48:50Z`） |
 
 ## 5. 边界与未变项
 
