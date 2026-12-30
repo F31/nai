@@ -5,7 +5,7 @@
 ## 1. 项目概况
 - 一句话目标：在单操作员/单房间/单形象约束下，把 V5.6.1 纯语音直播演进为 V6.1 Harness 自主直播智能体与数字人平台。
 - 当前阶段：③ 模块实现收尾（P0–P8 主体代码已落地，非真机界面缺口清零；剩余为操作员真机证据、实施包归档与发布放行）。
-- 最后更新时间：2026-12-30（同步至 ACC-V561-TTS-01 真机同场通过、34 ACC `3 passed / 1 blocked / 30 pending`、`v561-tts-audiocpp-backend` 归档与主规格 `tts-audiocpp-backend` 落地；前序为工作台去版本化阶段 6 与其两项后续及元门控重启第一切片：阶段 0–6 全部落地——常量收口 `nai_contracts::identifiers`、只读 `status` 命令去写库（24→0 次）、抽 `scripts/lib/workbench-harness.mjs` 并改造 12 个巡检脚本、前端按域拆分与 CSS 分层；后续补齐 `session_evidence` 只读动作零写入（12→0）与 `StorySkill::open` 不落库，并清理 205 行 CSS 死选择器；元门控重启**已完成 P1–P9**（24 个契约套件 + 平台矩阵 + 27 个 V5.6.1 套件全部入域，台账清空；契约+平台 306/306、V5.6.1 92/92）；保留 `%LOCALAPPDATA%\nai-v561`、`V561*` 持久化类型名与 34 ACC 基线；提交、读数与 CI 见 §6）；同日采纳 ADR 0211 方案 A，将 669 个合法保留 `v561` 项冻结为架构守卫白名单（run `52533008171` 双平台全绿），不改保留项与契约面。
+- 最后更新时间：2026-12-30（同步至 ACC-V561-TTS-01 真机同场通过、34 ACC `3 passed / 1 blocked / 30 pending`、`v561-tts-audiocpp-backend` 归档与主规格 `tts-audiocpp-backend` 落地；TTS-02 run1 机器侧 5/5 取证（脚本 `scripts/check-v561-tts02-longtext-real.mjs`，听感待操作员复核、状态仍 `pending`）；前序为工作台去版本化阶段 6 与其两项后续及元门控重启第一切片：阶段 0–6 全部落地——常量收口 `nai_contracts::identifiers`、只读 `status` 命令去写库（24→0 次）、抽 `scripts/lib/workbench-harness.mjs` 并改造 12 个巡检脚本、前端按域拆分与 CSS 分层；后续补齐 `session_evidence` 只读动作零写入（12→0）与 `StorySkill::open` 不落库，并清理 205 行 CSS 死选择器；元门控重启**已完成 P1–P9**（24 个契约套件 + 平台矩阵 + 27 个 V5.6.1 套件全部入域，台账清空；契约+平台 306/306、V5.6.1 92/92）；保留 `%LOCALAPPDATA%\nai-v561`、`V561*` 持久化类型名与 34 ACC 基线；提交、读数与 CI 见 §6）；同日采纳 ADR 0211 方案 A，将 669 个合法保留 `v561` 项冻结为架构守卫白名单（run `52533008171` 双平台全绿），不改保留项与契约面。
 
 ## 2. 技术栈与版本
 - Rust 1.96.0（rustfmt/clippy，已确认）；Tauri 桌面壳 `apps/workbench-desktop` 为独立 workspace；`cargo xtask check --profile workbench` 为现行门控。
@@ -171,6 +171,7 @@
 4. TTS/数字人全链路实机界面截图待补。
 5. 34 ACC 放行（3/1/30：`SETUP-02`/`SETUP-03`/`TTS-01` passed，`SETUP-01` blocked，其余 30 项 pending；TTS-01 于 2026-12-30 凭 run14 真机同场证据登记）需按 T/E/U 组合核查；任何越权、双播、错分支、重复结算、部分冒充完播、泄露或停后复活均阻断放行。
 6. 去版本化阶段 0–6：全部落地（阶段 4 域库/适配下沉/桌面壳 1,224 行；阶段 5 前端按域拆面板 + `api.ts`/`usePolling`/CSS 分层；阶段 6 常量收口 + 只读 `status` 零写入 24→0 + `workbench-harness` 12 脚本复用）。阶段 4 最终 CI run `52339785657`、阶段 5 run `52349009741`/`52350255235`/`52350331216`、阶段 6 最终 run `52401270484`（head `8bc97b0`）均双平台 24 步 `BAD []`。阶段 6 两项后续已于 2026-12-29 落地：读路径写库审计（`session_evidence` 只读动作 12→0、`StorySkill::open` 首开不落库，提交 `857131f`/`94c3f77`）与 CSS 死选择器清理 205 行（`1ea0981`，构建样式 41.20→29.02 kB），见 [报告 2026-12-29 V6.1 读路径写库审计与 CSS 死选择器清理](docs/reports/2026-12-29-v61-workbench-read-path-and-css-cleanup.md)；`scripts/contracts/*` 历史元门控表重启仍单独排期。
+7. 2026-12-30 远端 main 曾出现误删 `docs/` 的提交 `165d5ba`（1151 文件、CI 双平台 step 12 失败），已以 `git revert` 恢复为 `a10167d`（树与 `6a29f78` 一致）；台账 ACC 基线同步为 3/1/30（`f0f278e`）。`6a29f78` CI：Ubuntu `completed/success`（`06:43:04Z`），Windows 当时仍 `in_progress` 随后被恢复提交新运行接替，未据此宣称绿。TTS-02 run1 机器侧 5/5（[记录](docs/reports/2026-12-30-v61-tts02-run1-attempt.md)）待操作员试听 WAV 后决定是否登记 `passed`。
 
 ## 约束锚（防漂移）
 - 不切换 V5.6.1 执行基线、不改 34 ACC、无向前兼容、不新增云依赖或第二套内核；安全控制（静音/接管/结束）始终可抢占；仅 `Complete` 提交播放游标与历史。
