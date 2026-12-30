@@ -42,8 +42,12 @@
 | `node scripts/workbench-commands.mjs --check` / `node scripts/check-acceptance-registry.mjs` | 38 命令 / 4 组权限无漂移；34 ACC 保持 `3 passed / 1 blocked / 30 pending` |
 | `openspec validate --all --strict --no-interactive` | **207 passed / 0 failed** |
 | `cargo xtask check --secrets` | **4,033 文件 0 诊断** |
+| `cargo check -p nai-workbench-engine --release --locked` / `-p nai-workbench-host --release --locked` | 均通过、0 警告（`#[cfg(not(debug_assertions))]` 分支已覆盖） |
+| `cargo test -p nai-workbench-engine --test foundation --locked` | **25 passed / 0 failed / 10 ignored** |
 | `cargo xtask schema --check` | 本机需显式 `PROTOC` 指向钉住版 3.21.12；目录读数 `35 capabilities / 327 protobuf messages` 无漂移，生成阶段止于本机已知 `CosyVoice DTO rustfmt failed` 格式化环境差异（见 [元门控重启报告](2026-12-29-v61-meta-gate-restart.md) §9），以 CI 为准 |
 | `node --check scripts/check-p3-trial-real.mjs` | 通过（脚本未改） |
+| CI run `52799502905`（head `af240ce`） | `ubuntu-24.04` 在 `apps/workbench-engine/tests/foundation.rs` 失败 2 项：`killed_dispatch_owner_recovers_unknown_and_never_resends`（8 s 等待 `RF02_DISPATCH_INTENT_DURABLE` 超时）与 `oversized_truncated_and_malformed_frames_are_typed_refusals`（6 s `recv_timeout` 超时），其余 12 项通过；本轮 diff 仅涉及 `audition_control.rs` 与 `audition_supervisor.rs`，未触及 foundation 进程/IPC 链，本机同套件 **25/0/10** 通过，判为 CI 负载下超时、待重跑确认，不宣称已复现或已修复 |
+| 前序 CI run `52795812901`（head `2e9f15a`） | 双平台 `completed/success`（上一轮回填提交观测已闭合） |
 
 ## 5. 边界与未变项
 
