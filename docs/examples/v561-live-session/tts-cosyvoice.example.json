@@ -1,0 +1,7 @@
+{
+  "endpoint": "http://127.0.0.1:50000/inference_zero_shot",
+  "reference_file": "E:/NAI/assets/reference.wav",
+  "prompt_text": "你好，这是数字人直播。<|endofprompt|>",
+  "deadline_ms": 30000,
+  "max_samples": 144000
+}
