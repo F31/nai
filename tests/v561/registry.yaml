@@ -1,5 +1,5 @@
 baseline: V5.6.1
-updated: 2026-12-03
+updated: 2026-12-30
 policy:
   statuses:
     - pending
@@ -203,9 +203,10 @@ acceptance:
     title: 通用事件入口与过滤
     status: pending
     environment: simulated
-    command: 向 /api/events 发送合法/红线/超量弹幕
+    command: 向 /api/danmaku 发送合法/红线/超量弹幕
     expected: 合法入队；红线丢弃；超量合并/限流并计数；停止不被阻塞
     evidence: [log, report]
+    notes: 2026-12-30 按已落地实现澄清路由措辞：宿主唯一入站路由为 POST /api/danmaku（/api/events 返回 400 invalid），状态保持 pending。
   - id: ACC-V561-LIVE-04
     group: LIVE
     stage: M2

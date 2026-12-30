@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     io::{Read, Write},
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
     path::PathBuf,
@@ -17,6 +17,8 @@ const PORT: u16 = nai_contracts::identifiers::DEFAULT_EVENT_PORT;
 const LIMIT: usize = 16;
 const TTL: Duration = Duration::from_secs(30);
 const VIEWER_TTL: Duration = Duration::from_secs(120);
+/// Same-UID greeting cooldown (default 10 minutes, session-scoped).
+const WELCOME_COOLDOWN: Duration = Duration::from_secs(600);
 const VIEWER_LIMIT: usize = 64;
 const RECENT_LIMIT: usize = 64;
 const RECENT_TTL: Duration = Duration::from_secs(120);
@@ -247,6 +249,7 @@ struct StreamDisplay {
     body: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     nick: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     uid: Option<String>,
 }
 
@@ -345,19 +348,42 @@ struct Inbox {
     show_direct_comments: bool,
     viewers: VecDeque<Viewer>,
     last_stream_event_ms: Option<u64>,
+    /// Hashed `(room, uid)` -> wall-clock Instant of the last delivered welcome.
+    welcome_cooldown: HashMap<String, Instant>,
 }
 
 impl Inbox {
     fn prune(&mut self, now: Instant) {
         self.pending.retain(|c| c.expires > now);
-        self.recent
-            .retain(|row| row.display.is_some() || now.saturating_duration_since(row.received) < RECENT_TTL);
+        self.recent.retain(|row| {
+            (self.show_direct_comments && row.display.is_some())
+                || now.saturating_duration_since(row.received) < RECENT_TTL
+        });
         self.seen.retain(|c| c.expires > now);
         self.seen_social.retain(|(_, expires)| *expires > now);
         self.seen_ids.retain(|(_, expires)| *expires > now);
         self.seen_viewers.retain(|(_, expires)| *expires > now);
         self.viewers
             .retain(|viewer| now.saturating_duration_since(viewer.last_seen) < VIEWER_TTL);
+        self.welcome_cooldown
+            .retain(|_, at| now.saturating_duration_since(*at) < WELCOME_COOLDOWN);
+    }
+
+    fn welcome_key(&self, uid: &str) -> String {
+        let room = self
+            .social_scope
+            .as_ref()
+            .or(self.stream_scope.as_ref())
+            .map(|(room, _)| room.as_str())
+            .unwrap_or("");
+        crate::viewer_memory::viewer_key(room, uid)
+    }
+
+    fn welcome_cooling(&self, row: &Recent, now: Instant) -> bool {
+        let Some(uid) = row.event.uid.as_deref() else { return false };
+        self.welcome_cooldown
+            .get(&self.welcome_key(uid))
+            .is_some_and(|at| now.saturating_duration_since(*at) < WELCOME_COOLDOWN)
     }
 
     /// Idempotency by the contract `id`; returns true when the id was seen.
@@ -441,6 +467,15 @@ impl Inbox {
             disposition: None,
             display: None,
         });
+    }
+
+    /// Record an HTTP ingress row with the same `display` shape the
+    /// subscription adapter produces, so both bridges render identically.
+    fn record_with_display(&mut self, event: &Comment, display: StreamDisplay, now: Instant) {
+        self.record(event, now);
+        if let Some(row) = self.recent.back_mut().filter(|row| row.event.id == event.id) {
+            row.display = Some(display);
+        }
     }
 
     // Only rank unreviewed comments. min_by_key preserves arrival order on ties.
@@ -618,6 +653,13 @@ impl Inbox {
         {
             self.social_scope = Some(scope);
         }
+        let display = StreamDisplay {
+            platform: "抖音".into(),
+            kind: "Chat".into(),
+            body: content.to_owned(),
+            nick: Some(nick.to_owned()),
+            uid: None,
+        };
         let mut comment = Comment {
             id,
             content: content.into(),
@@ -630,7 +672,7 @@ impl Inbox {
             expires: now + TTL,
         };
         self.observe_viewer(&mut comment, now);
-        self.record(&comment, now);
+        self.record_with_display(&comment, display, now);
         if question.is_some() && let Some(row) = self.recent.back_mut() {
             row.question_scope = stream.map(|(room, generation)| (room.to_owned(), generation));
         }
@@ -728,8 +770,34 @@ impl Inbox {
             previous_activity: None,
             expires,
         };
+        let display = match row.social.as_ref() {
+            Some(SocialKind::Join) => Some(StreamDisplay {
+                platform: "抖音".into(),
+                kind: "EnterRoom".into(),
+                body: "进入直播间".into(),
+                nick: Some(row.nick.clone()),
+                uid: None,
+            }),
+            Some(SocialKind::Gift { gift_item, gift_num, gift_value, .. }) => {
+                let mut body = format!("送出 {gift_item} × {gift_num}");
+                if let Some(value) = gift_value {
+                    body.push_str(&format!("（{value} 钻）"));
+                }
+                Some(StreamDisplay {
+                    platform: "抖音".into(),
+                    kind: "Gift".into(),
+                    body: body.chars().take(2048).collect(),
+                    nick: Some(row.nick.clone()),
+                    uid: None,
+                })
+            }
+            _ => None,
+        };
         self.observe_viewer(&mut row, now);
-        self.record(&row, now);
+        match display {
+            Some(display) => self.record_with_display(&row, display, now),
+            None => self.record(&row, now),
+        }
         self.pending.push_back(row);
         "queued"
     }
@@ -1077,6 +1145,7 @@ impl Bridge {
             row.event.join().is_some() && row.disposition.is_none() && !row.submitted
                 && row.event.expires > now
                 && row.event.previous_activity.is_none_or(|activity| activity.joins == 0)
+                && !inbox.welcome_cooling(row, now)
         });
         let Some(first) = joins.clone().min_by_key(|row| !priority(row))
         else { return Ok(Vec::new()) };
@@ -1189,6 +1258,27 @@ impl Bridge {
                 row.disposition = (row.display.is_some() && !pending).then_some("received");
             }
         }
+    }
+
+    /// Mark the given events (primary join plus merged members) as greeted so
+    /// automatic welcome skips the same UID until the cooldown elapses.
+    pub fn note_welcome(&self, ids: &[u32], now: Instant) -> Result<(), &'static str> {
+        let mut inbox = self.inbox.lock().map_err(|_| "STATE_FAILED")?;
+        inbox.welcome_cooldown
+            .retain(|_, at| now.saturating_duration_since(*at) < WELCOME_COOLDOWN);
+        for &id in ids {
+            let uid = inbox
+                .recent
+                .iter()
+                .rev()
+                .find(|row| row.event.id == id)
+                .and_then(|row| row.event.uid.clone());
+            if let Some(uid) = uid {
+                let key = inbox.welcome_key(&uid);
+                inbox.welcome_cooldown.insert(key, now);
+            }
+        }
+        Ok(())
     }
 
     pub fn take(&self, id: u32, now: Instant) -> Result<Comment, &'static str> {
@@ -1846,6 +1936,11 @@ fn subscription_maps_all_kinds_and_thanks_only_settled_gifts() {
             assert_eq!(settled.kind, "Gift");
             assert_eq!(settled.body, "送出 墨镜 × 2（200 钻）");
             assert_eq!(settled.nick.as_deref(), Some("粉丝乙"));
+            // Subscription settled gifts are first-class remember_gifters facts.
+            let facts = bridge.gift_memory_facts(0).unwrap();
+            assert_eq!(facts.len(), 1);
+            assert_eq!(facts[0].1, crate::viewer_memory::viewer_key("12345", "u-2"));
+            assert!(facts[0].2 > 0);
             let pending = bridge.list(Instant::now()).unwrap();
             assert_eq!(pending.iter().filter(|row| row.gift().is_some()).count(), 1);
             let gift = pending.iter().find(|row| row.gift().is_some()).unwrap();
@@ -2429,6 +2524,91 @@ mod tests {
         bridge.disposition(3, "welcomed");
         assert_eq!(bridge.next_joins(now + Duration::from_secs(3), 3, |_| false).unwrap(), vec![1, 4]);
         assert!(bridge.next_joins(now + TTL, 3, |_| false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn welcome_cooldown_skips_same_uid_for_ten_minutes_and_keeps_others() {
+        let now = Instant::now();
+        let join = |id, uid: &str| Comment {
+            id,
+            nick: format!("观众{id}"),
+            content: String::new(),
+            social: Some(SocialKind::Join),
+            uid: Some(uid.to_owned()),
+            scoped: true,
+            previous_activity: None,
+            social_occurred_ms: None,
+            expires: now + TTL,
+        };
+        let mut inbox = Inbox { allow_social: true, ..Inbox::default() };
+        inbox.record(&join(1, "u-a"), now);
+        inbox.record(&join(2, "u-b"), now);
+        let bridge = Bridge {
+            stop: Arc::new(AtomicBool::new(false)),
+            inbox: Arc::new(Mutex::new(inbox)),
+            direct: false,
+            connection: None,
+        };
+        bridge.note_welcome(&[1], now).unwrap();
+        {
+            let guard = bridge.inbox.lock().unwrap();
+            let row = guard.recent.iter().find(|row| row.event.id == 1).unwrap();
+            assert!(guard.welcome_cooling(row, now + Duration::from_secs(599)));
+            assert!(!guard.welcome_cooling(row, now + WELCOME_COOLDOWN));
+        }
+        {
+            let mut guard = bridge.inbox.lock().unwrap();
+            guard.record(&join(3, "u-a"), now);
+            guard.record(&join(4, "u-c"), now);
+        }
+        // u-a is cooling; u-b and the never-greeted u-c are still selected.
+        assert_eq!(bridge.next_joins(now + Duration::from_secs(3), 3, |_| false).unwrap(), vec![2, 4]);
+        bridge.disposition(2, "welcomed");
+        bridge.disposition(4, "welcomed");
+        assert!(bridge.next_joins(now + Duration::from_secs(6), 3, |_| false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn http_ingress_rows_carry_display_shape_without_uid() {
+        let now = Instant::now();
+        let unix = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
+        let mut inbox = Inbox { allow_social: true, ..Inbox::default() };
+        assert_eq!(inbox.enqueue(Payload {
+            platform: "抖音".into(), content: "你好".into(), nick: "观众".into(),
+            kind: String::new(), uid: Some("u-1".into()), room: Some("room1".into()), generation: Some(1),
+        }, now), "queued");
+        assert_eq!(inbox.enqueue_social(SocialPayload {
+            version: 1, source: "danmaku".into(), platform: "抖音".into(),
+            room: "room1".into(), generation: 1, event_id: "row-join".into(),
+            occurred_at_ms: unix, nick: "观众".into(), uid: Some("u-1".into()),
+            kind: "join".into(), gift_item: None, gift_num: None, gift_value: None,
+            gift_group: None, settled: None,
+        }, now, unix), "queued");
+        assert_eq!(inbox.enqueue_social(SocialPayload {
+            version: 1, source: "danmaku".into(), platform: "抖音".into(),
+            room: "room1".into(), generation: 1, event_id: "row-gift".into(),
+            occurred_at_ms: unix, nick: "观众".into(), uid: Some("u-1".into()),
+            kind: "gift".into(), gift_item: Some("小心心".into()), gift_num: Some(2),
+            gift_value: Some(10), gift_group: None, settled: Some(true),
+        }, now, unix), "queued");
+        let rows: Vec<serde_json::Value> = inbox
+            .recent_rows(now)
+            .iter()
+            .map(|row| serde_json::to_value(row).unwrap())
+            .collect();
+        assert_eq!(rows.len(), 3);
+        let chat = &rows[0];
+        assert_eq!(chat["display"]["platform"], "抖音");
+        assert_eq!(chat["display"]["kind"], "Chat");
+        assert_eq!(chat["display"]["body"], "你好");
+        assert_eq!(chat["display"]["nick"], "观众");
+        assert!(chat["display"].get("uid").is_none() && chat.get("uid").is_none());
+        assert_eq!(rows[1]["display"]["kind"], "EnterRoom");
+        assert_eq!(rows[1]["display"]["body"], "进入直播间");
+        assert_eq!(rows[1]["display"]["nick"], "观众");
+        assert_eq!(rows[2]["display"]["kind"], "Gift");
+        assert_eq!(rows[2]["display"]["body"], "送出 小心心 × 2（10 钻）");
+        assert!(rows[2]["display"].get("uid").is_none());
     }
 
     #[test]

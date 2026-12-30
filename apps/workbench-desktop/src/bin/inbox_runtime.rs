@@ -682,7 +682,7 @@ impl LiveInbox {
         if !self.conversation_preferences.as_ref().is_some_and(|prefs| prefs.remember_gifters) {
             return Ok(());
         }
-        let Some(bridge) = self.bridge.as_ref().filter(|bridge| bridge.running() && !bridge.direct()) else {
+        let Some(bridge) = self.bridge.as_ref().filter(|bridge| bridge.running()) else {
             return Ok(());
         };
         let facts = bridge.gift_memory_facts(self.gift_memory_watermark)?;
@@ -2538,6 +2538,14 @@ pub(super) fn review_live_comment(
                 bridge.disposition(candidate.comment_id, "avatar_submitted");
             }
             inbox.active = Some(ticket);
+        }
+        // Same-UID greeting cooldown (I01 welcome ordering): remember every UID
+        // that actually took part in a delivered welcome, including members
+        // merged into the same greeting.
+        if candidate.welcome {
+            let mut ids = vec![candidate.event.id];
+            ids.extend(candidate.social_members.iter().copied());
+            let _ = bridge.note_welcome(&ids, now);
         }
         let event_id = candidate.event.id;
         inbox.review = None;

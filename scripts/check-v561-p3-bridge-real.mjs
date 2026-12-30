@@ -26,9 +26,11 @@
 // Requires the local TTS service (http://127.0.0.1:8080/health) and
 // NAI_WEBVIEW2_EXTRA_ARGS=--no-sandbox in environments that need it.
 import {spawn, execFileSync} from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import { Cdp, freePort, option, sleep, waitForShell, waitForTarget } from './lib/workbench-harness.mjs';
 
 const args = process.argv.slice(2);
@@ -38,6 +40,8 @@ const dataRoot = path.resolve(option('--data-root', path.join(out, 'data')));
 const portFile = path.join(out, 'event_port.txt');
 const stderrPath = path.join(out, 'exe.stderr.log');
 const bridgeLogPath = path.join(dataRoot, 'logs', 'danmaku-bridge.log');
+const dbPath = path.join(dataRoot, 'nai.db');
+const MEMORY_KEY = 'workbench.chat.viewer_gift_memory';
 
 const now = () => Date.now();
 const tsSec = () => now() / 1000;
@@ -117,6 +121,35 @@ function must(condition, message) {
 function snap(name, view) {
   snapshots[name] = view;
   logEvent('snapshot', {name, rows: Array.isArray(view?.comments) ? view.comments.length : 0});
+}
+
+function viewerKey(room, uid) {
+  return crypto.createHash('sha256').update(`nai:viewer-gift:v1\0douyin\0${room}\0${uid}`, 'utf8').digest('hex');
+}
+function readSetting(key) {
+  const db = new DatabaseSync(dbPath, {readOnly: true});
+  try {
+    const row = db.prepare('SELECT value_json, updated_at FROM settings WHERE key = ?').get(key);
+    if (!row) return null;
+    return {raw: row.value_json, parsed: JSON.parse(row.value_json), updated_at: row.updated_at};
+  } finally {
+    db.close();
+  }
+}
+async function waitSetting(key, pred, timeoutMs = 8000) {
+  const deadline = now() + timeoutMs;
+  let last = null;
+  let lastError = '';
+  while (now() < deadline) {
+    try {
+      last = readSetting(key);
+      if (pred(last)) return {matched: true, value: last, lastError};
+    } catch (error) {
+      lastError = String(error?.message || error);
+    }
+    await sleep(250);
+  }
+  return {matched: false, value: last, lastError};
 }
 
 // The bridge scans base_port..base_port+10 (8796..8806) after the port file, so
@@ -678,6 +711,24 @@ async function main() {
     const autoOff = await status();
     check('auto.flags_disabled', autoOff.auto_gifts === false && autoOff.auto_welcome === false && autoOff.auto_follow === false && autoOff.auto_like === false, {gifts: autoOff.auto_gifts, welcome: autoOff.auto_welcome, follow: autoOff.auto_follow, like: autoOff.auto_like});
 
+    // remember_gifters covers the subscription bridge as well: a settled gift
+    // from the direct stream persists under its hashed viewer key (auto gifts
+    // are off here so the row stays received and cannot race the next phase).
+    const rememberOn = await inboxRaw('configure_conversation', {conversationPreferences: {...autoOff.conversation_preferences, remember_gifters: true}, expectedRevision: 1});
+    must(rememberOn.ok, 'configure_conversation remember_gifters: ' + rememberOn.error);
+    check('remember.preference_saved', rememberOn.value.conversation_revision === 2 && rememberOn.value.conversation_preferences.remember_gifters === true, {revision: rememberOn.value.conversation_revision, remember: rememberOn.value.conversation_preferences.remember_gifters});
+    const subscribeGiftAt = now();
+    s1.write([env('Gift', 'sub-gift-remember', {actor: actor('记礼常客', 'u-remember-sub'), data: {item: '小心心', count: 1, value: 5}, settled: true})]);
+    const subGiftSeen = await waitInbox('subscription settled gift row', 'v => (v.comments || []).some(c => c.kind === "gift" && c.nick === "记礼常客")', {timeout: 5000, interval: 80});
+    must(subGiftSeen.matched, 'subscription settled gift row missing');
+    const subKey = viewerKey('roomA', 'u-remember-sub');
+    const subMemory = await waitSetting(MEMORY_KEY, value => !!value && Object.prototype.hasOwnProperty.call(value.parsed, subKey), 8000);
+    must(subMemory.matched, 'subscription remember_gifters memory was not persisted: ' + JSON.stringify(subMemory).slice(0, 400));
+    const subStored = subMemory.value;
+    family.subscriptionMemory = {key: subKey, storedAt: subStored.parsed[subKey], observedAt: subscribeGiftAt, updated_at: subStored.updated_at};
+    check('remember.setting_persisted', Math.abs(subStored.parsed[subKey] - subscribeGiftAt) < 20000, {stored: subStored.parsed[subKey], observed: subscribeGiftAt});
+    check('remember.raw_is_hashed_only', !subStored.raw.includes('u-remember-sub') && !subStored.raw.includes('roomA') && !subStored.raw.includes('记礼常客'), {raw: subStored.raw.slice(0, 160)});
+
     // ---------------------------------------------------------------- phase H
     // Room generation switch: adopt generation 2, revoke old social rows,
     // drop stale generation events, keep routing current generation.
@@ -703,6 +754,30 @@ async function main() {
     const genChat = await waitInbox('gen2 chat queued', 'v => { const row = (v.comments || []).find(c => c.content === "新房代消息"); return !!row && row.state === "pending"; }', {timeout: 5000, interval: 80});
     must(genChat.matched, 'gen2 chat not queued');
     check('generation.new_chat_queued', stateOf(genChat.view, row => row.content === '新房代消息') === 'pending', stateOf(genChat.view, row => row.content === '新房代消息'));
+
+    // Same-UID 10-minute greeting cooldown (subscription path): the generation
+    // switch cleared viewer dedup, so u-301 can join again; auto welcome must
+    // skip the already-greeted UID while greeting a fresh viewer.
+    const coolWelcomeOn = await inboxOk('enable_auto_welcome');
+    check('cooldown.auto_welcome_on', coolWelcomeOn.auto_welcome === true && coolWelcomeOn.voice_mode === true, {welcome: coolWelcomeOn.auto_welcome, voice_mode: coolWelcomeOn.voice_mode});
+    s1.write([
+      env('EnterRoom', 'g-cool-repeat', {actor: actor('自动观众', 'u-301'), generation: 2}),
+      env('EnterRoom', 'g-cool-fresh', {actor: actor('冷却新观众', 'u-408'), generation: 2}),
+    ]);
+    const coolRows = await waitInbox('cooldown pair rows', 'v => (v.comments || []).some(c => c.kind === "join" && c.nick === "冷却新观众") && (v.comments || []).filter(c => c.kind === "join" && c.nick === "自动观众").length >= 2', {timeout: 6000, interval: 100});
+    must(coolRows.matched, 'cooldown pair rows missing');
+    const coolRepeatRow = rowsOf(coolRows.view).find(row => row.kind === 'join' && row.nick === '自动观众' && row.id !== autoJoinRow.id);
+    const coolFreshRow = rowByNickKind(coolRows.view, '冷却新观众', 'join');
+    const coolFreshDone = await waitInbox('cooldown fresh welcomed', `v => { const row = (v.comments || []).find(c => c.id === ${coolFreshRow.id}); return !!row && row.state === "welcomed"; }`, {timeout: 50000, interval: 150});
+    must(coolFreshDone.matched, 'fresh viewer was not greeted: ' + stateOf(coolFreshDone.view, row => row.id === coolFreshRow.id));
+    await sleep(300);
+    const coolDoneView = await status();
+    snap('subscription_cooldown', coolDoneView);
+    check('cooldown.repeat_uid_skipped', stateOf(coolDoneView, row => row.id === coolRepeatRow.id) === 'received', stateOf(coolDoneView, row => row.id === coolRepeatRow.id));
+    check('cooldown.fresh_uid_welcomed', stateOf(coolDoneView, row => row.id === coolFreshRow.id) === 'welcomed' && coolDoneView.voice?.completed === true && coolDoneView.voice?.busy === false, {fresh: stateOf(coolDoneView, row => row.id === coolFreshRow.id), voice: coolDoneView.voice});
+    family.subscriptionCooldown = {repeatEvent: 'g-cool-repeat', uid: 'u-301', repeatRowId: coolRepeatRow.id, freshRowId: coolFreshRow.id, freshEvent: 'g-cool-fresh'};
+    const coolOff = await inboxOk('disable_auto_welcome');
+    check('cooldown.auto_welcome_off', coolOff.auto_welcome === false, coolOff.auto_welcome);
 
     // ---------------------------------------------------------------- phase I
     // Port shift: rewrite the port file to a second loopback source and drop

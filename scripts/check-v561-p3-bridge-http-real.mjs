@@ -232,7 +232,15 @@ async function inboxOk(action, extra = {}) {
 }
 
 async function status() {
-  return await inboxOk('status');
+  // Host start-up holds the trial lock while importing; a bounded retry on the
+  // transient BUSY keeps the initial post-launch read from aborting the run.
+  const deadline = now() + 5000;
+  for (;;) {
+    const res = await inboxRaw('status');
+    if (res.ok) return res.value;
+    if (res.error !== 'BUSY' || now() >= deadline) must(false, `live_inbox status: ${res.error}`);
+    await sleep(120);
+  }
 }
 
 async function waitInbox(label, predSrc, opts = {}) {
@@ -466,7 +474,7 @@ async function main() {
   check('chat.rows_created', rowsOf(vA).length === 7, {rows: rowsOf(vA).length});
   const chatRow = rowByContent(vA, 'HTTP 你好');
   check('chat.row_shape', !!chatRow && chatRow.state === 'pending' && chatRow.content === 'HTTP 你好' && chatRow.nick === '网络观众' && typeof chatRow.id === 'number', chatRow);
-  check('chat.http_rows_have_no_display', !!chatRow && chatRow.display === undefined && vA.comments.every(row => row.display === undefined), {rows: vA.comments.length, displays: vA.comments.filter(row => row.display !== undefined).length});
+  check('chat.http_rows_have_display', !!chatRow && chatRow.display?.platform === '抖音' && chatRow.display?.kind === 'Chat' && chatRow.display?.body === 'HTTP 你好' && chatRow.display?.nick === '网络观众' && chatRow.display?.uid === undefined && chatRow.uid === undefined && vA.comments.every(row => row.display?.platform === '抖音' && row.display?.kind === 'Chat' && typeof row.display?.body === 'string'), {rows: vA.comments.length, displays: vA.comments.filter(row => row.display !== undefined).length, first: chatRow?.display});
   check('chat.stats_untouched', vA.stream_stats && vA.stream_stats.lines === 0 && vA.stream_stats.parsed === 0 && vA.stream_stats.filtered === 0 && vA.stream_stats.dropped === 0, vA.stream_stats);
 
   // ---------------------------------------------------------------- phase B
@@ -516,9 +524,9 @@ async function main() {
   const vB1 = await status();
   snap('social_rows', vB1);
   const joinRow = rowByNickKind(vB1, '社交观众', 'join');
-  check('social.join_row', !!joinRow && joinRow.state === 'received' && joinRow.kind === 'join' && joinRow.content === '' && joinRow.display === undefined, joinRow);
+  check('social.join_row', !!joinRow && joinRow.state === 'received' && joinRow.kind === 'join' && joinRow.content === '' && joinRow.display?.platform === '抖音' && joinRow.display?.kind === 'EnterRoom' && joinRow.display?.body === '进入直播间' && joinRow.display?.nick === '社交观众' && joinRow.display?.uid === undefined, joinRow);
   const giftRow = rowByNickKind(vB1, '社交观众', 'gift');
-  check('social.gift_row', !!giftRow && giftRow.state === 'received' && giftRow.gift_item === '小心心' && giftRow.gift_num === 2 && giftRow.gift_value === 10 && giftRow.display === undefined, giftRow);
+  check('social.gift_row', !!giftRow && giftRow.state === 'received' && giftRow.gift_item === '小心心' && giftRow.gift_num === 2 && giftRow.gift_value === 10 && giftRow.display?.platform === '抖音' && giftRow.display?.kind === 'Gift' && giftRow.display?.body === '送出 小心心 × 2（10 钻）' && giftRow.display?.nick === '社交观众' && giftRow.display?.uid === undefined, giftRow);
   check('social.gift_previous_activity', giftRow?.previous_activity?.joins === 1 && (giftRow?.previous_activity?.gifts ?? 0) === 0, giftRow?.previous_activity);
   const historyRow = rowByContent(vB1, '带历史聊天');
   check('social.chat_previous_activity', historyRow?.previous_activity?.joins === 1 && historyRow?.previous_activity?.gifts === 1 && historyRow?.previous_activity?.gift_units === 2, historyRow?.previous_activity);
@@ -527,7 +535,7 @@ async function main() {
   check('social.gift_large_value_queued', okQueued(giftRawDisplay), giftRawDisplay);
   const vB2 = await status();
   const largeRow = rowByNickKind(vB2, '未结算观众', 'gift');
-  check('social.gift_value_over_cap_dropped', !!largeRow && largeRow.gift_value === undefined && largeRow.gift_item === '星光棒' && largeRow.gift_num === 99 && largeRow.display === undefined, largeRow);
+  check('social.gift_value_over_cap_dropped', !!largeRow && largeRow.gift_value === undefined && largeRow.gift_item === '星光棒' && largeRow.gift_num === 99 && largeRow.display?.kind === 'Gift' && largeRow.display?.body === '送出 星光棒 × 99' && largeRow.display?.uid === undefined, largeRow);
 
   // Reset the queue and test capacity limits on a fresh bridge.
   await inboxOk('stop');
@@ -622,16 +630,42 @@ async function main() {
   const giftRowStill = rowByNickKind(priorityDoneStatus, '送礼常客', 'gift');
   check('priority.gift_row_untouched_by_welcome', giftRowStill?.state === 'received', giftRowStill?.state);
 
-  // No 10-minute cooldown observed: the same UID can join again seconds later.
+  // Same-UID 10-minute greeting cooldown: while auto_welcome is still on, the
+  // already-greeted UID is skipped while a fresh UID is still greeted.
+  const cooldownBase = completionCount('l1');
+  const repeatAuto = await httpPost(joinEvent('m-join-r2', {uid: 'u-remember', nick: '送礼常客'}));
+  const freshAuto = await httpPost(joinEvent('m-join-fresh', {uid: 'u-fresh-1', nick: '新鲜观众'}));
+  check('cooldown.joins_queued', okQueued(repeatAuto) && okQueued(freshAuto), {repeat: repeatAuto.json, fresh: freshAuto.json});
+  const cooldownSeen = await waitInbox('cooldown pair rows', 'v => (v.comments || []).some(c => c.kind === "join" && c.nick === "新鲜观众") && (v.comments || []).filter(c => c.kind === "join" && c.nick === "送礼常客").length >= 2', {timeout: 6000, interval: 100});
+  must(cooldownSeen.matched, 'cooldown pair rows missing');
+  const autoRepeatRow = rowsByNickKind(cooldownSeen.view, '送礼常客', 'join').find(row => row.id !== rId);
+  const freshRow = rowByNickKind(cooldownSeen.view, '新鲜观众', 'join');
+  const cooldownSample = `v => { const rows = v.comments || []; const r = rows.find(c => c.id === ${autoRepeatRow.id}); const f = rows.find(c => c.id === ${freshRow.id}); return [r ? r.state : null, f ? f.state : null, v.voice ? v.voice.busy === true : false]; }`;
+  const freshWelcomed = await waitInbox('fresh uid welcomed while repeat uid cooling', `v => { const rows = v.comments || []; const f = rows.find(c => c.id === ${freshRow.id}); return !!f && f.state === "welcomed"; }`, {timeout: 30000, interval: 120, sample: cooldownSample});
+  check('cooldown.fresh_uid_welcomed', freshWelcomed.matched === true, {samples: freshWelcomed.samples.slice(-6)});
+  await sleep(500);
+  const cooldownDone = await status();
+  snap('cooldown_done', cooldownDone);
+  check('cooldown.repeat_uid_not_auto_welcomed', stateOf(cooldownDone, row => row.id === autoRepeatRow.id) === 'received', {repeat: stateOf(cooldownDone, row => row.id === autoRepeatRow.id), samples: freshWelcomed.samples.slice(-4)});
+  check('cooldown.single_auto_voice', completionCount('l1') - cooldownBase === 1, {completions: completionCount('l1') - cooldownBase});
+
+  // Manual operator preview stays available for a cooling UID (explicit human
+  // exception); the preview is cleared by re-applying the same gift policy.
   await inboxOk('disable_auto_welcome');
-  const repeatJoin = await httpPost(joinEvent('m-join-r2', {uid: 'u-remember', nick: '送礼常客'}));
+  const repeatJoin = await httpPost(joinEvent('m-join-r3', {uid: 'u-remember', nick: '送礼常客'}));
   check('cooldown.repeat_join_accepted', okQueued(repeatJoin), repeatJoin);
-  const repeatSeen = await waitInbox('repeat join row', `v => (v.comments || []).filter(c => c.kind === "join" && c.nick === "送礼常客").length >= 2`, {timeout: 5000, interval: 80});
+  const repeatSeen = await waitInbox('repeat join row', `v => (v.comments || []).filter(c => c.kind === "join" && c.nick === "送礼常客").length >= 3`, {timeout: 5000, interval: 80});
   must(repeatSeen.matched, 'repeat join row missing');
-  const repeatRow = rowsByNickKind(repeatSeen.view, '送礼常客', 'join').find(row => row.id !== rId);
+  const repeatRow = rowsByNickKind(repeatSeen.view, '送礼常客', 'join').find(row => row.id !== rId && row.id !== autoRepeatRow.id);
   const repeatPreview = await inboxRaw('preview_welcome', {id: repeatRow.id});
-  check('cooldown.repeat_join_previewable', repeatPreview.ok === true && repeatPreview.value.review?.welcome === true && repeatPreview.value.review?.answer === '欢迎送礼常客进入直播间！', repeatPreview.ok ? repeatPreview.value.review?.answer : repeatPreview.error);
-  family.cooldownProbe = {repeatEventId: 'm-join-r2', sameUid: true, queued: okQueued(repeatJoin), previewable: repeatPreview.ok === true, observedSecondsAfterFirstWelcome: Math.round((now() - pairJoinAt) / 1000)};
+  check('cooldown.manual_review_exception_previewable', repeatPreview.ok === true && repeatPreview.value.review?.welcome === true && repeatPreview.value.review?.answer === '欢迎送礼常客进入直播间！', repeatPreview.ok ? repeatPreview.value.review?.answer : repeatPreview.error);
+  family.cooldownProbe = {
+    repeatEventId: 'm-join-r2', sameUid: true, queued: okQueued(repeatAuto),
+    autoSkipped: stateOf(cooldownDone, row => row.id === autoRepeatRow.id) === 'received',
+    freshEventId: 'm-join-fresh', freshWelcomed: freshWelcomed.matched === true,
+    manualEventId: 'm-join-r3', manualPreviewable: repeatPreview.ok === true,
+    observedSecondsAfterFirstWelcome: Math.round((now() - pairJoinAt) / 1000),
+  };
   const cleared = await inboxOk('configure_gifts', {giftPolicy: FILLER_POLICY, expectedRevision: 1});
   check('cooldown.preview_cleared_by_same_policy', cleared.review === null && cleared.gift_revision === 1, {review: cleared.review, revision: cleared.gift_revision});
 
