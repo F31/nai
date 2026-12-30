@@ -46,4 +46,4 @@
 | CI run | 结论 |
 | --- | --- |
 | `52834374820`（head `d855876`，本轮代码提交） | `Cancelled`（总时长 46m 43s）：`ubuntu-24.04` 作业完成（仅 Node 20 弃用提示注解，无失败注解）；`windows-latest` 作业触发 `The job has exceeded the maximum execution time of 45m0s` 后被取消（注解 `The operation was canceled.`），未见编译/测试失败注解。按约定不宣称双平台通过，以回填提交触发的下一轮 run 复验 |
-| 待回填 | 回填提交触发的新 run 观测在终态后补记 |
+| `52842450622`（head `7d42b0b`，回填提交；相对 `d855876` 仅台账/报告文档差异） | 双平台 `Success`，`2 jobs completed`，总时长 `30m 50s`，仅 Node 20 弃用提示注解；据此确认本轮修复（`semantic.rs` 512 默认）在双平台门控通过 |
