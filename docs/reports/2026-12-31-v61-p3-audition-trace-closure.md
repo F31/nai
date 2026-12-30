@@ -48,6 +48,7 @@
 | `node --check scripts/check-p3-trial-real.mjs` | 通过（脚本未改） |
 | CI run `52799502905`（head `af240ce`） | `ubuntu-24.04` 在 `apps/workbench-engine/tests/foundation.rs` 失败 2 项：`killed_dispatch_owner_recovers_unknown_and_never_resends`（8 s 等待 `RF02_DISPATCH_INTENT_DURABLE` 超时）与 `oversized_truncated_and_malformed_frames_are_typed_refusals`（6 s `recv_timeout` 超时），其余 12 项通过；本轮 diff 仅涉及 `audition_control.rs` 与 `audition_supervisor.rs`，未触及 foundation 进程/IPC 链，本机同套件 **25/0/10** 通过，判为 CI 负载下超时、待重跑确认，不宣称已复现或已修复 |
 | CI run `52803311819`（head `29a425e`） | 双平台 `cargo clippy … -- -D warnings` 失败：本轮新增 `emit_timed_to` 8 个参数触发 `clippy::too_many_arguments`（8/7）。已重构为 `emit_timed` 构造 `Event` + 三参数 `emit_event_to(out, event, diagnostics)`；本地复现命令 `cargo clippy -p nai-foundation-sqlite -p nai-runtime-core -p nai-workbench-engine -p nai-workbench-host -p nai-studio -p nai-public-output-keeper -p nai-llm-openai --lib --bins --locked -- -D warnings` 由失败转为 0 警告通过，引擎单测 **149/0/10** 后重推复验 |
+| CI run `52808660571`（head `6582682`，最终代码提交） | 双平台 `completed/success`，`2 jobs completed`、总时长 `30m 35s`，仅 Node 20 弃用提示，无失败注解；引擎单测 149/0/10、宿主 23/0、clippy `-D warnings` 0 警告与全部契约/平台门控在 CI 复验通过 |
 | 前序 CI run `52795812901`（head `2e9f15a`） | 双平台 `completed/success`（上一轮回填提交观测已闭合） |
 
 ## 5. 边界与未变项
