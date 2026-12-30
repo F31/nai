@@ -44,4 +44,11 @@
 
 - `node --check scripts/check-p3-trial-real.mjs` 通过；验收 `97/97/0`、契约+平台 `306/306`、架构守卫通过（38 命令 / 历史面 490 路径）、`doc-links 22/22`、凭据扫描 **4,034 文件 0 诊断**、34 ACC 保持 `3 passed / 1 blocked / 30 pending`（详细读数见台账）。
 - 本轮**未改任何生产代码**；`scripts/check-p3-trial-real.mjs` 的两处期望同步与只读计数导出均已由两次真机全绿验证。
-- 剩余项不变：`ACC-V561-TTS-02` 待操作员试听 5 段 WAV；TTS-03/04 与 30 项 ACC 待真实平台场次；CR-003（彩排期是否允许修订正式策略）、CR-004（语义失败是否归还评论）待规格确认；CR-006（`stop` 后桥重开偶发异常）未复现、根因未定位。
+- 剩余项不变：`ACC-V561-TTS-02` 待操作员试听 5 段 WAV；TTS-03/04 与 30 项 ACC 待真实平台场次；CR-003（彩排期是否允许修订正式策略）、CR-004（语义失败是否归还评论）待规格确认；CR-006（`stop` 后桥重开偶发异常）本轮 `mute`/`stop` + 桥停止/重开分支同样未复现、根因未定位。
+
+## 6. CI 观测
+
+| CI run | 结论 |
+| --- | --- |
+| `52815920641`（head `7496451`，本轮提交） | 双平台 `Success`，`2 jobs completed`、总时长 `25m 16s`；注解仅 Node.js 20 弃用提示（`foundation (ubuntu-24.04)` / `foundation (windows-latest)`），无失败 |
+| `52814399872`（head `6275b9c`，前序 CR-005 回填提交） | 单次回填观测时为 `In progress`，本轮复查已双平台 `Success`（`2 jobs completed`、总时长 `28m 49s`，仅同一 Node.js 20 弃用提示） |
