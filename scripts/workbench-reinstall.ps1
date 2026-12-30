@@ -30,4 +30,4 @@ New-Item -ItemType Directory -Path $runtime | Out-Null
 foreach ($program in $programs) {
   Copy-Item -LiteralPath (Join-Path $source $program) -Destination $runtime
 }
-& (Join-Path $PSScriptRoot 'v561-start.ps1') -RuntimeDir $runtime -DataRoot $DataRoot -Profile $Profile
+& (Join-Path $PSScriptRoot 'workbench-start.ps1') -RuntimeDir $runtime -DataRoot $DataRoot -Profile $Profile

@@ -564,8 +564,8 @@ test('a gate step that changes its coverage shape is named', async () => {
   // 门控侧把 `--workspace` 换成 `-p <一个包>`：包集合守卫（`coverageErrors`）会另有一整层
   // 报错，但那一层**看不见**「预构建处方已经对不上」——它们管的是不同的问题。
   const narrowed = inputs.harnessText.replace(
-    '"nai-foundation-sqlite", "v561", "--locked"',
-    '"nai-foundation-sqlite", "not-v561", "--locked"',
+    '"nai-foundation-sqlite", "workbench_store", "--locked"',
+    '"nai-foundation-sqlite", "not-workbench_store", "--locked"',
   );
   assert.notEqual(narrowed, inputs.harnessText, 'the gate step must have been rewritten');
   const errors = prebuildRecipeErrors({...inputs, harnessText: narrowed});

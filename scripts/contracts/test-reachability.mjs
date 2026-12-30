@@ -24,14 +24,14 @@
 /// 派生出的「现有扩展名 == 清单」是恒真式。
 ///
 /// 现行仓库有两种被识别扩展名：`.test.mjs`（契约定向）与 `.test.cjs`（V5.6.1 界面/契约，
-/// `node --test tests/v561/*.test.cjs`）。新增一种扩展名会被 `extensionErrors` 具名点名，
+/// `node --test tests/acceptance/*.test.cjs`）。新增一种扩展名会被 `extensionErrors` 具名点名，
 /// 而不是静静地不被任何站点扫到。
 export const TEST_EXTENSIONS = ['.test.mjs', '.test.cjs'];
 
 /// **具名扩展名豁免**：看起来像测试、但**不属于**任何 node 测试域的文件。
 /// 与台账同一条纪律：每条 MUST 带理由，且 MUST 至少命中一个已跟踪文件（过期豁免立刻红）。
 export const TEST_EXTENSION_EXEMPTIONS = {
-  '.test.ps1': 'PowerShell 验证夹具（tests/v561/obs-recording-*.test.ps1）在 Windows 上手工运行，不属于任何 node 测试/门控层',
+  '.test.ps1': 'PowerShell 验证夹具（tests/acceptance/obs-recording-*.test.ps1）在 Windows 上手工运行，不属于任何 node 测试/门控层',
 };
 
 /// 站点所属的**门控层级**。闭集，理由与 `DISPOSITIONS` 一致：让「这个站点在哪儿跑」可判定。
@@ -221,17 +221,17 @@ export const TEST_REGISTRATION_SITES = [
   },
   {
     // V5.6.1 `.test.mjs` 合同/预算套件：workbench_checks 以 glob 一次接入 8 个文件。
-    id: 'workbench-suite-v561-mjs',
+    id: 'workbench-suite-acceptance-mjs',
     host: 'xtask/src/lib.rs',
-    marker: 'tests/v561/*.test.mjs',
+    marker: 'tests/acceptance/*.test.mjs',
     base: '.',
     tier: 'workbench',
   },
   {
     // V5.6.1 `.test.cjs` 界面/跨语言套件：workbench_checks 以 glob 一次接入 19 个文件。
-    id: 'workbench-suite-v561-cjs',
+    id: 'workbench-suite-acceptance-cjs',
     host: 'xtask/src/lib.rs',
-    marker: 'tests/v561/*.test.cjs',
+    marker: 'tests/acceptance/*.test.cjs',
     base: '.',
     tier: 'workbench',
   },

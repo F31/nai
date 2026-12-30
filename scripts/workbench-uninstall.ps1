@@ -11,7 +11,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($DataRoot)) { $DataRoot = Join-Path $env:LOCALAPPDATA 'nai-workbench' }
-if ([string]::IsNullOrWhiteSpace($RuntimeDir)) { $RuntimeDir = Join-Path $project 'target-windows/v561-runtime' }
+if ([string]::IsNullOrWhiteSpace($RuntimeDir)) { $RuntimeDir = Join-Path $project 'target-windows/workbench-runtime' }
 $DataRoot = [IO.Path]::GetFullPath($DataRoot)
 $RuntimeDir = [IO.Path]::GetFullPath($RuntimeDir)
 foreach ($path in @($DataRoot, $RuntimeDir)) {

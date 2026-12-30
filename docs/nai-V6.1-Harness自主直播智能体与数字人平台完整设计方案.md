@@ -6,7 +6,7 @@
 
 **阅读路径**　产品评审看第 1–5 节，交互与内容设计看第 6–10 节，工程落地看第 11–14 节，验收和排期看第 15–17 节。文中所有建议数值均为待验证的初始值，已测数字单独注明。
 
-[现行设计入口](design.md) · [V6.0 提案](数字人直播工作台-V6.0完整设计方案.md) · [现有 HTML 原型](nai-harness-studio.html) · [工程上下文](../openspec/config.yaml) · [验收登记](../tests/v561/registry.yaml)
+[现行设计入口](design.md) · [V6.0 提案](数字人直播工作台-V6.0完整设计方案.md) · [现有 HTML 原型](nai-harness-studio.html) · [工程上下文](../openspec/config.yaml) · [验收登记](../tests/acceptance/registry.yaml)
 
 ## 1. 产品范围与取舍
 
@@ -38,7 +38,7 @@
 | 资源 | [独立加载测量](reports/2026-12-13-avatar-review.md) 中工作集约 3.95 GiB，峰值提交约 18.45 GiB | 预热前分别检查物理内存、系统提交余量和显存，测出本机可运行配置 |
 | 设计原型 | [11 个页面的交互原型](reports/2026-12-26-harness-studio.md) 已验证模拟流程 | 增加自主模式、动态进程、创作和干预界面。现有原型不产生真实模型结果 |
 
-**关键缺口**　目前 [桌面收件与讲述代码](../apps/workbench-desktop/src/bin/workbench.rs) 中，narration_ready 要求待审队列为空且没有模型请求等在途任务。持续来件可能使讲述一直拿不到机会。应将“是否有待审内容”与“此刻谁可使用播放器”拆开。已有 [宿主回执](../crates/nai-workbench-host/src/v561_live.rs) 和 [讲述预取](../apps/workbench-engine/src/v561_narration.rs) 应复用，避免另起一套输出机制。
+**关键缺口**　目前 [桌面收件与讲述代码](../apps/workbench-desktop/src/bin/workbench.rs) 中，narration_ready 要求待审队列为空且没有模型请求等在途任务。持续来件可能使讲述一直拿不到机会。应将“是否有待审内容”与“此刻谁可使用播放器”拆开。已有 [宿主回执](../crates/nai-workbench-host/src/live_supervisor.rs) 和 [讲述预取](../apps/workbench-engine/src/speech/narration.rs) 应复用，避免另起一套输出机制。
 
 ### 2.1 对小雅项目的取舍
 
@@ -379,7 +379,7 @@ P2–P7 是可配置的初始顺序，公平性保护高于普通排序。有效
 
 本机使用当前保存的 audiocpp 服务地址，本机联调示例为 `http://127.0.0.1:8080/v1`，健康检查与实际合成分开。CosyVoice3 以短语义句获得 WAV，再进入受控设备播放。客户端取消后无法撤销的服务器工作记录为已丢弃。音画复用同一份合成结果，不为两个展示通道重复合成。
 
-[媒体实现](../apps/workbench-engine/src/v561_stream_output.rs) 已可记录中断进度。生成成功、IPC 接收、设备有声、窗口提交、OBS 捕获和观众端收到是不同证据。语音与平台文字各需独立许可、截止时间、幂等键及回执。首期仅本机展示文字，不默认向平台发言。
+[媒体实现](../apps/workbench-engine/src/live/stream_output.rs) 已可记录中断进度。生成成功、IPC 接收、设备有声、窗口提交、OBS 捕获和观众端收到是不同证据。语音与平台文字各需独立许可、截止时间、幂等键及回执。首期仅本机展示文字，不默认向平台发言。
 
 ## 13. 故障、安全与无人值守
 

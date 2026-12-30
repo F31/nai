@@ -143,10 +143,10 @@ export const SCRIPT_DISPOSITIONS = [
   },
   {
     dir: ROOT_DIR,
-    script: 'check:v561-registry',
+    script: 'check:acceptance-registry',
     disposition: 'orphan',
     cause: 'manual-alias',
-    equivalentTo: {file: 'xtask/src/lib.rs', marker: 'scripts/check-v561-registry.mjs'},
+    equivalentTo: {file: 'xtask/src/lib.rs', marker: 'scripts/check-acceptance-registry.mjs'},
   },
   {
     dir: 'apps/workbench-desktop',

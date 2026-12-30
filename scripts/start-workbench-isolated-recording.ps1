@@ -101,7 +101,7 @@ if ($CaptureAvDiagnostic) {
 if (Get-Process -Name obs64 -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $binary }) { throw 'This isolated OBS is already running; no command was sent.' }
 $nonce = [guid]::NewGuid().ToString('N')
 $watchdog = Join-Path $artifacts 'recording-watchdog.lua'
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'obs-v561-recording-watchdog.lua') -Destination $watchdog
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'obs-recording-watchdog.lua') -Destination $watchdog
 $settings = @{artifacts=$artifacts.Replace('\','/');nonce=$nonce}
 if ($RequireMediaLease) {
     $settings.media_source = $sources[0].name
@@ -148,7 +148,7 @@ while ($watch.Elapsed.TotalSeconds -lt 30) {
                         Start-Sleep -Milliseconds 200
                     }
                 } finally {
-                    & (Join-Path $PSScriptRoot 'stop-v561-isolated-recording.ps1') -ArtifactsDirectory $artifacts
+                    & (Join-Path $PSScriptRoot 'stop-isolated-recording.ps1') -ArtifactsDirectory $artifacts
                 }
             }
             return

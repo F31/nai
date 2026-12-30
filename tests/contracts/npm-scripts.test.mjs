@@ -175,12 +175,12 @@ test('a disposition whose script no longer exists is named', async () => {
   const inputs = await load();
   const packageFiles = new Map(inputs.packageFiles);
   const manifest = JSON.parse(packageFiles.get(ROOT_DIR));
-  assert.ok(manifest.scripts['check:v561-registry'], 'the deleted script must exist before injection');
-  delete manifest.scripts['check:v561-registry'];
+  assert.ok(manifest.scripts['check:acceptance-registry'], 'the deleted script must exist before injection');
+  delete manifest.scripts['check:acceptance-registry'];
   packageFiles.set(ROOT_DIR, JSON.stringify(manifest));
   const errors = scriptErrors(withInputs(inputs, { packageFiles }));
   assert.ok(
-    errors.some(error => error.includes('"check:v561-registry"') && error.includes('silently disappeared')),
+    errors.some(error => error.includes('"check:acceptance-registry"') && error.includes('silently disappeared')),
     `a script deleted without touching the table must be named, saw ${JSON.stringify(errors)}`,
   );
 });
@@ -326,7 +326,7 @@ test('a consumer kind outside the closed set is named', async () => {
 test('a cause outside the closed set is named', async () => {
   const inputs = await load();
   const registered = dispositionsOf(list => {
-    find(list, ROOT_DIR, 'check:v561-registry').cause = 'because';
+    find(list, ROOT_DIR, 'check:acceptance-registry').cause = 'because';
   });
   const errors = scriptErrors(withInputs(inputs, { registered }));
   assert.ok(

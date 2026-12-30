@@ -43,10 +43,10 @@ jobs:
       # tests import the compiled TypeScript output, which is not tracked.
       - name: Build TypeScript contracts
         run: pnpm --filter @nai/contracts build
-      # Studio 原生传输用例通过 NAI_AVATAR_PYTHON 拉起 tests/v561/avatar_stream_pipe_child.py，
+      # Studio 原生传输用例通过 NAI_AVATAR_PYTHON 拉起 tests/acceptance/avatar_stream_pipe_child.py，
       # 该脚本只依赖 protobuf/numpy/soxr。变量缺席时用例直接 panic（不是跳过），
       # 所以门控之前必须准备好解释器；两个平台用同一段脚本，避免只在一边成立。
-      # 同一解释器同时导出为 NAI_CONTRACT_PYTHON，供 tests/v561 的跨语言编解码用例使用。
+      # 同一解释器同时导出为 NAI_CONTRACT_PYTHON，供 tests/acceptance 的跨语言编解码用例使用。
       - name: Prepare studio avatar transport interpreter
         shell: bash
         run: |
@@ -79,7 +79,7 @@ jobs:
           $env:NAI_FOUNDATION_ENGINE = Join-Path $pwd 'target-windows/build/debug/nai-foundation-engine.exe'
           $env:NAI_PUBLIC_OUTPUT_KEEPER = Join-Path $pwd 'target-windows/build/debug/nai-public-output-keeper.exe'
           cargo test -p nai-workbench-host --locked --tests -- --test-threads=1
-      # The v561 voice binary embeds workbench/tauri.conf.json, whose frontendDist
+      # The workbench voice binary embeds workbench/tauri.conf.json, whose frontendDist
       # points at target-windows/workbench-ui. That output is gitignored and is not
       # produced by pnpm --recursive build, so the desktop crate cannot compile until
       # this step generates it from the tracked sources.

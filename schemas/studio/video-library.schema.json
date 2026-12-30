@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "V561 video library request",
+  "title": "Workbench video library request",
   "oneOf": [
     {
       "type": "object",

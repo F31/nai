@@ -5,12 +5,12 @@
   "permissions": [
     {
       "identifier": "allow-voice-control",
-      "description": "V561 private single-room AV, night studio panels and native config selection",
+      "description": "Workbench private single-room AV, night studio panels and native config selection",
       "manual": true
     },
     {
       "identifier": "allow-knowledge-import",
-      "description": "Import one operator-authorized local knowledge file into the V561 data root",
+      "description": "Import one operator-authorized local knowledge file into the workbench data root",
       "manual": true
     },
     {

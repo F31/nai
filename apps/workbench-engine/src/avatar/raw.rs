@@ -202,7 +202,7 @@ mod tests {
             std::env::var_os("NAI_AVATAR_PYTHON").expect("set Python for native transport test");
         let mut child = Command::new(python)
             .arg("-B")
-            .arg(root.join("tests/v561/avatar_stream_pipe_child.py"))
+            .arg(root.join("tests/acceptance/avatar_stream_pipe_child.py"))
             .arg(sender.port().to_string())
             .env(
                 "NAI_AVATAR_RAW_FIXTURE_KEY",

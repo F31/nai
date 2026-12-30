@@ -27,7 +27,7 @@ test('native UI is not a second database writer',async()=>{
  // even rejects a legacy foundation.sqlite. A Cargo.toml dependency name cannot
  // tell which database the code actually writes, so assert on the write entry
  // points themselves: the shell must never reference them, the engine must,
- // and V561 must stay on its own file. Only a real second writer turns this red.
+ // and the workbench store must stay on its own file. Only a real second writer turns this red.
  const src='apps/workbench-desktop/src';
  const files=(await readdir(src,{recursive:true})).filter(f=>f.endsWith('.rs'));
  for(const f of files){
@@ -36,6 +36,6 @@ test('native UI is not a second database writer',async()=>{
  }
  const engine=await readFile('apps/workbench-engine/src/bin/foundation.rs','utf8');assert.match(engine,/\bStore::open\b/);
  const root=await readFile('adapters/storage-sqlite/src/root.rs','utf8');assert.match(root,/"foundation\.sqlite"/);
- const v561=await readFile('adapters/storage-sqlite/src/workbench_store.rs','utf8');assert.match(v561,/"nai\.db"/);assert.match(v561,/IncompatibleDatabase/);
+ const store=await readFile('adapters/storage-sqlite/src/workbench_store.rs','utf8');assert.match(store,/"nai\.db"/);assert.match(store,/IncompatibleDatabase/);
  const schema=await readFile('schemas/storage/foundation-v2.sql','utf8');assert.match(schema,/UNIQUE|PRIMARY KEY/);assert.match(schema,/attempts BETWEEN 0 AND 1/);assert.match(schema,/command_results/);assert.match(schema,/actual_minor INTEGER/);
 });

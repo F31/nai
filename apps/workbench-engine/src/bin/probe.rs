@@ -27,14 +27,14 @@ fn main() {
     let root = match DataRoot::open(&data_root) {
         Ok(root) => root,
         Err(error) => {
-            eprintln!("v561 probe: cannot open data root: {error}");
+            eprintln!("nai probe: cannot open data root: {error}");
             std::process::exit(3);
         }
     };
     let config = match root.load_config() {
         Ok(config) => config,
         Err(error) => {
-            eprintln!("v561 probe: cannot read config: {error}");
+            eprintln!("nai probe: cannot read config: {error}");
             std::process::exit(3);
         }
     };

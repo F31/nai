@@ -24,7 +24,7 @@ import {
 const args = process.argv.slice(2);
 const host = option('--host', 'browser');
 const dist = path.resolve(option('--dist', 'target-windows/workbench-ui'));
-const out = path.resolve(option('--out', 'target-windows/tmp/v561-pages'));
+const out = path.resolve(option('--out', 'target-windows/tmp/workbench-pages'));
 const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-workbench.exe'));
 const jsonOut = path.resolve(option('--json', path.join(out, 'pages.json')));
 const WIDTH = 1440;

@@ -591,8 +591,8 @@ const AJV_SOURCE_LABEL = 'the Ajv validator list';
 const RUST_SOURCE_LABEL = 'the Rust-side include_str!';
 const SCRIPT_SOURCE_LABEL = 'the tracked scripts that load the schema file';
 const RUST_INCLUDE = /include_str!\(\s*"(?:\.\.\/)*schemas\/([A-Za-z0-9_./-]+\.schema\.json)"/g;
-/// 仓库脚本里**直接读文件**的 schema 路径字面量（如 `scripts/assess-v561-experience.mjs` 用 Ajv
-/// 编译 `schemas/tests/v561-experience-budget.schema.json`）。W74 删掉过一条「任意文件路径字面量」
+/// 仓库脚本里**直接读文件**的 schema 路径字面量（如 `scripts/assess-experience.mjs` 用 Ajv
+/// 编译 `schemas/tests/acceptance-experience-budget.schema.json`）。W74 删掉过一条「任意文件路径字面量」
 /// 来源，因为未跟踪的散落脚本就能凭空造出消费者；现在证据来源受 `repositoryErrors` 约束，
 /// 且本条**只看已跟踪的 `scripts/`**，范围收窄到「仓库自带的执行脚本」。
 const SCRIPT_SCHEMA_PATH = /schemas\/[A-Za-z0-9_./-]+\.schema\.json/g;
@@ -610,7 +610,7 @@ async function consumptionOf(files) {
   //    所以文本扫描抓不到它，必须由导出清单派生。
   for (const source of Object.values(AJV_SOURCES)) add(`schemas/${source}.schema.json`, AJV_SOURCE_LABEL);
   // ② Rust 侧 `include_str!`（运行时嵌入的校验器 schema）。
-  // ③ 仓库自带脚本里直接加载 schema 文件的路径（如 v561 验收脚本）。
+  // ③ 仓库自带脚本里直接加载 schema 文件的路径（如验收基线脚本）。
   for (const file of files) {
     if (file === SELF) continue;
     const text = stripCommentLines(await readFile(file, 'utf8'), CODE_LANGUAGES.get(path.extname(file)));
@@ -885,8 +885,8 @@ test('every schema under schemas/ is enforced by an execution path or named with
   assert.deepEqual(
     exclusiveTo(consumed, SCRIPT_SOURCE_LABEL),
     [
-      'schemas/tests/v561-experience-budget.schema.json',
-      'schemas/tests/v561-registry.schema.json',
+      'schemas/tests/acceptance-experience-budget.schema.json',
+      'schemas/tests/acceptance-registry.schema.json',
     ],
     'the tracked scripts must be the only source for exactly the two V5.6.1 acceptance schemas they load',
   );

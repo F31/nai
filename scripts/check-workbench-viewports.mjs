@@ -20,7 +20,7 @@ import {
 const args = process.argv.slice(2);
 const host = option('--host', 'browser');
 const dist = path.resolve(option('--dist', 'target-windows/workbench-ui'));
-const out = path.resolve(option('--out', 'target-windows/tmp/v561-p8-viewports'));
+const out = path.resolve(option('--out', 'target-windows/tmp/workbench-p8-viewports'));
 const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-workbench.exe'));
 const jsonOut = option('--json', path.join(out, 'results.json'));
 

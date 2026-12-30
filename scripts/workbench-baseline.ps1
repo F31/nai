@@ -14,7 +14,7 @@
     state.json      Qwen/OBS/process observations
 
 .PARAMETER OutputDir
-  Output directory. Default: docs/reports/v561-baseline/<timestamp>.
+  Output directory. Default: docs/reports/workbench-baseline/<timestamp>.
 
 .PARAMETER DurationSeconds
   Sampling duration. Default 600 (10 minutes). M1 should use 1800.
@@ -30,7 +30,7 @@
   Process(es) to sample. Default nai-foundation-engine,nai-public-output-keeper.
 
 .EXAMPLE
-  pwsh scripts/v561-baseline.ps1 -DurationSeconds 600 -MetricsPath .\target\v561-metrics.json
+  pwsh scripts/workbench-baseline.ps1 -DurationSeconds 600 -MetricsPath .\target\workbench-metrics.json
 #>
 param(
   [string]$OutputDir = "",
@@ -43,7 +43,7 @@ param(
 $ErrorActionPreference = "Stop"
 $timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
 if ([string]::IsNullOrWhiteSpace($OutputDir)) {
-  $OutputDir = Join-Path $PSScriptRoot "..\docs\reports\v561-baseline\$timestamp"
+  $OutputDir = Join-Path $PSScriptRoot "..\docs\reports\workbench-baseline\$timestamp"
 }
 $OutputDir = [System.IO.Path]::GetFullPath($OutputDir)
 if (Test-Path -LiteralPath $OutputDir) {

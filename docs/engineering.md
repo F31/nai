@@ -61,7 +61,7 @@ clippy `--all-targets` 类型检查，回避的只是链接。
 cargo test -p nai-xtask --lib workbench_tests --locked --no-run
 cargo test -p nai-xtask --lib deps::tests --locked --no-run
 cargo test -p nai-studio --locked --no-run -- --test-threads 1
-cargo test -p nai-foundation-sqlite v561 --locked --no-run
+cargo test -p nai-foundation-sqlite workbench_store --locked --no-run
 cargo test -p nai-runtime-core --locked --no-run -- --test-threads 1
 cargo test -p nai-workbench-engine --locked --no-run -- --test-threads 1
 cargo test -p nai-audition-worker --locked --no-run -- --test-threads 1

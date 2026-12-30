@@ -321,7 +321,7 @@ mod tests {
             {"question":"wash A","answer":"hand wash","confirmed":true,"subject":"A","follow_up":"\u600e\u4e48\u6e05\u6d17"}
         ]}"#).unwrap();
         let rows = replay(
-            include_str!("../../../../tests/v561/fixtures/douyin-timed-replay.json"),
+            include_str!("../../../../tests/acceptance/fixtures/douyin-timed-replay.json"),
             &faq,
         )
         .unwrap();

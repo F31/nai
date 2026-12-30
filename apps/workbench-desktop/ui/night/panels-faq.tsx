@@ -1,7 +1,7 @@
 // V61 functional panels (model config, inbox/bridge, knowledge, media, memory, safety, evidence).
 // Relocated from the retired two-page voice workbench without changing their command contracts.
 import { useEffect, useRef, useState } from 'react';
-import timedReplayExample from '../../../../tests/v561/fixtures/douyin-timed-replay.json';
+import timedReplayExample from '../../../../tests/acceptance/fixtures/douyin-timed-replay.json';
 import { invoke } from './api';
 import { native, message } from './core';
 import { usePolling } from './usePolling';

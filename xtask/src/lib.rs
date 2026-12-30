@@ -35,7 +35,7 @@ fn run(root: &Path, args: &[&str]) -> Result<(), String> {
 /// V4.8 RF01–04 engineering scope; does not grant any complete ACC acceptance.
 fn workbench_checks(root: &Path) -> Result<(), String> {
     deps::check(root)?;
-    schema::node(root, &["scripts/check-v561-registry.mjs"])?;
+    schema::node(root, &["scripts/check-acceptance-registry.mjs"])?;
     run(
         root,
         &[
@@ -82,8 +82,8 @@ fn workbench_checks(root: &Path) -> Result<(), String> {
     // V5.6.1 验收合同/预算（.mjs）与界面/跨语言编解码（.cjs）套件（2026-12-29 P9 接入）。
     // 三项跨语言编解码需要 NAI_CONTRACT_PYTHON，CI 在门控前装配并导出该解释器；
     // 缺席时它们按各自的 skip 条件跳过，不冒充已跑。
-    schema::node(root, &["--test", "tests/v561/*.test.mjs"])?;
-    schema::node(root, &["--test", "tests/v561/*.test.cjs"])?;
+    schema::node(root, &["--test", "tests/acceptance/*.test.mjs"])?;
+    schema::node(root, &["--test", "tests/acceptance/*.test.cjs"])?;
     // 域库单测不链接 Tauri；串行运行（danmaku_bridge 的端口探测使用实时时钟）。
     run(
         root,
@@ -99,7 +99,7 @@ fn workbench_checks(root: &Path) -> Result<(), String> {
     )?;
     run(
         root,
-        &["test", "-p", "nai-foundation-sqlite", "v561", "--locked"],
+        &["test", "-p", "nai-foundation-sqlite", "workbench_store", "--locked"],
     )?;
     // Real Windows credential-store and audio-device tests cannot share one
     // test-binary batch: concurrent batches make different tests fail with
@@ -158,7 +158,7 @@ fn workbench_checks(root: &Path) -> Result<(), String> {
     schema::node(root, &["scripts/workbench-commands.mjs", "--check"])?;
     schema::node(root, &["scripts/check-workbench-architecture.mjs"])?;
     println!(
-        "Workbench engineering scope passed; acceptance remains tests/v561/registry.yaml (no complete product certification)"
+        "Workbench engineering scope passed; acceptance remains tests/acceptance/registry.yaml (no complete product certification)"
     );
     Ok(())
 }

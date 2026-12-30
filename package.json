@@ -14,7 +14,7 @@
     "check:frontend": "node scripts/frontend-gate.mjs",
     "spec:validate": "openspec validate --all --strict --no-interactive",
     "check:workbench-frontend": "node scripts/workbench-frontend.mjs",
-    "check:v561-registry": "node scripts/check-v561-registry.mjs"
+    "check:acceptance-registry": "node scripts/check-acceptance-registry.mjs"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "13.1.0",

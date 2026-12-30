@@ -60,7 +60,7 @@ fn actual_four_sentence_experience() {
     let submitted = Instant::now();
     controller
         .start(
-            include_str!("../../../tests/v561/experience-script.txt")
+            include_str!("../../../tests/acceptance/experience-script.txt")
                 .trim()
                 .into(),
         )

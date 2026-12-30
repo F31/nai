@@ -18,7 +18,7 @@ fn mac(bytes: &[u8]) -> Vec<u8> {
 #[test]
 fn rust_signed_inputs_python_consumption_rust_eos() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let dir = root.join("target-windows/v561-avatar-stream-contract");
+    let dir = root.join("target-windows/avatar-stream-contract");
     std::fs::create_dir_all(&dir).unwrap();
     let pcm = [1u8, 0, 2, 0];
     let digest = Sha256::digest(pcm).to_vec();
@@ -64,7 +64,7 @@ fn rust_signed_inputs_python_consumption_rust_eos() {
     assert!(
         std::process::Command::new(python)
             .arg("-B")
-            .arg(root.join("tests/v561/avatar_stream_roundtrip.py"))
+            .arg(root.join("tests/acceptance/avatar_stream_roundtrip.py"))
             .arg(source)
             .arg(&response)
             .status()

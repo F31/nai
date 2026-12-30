@@ -75,7 +75,7 @@ fn actual_private_host_classified_prepare_failure() {
     let mut value: serde_json::Value =
         serde_json::from_slice(&std::fs::read(profile).unwrap()).unwrap();
     value["worker"] = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/v561_prepare_failure/flashhead_stream_worker.py")
+        .join("../../tests/fixtures/prepare_failure/flashhead_stream_worker.py")
         .canonicalize()
         .unwrap()
         .to_string_lossy()

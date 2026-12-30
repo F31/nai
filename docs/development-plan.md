@@ -525,7 +525,7 @@ ADR 0209 / change `v561-tts-audiocpp-backend`：TTS 主链路从 cosyvoice multi
 
 ## 2026-12-03 V6.0 OpenSpec 实施规划
 
-高级音画配置增加 JSON 示例与中文说明导出，覆盖会话、FlashHead、CosyVoice 和 Qwen3-TTS。见 [配置指南](examples/v561-live-session/README.md)。
+高级音画配置增加 JSON 示例与中文说明导出，覆盖会话、FlashHead、CosyVoice 和 Qwen3-TTS。见 [配置指南](examples/live-session/README.md)。
 
 控制台支持 CosyVoice / Qwen3-TTS 多配置、原生音画自动配置、自适应布局及视频目录引用。见 [控制台配置验证](reports/2026-12-04-v60-console-configuration.md)。
 

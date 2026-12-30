@@ -12,8 +12,8 @@
   （FlashHead Lite + audiocpp CosyVoice3 本机服务 + 预录动作 + 本机窗口/OBS；ADR 0193/0195/0209，
   其中 ADR 0209 只替换 TTS 部署实现，ADR 0195 其余约束不变）。
   历史版本只作参考，不拼接覆盖当前基线；基线/架构变更须记录 ADR。
-- 实际验收唯一来源是 `tests/v561/registry.yaml`（34 ACC，检查器
-  `node scripts/check-v561-registry.mjs`）；旧 `tests/registry.yaml`（V4.8/164 ACC）是只读归档，
+- 实际验收唯一来源是 `tests/acceptance/registry.yaml`（34 ACC，检查器
+  `node scripts/check-acceptance-registry.mjs`）；旧 `tests/registry.yaml`（V4.8/164 ACC）是只读归档，
   不构成本基线门槛。局部实测不授予整项通过。
 - 不向前兼容旧数据库/配置/协议/ABI/形象与动作包；旧资产只经显式手动导入。
   单数据根、单操作员、单直播间、单当前形象。
@@ -89,7 +89,7 @@ cargo xtask schema [--check]
 cargo xtask test --suite contracts|kernel|hosts|session
 cargo test --workspace --offline
 pnpm check:workbench-frontend
-node scripts/check-v561-registry.mjs
+node scripts/check-acceptance-registry.mjs
 pnpm exec openspec validate <change> --strict
 ```
 

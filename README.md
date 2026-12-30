@@ -50,7 +50,7 @@ Windows 凭据/Named Pipe/沙箱/窗口音轨未实测。
 真实音轨/媒体进程静音、实际业务插件及 Tauri 原生宿主仍待后续任务。
 
 > 状态快照提示：以上为早期（D14 轮）摘要，已归档；V5.6.1 当前进度与验收以
-> [V5.6.1 基线索引](docs/v561-baseline.md) 与 `tests/v561/registry.yaml` 为准。
+> [V5.6.1 基线索引](docs/v561-baseline.md) 与 `tests/acceptance/registry.yaml` 为准。
 
 ```bash
 pnpm install --frozen-lockfile
@@ -60,7 +60,7 @@ pnpm typecheck
 pnpm build
 pnpm spec:validate
 pnpm check:frontend
-node scripts/check-v561-registry.mjs
+node scripts/check-acceptance-registry.mjs
 ```
 
 契约检查（需安装匹配工具，详见 [契约指南](docs/contracts/README.md)）：
