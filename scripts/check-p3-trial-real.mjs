@@ -839,12 +839,17 @@ const stderrPath = path.join(out, 'exe.stderr.log');
 const stderrText = fs.existsSync(stderrPath) ? fs.readFileSync(stderrPath, 'utf8') : '';
 const traceLines = stderrText.split(/\r?\n/).filter(line => line.startsWith('voice-check '));
 const traceCompletions = traceLines.filter(line => /event=\d+ completed=true/.test(line));
+const auditionLines = traceLines.filter(line => / audition=\d+ /.test(line));
+const auditionCompletions = auditionLines.filter(line => / COMPLETED /.test(line));
 family.exports = {
   stderrBytes: Buffer.byteLength(stderrText),
   stderrLines: stderrText.split(/\r?\n/).filter(Boolean).length,
   traceLines: traceLines.length,
   completions: traceCompletions.length,
   completionsText: traceCompletions.map(line => line.slice(0, 160)),
+  // Diagnostic-only counters for the audition trace channel (CR-005); never part of `ok`.
+  auditionLines: auditionLines.length,
+  auditionCompletions: auditionCompletions.length,
 };
 const ok = checks.length > 0 && failed.length === 0 && !family.error;
 const result = {...family, ok, checks, failed, snapshots, playResults};
