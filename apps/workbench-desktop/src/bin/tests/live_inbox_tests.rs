@@ -795,6 +795,38 @@ fn begin_audio_validates_text_and_excludes_busy_sessions() {
 }
 
 #[test]
+fn program_start_entry_guard_does_not_mask_library_state_with_voice_active() {
+    let root = tempfile::tempdir().unwrap();
+    let live = Live {
+        controller: Mutex::default(),
+        runtime: PathBuf::new(),
+        data: Ok(DataRoot::open(root.path()).unwrap()),
+        importing: Arc::default(),
+        trial: Mutex::default(),
+        live_inbox: Mutex::default(),
+        error: Mutex::default(),
+        drill: Mutex::default(),
+        recording: Mutex::default(),
+    };
+    live.live_inbox.lock().unwrap().narration = Some(Narration {
+        sentences: vec!["一句。".into()],
+        next: 0,
+        current: None,
+        failure: None,
+        source: NarrationSource::Plain,
+    });
+    // The slot-occupancy guard still applies to the general narration entry.
+    assert_eq!(narration_available(&live), Err("LIVE_VOICE_ACTIVE".into()));
+    // `begin_program_live` must reach library resolution: the entry guard does
+    // not mask library state with LIVE_VOICE_ACTIVE (next stop: CONFIG_REQUIRED).
+    assert_eq!(narration_entry_available(&live), Err("CONFIG_REQUIRED".into()));
+    assert_eq!(begin_program_live(&live), Err("CONFIG_REQUIRED".into()));
+    // Trial occupancy remains the first rejection even when the slot is busy.
+    live.trial.lock().unwrap().enter().unwrap();
+    assert_eq!(begin_program_live(&live), Err("TRIAL_ACTIVE".into()));
+}
+
+#[test]
 fn conversation_defaults_are_mixed_and_auto_fallback() {
     let prefs = ConversationPreferences::default();
     assert!(matches!(prefs.mode, ConversationMode::Mixed));

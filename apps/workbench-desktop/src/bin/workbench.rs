@@ -640,9 +640,10 @@ fn begin_audio_live(live: &Live, text: String) -> Result<(), String> {
 fn begin_program_live(live: &Live) -> Result<(), String> {
     // Guard before resolving the candidate: `next_program_candidate` refreshes
     // and persists the narrative library, so a rejected start must not write.
-    // Guard before resolving the candidate: `next_program_candidate` refreshes
-    // and persists the narrative library, so a rejected start must not write.
-    narration_available(live)?;
+    // The entry guard intentionally skips the slot-occupancy check: narration
+    // keeps `voice_mode` on while it runs, so checking it here would mask the
+    // library's own `NARRATIVE_UNKNOWN_POSITION` / `NARRATIVE_REFERENCE_UNAVAILABLE`.
+    narration_entry_available(live)?;
     let data = live.data.as_ref().map_err(|error| error.clone())?;
     let candidate = next_program_candidate(data)?;
     let cursor = ProgramCursor {
@@ -678,6 +679,17 @@ fn begin_story_live(live: &Live, prefetch: StoryPrefetch) -> Result<(), String> 
 
 /// 讲稿槽可启动判据：试音未进行、无在途讲稿/回复、设备不忙且 TTS 配置可用。
 fn narration_available(live: &Live) -> Result<(), String> {
+    narration_slot_check(live, true)
+}
+
+/// 启动前置：试音未进行且控制器/TTS 配置可用；不检查讲稿槽占用，
+/// 供 `begin_program_live` 在解析讲述库之前只拒绝确定的前置错误，
+/// 不遮蔽 `NARRATIVE_UNKNOWN_POSITION` / `NARRATIVE_REFERENCE_UNAVAILABLE`。
+fn narration_entry_available(live: &Live) -> Result<(), String> {
+    narration_slot_check(live, false)
+}
+
+fn narration_slot_check(live: &Live, require_idle: bool) -> Result<(), String> {
     let trial = live.trial.try_lock().map_err(|_| "BUSY")?;
     if trial.opened
         || trial
@@ -687,11 +699,12 @@ fn narration_available(live: &Live) -> Result<(), String> {
     {
         return Err("TRIAL_ACTIVE".into());
     }
-    let inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
-    if inbox.voice_mode || inbox.voice_busy() || inbox.narration.is_some() {
-        return Err("LIVE_VOICE_ACTIVE".into());
+    if require_idle {
+        let inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+        if inbox.voice_mode || inbox.voice_busy() || inbox.narration.is_some() {
+            return Err("LIVE_VOICE_ACTIVE".into());
+        }
     }
-    drop(inbox);
     let guard = live.controller.lock().map_err(|_| "STATE_FAILED")?;
     let selected = guard.as_ref().ok_or("CONFIG_REQUIRED")?;
     if selected

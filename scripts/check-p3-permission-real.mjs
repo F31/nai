@@ -273,7 +273,7 @@ try {
   });
   child.stderr.on('data', chunk => fs.appendFileSync(stderrPath, chunk));
   child.on('exit', (code, signal) => { exitInfo = {code, signal}; });
-  const target = await waitForTarget(debugPort, 40000);
+  const target = await waitForTarget(debugPort, t => (t.url || '').includes('workbench'), 40000);
   cdp = await Cdp.connect(target.webSocketDebuggerUrl, 20000);
   await waitForShell(cdp, 30000);
   await sleep(600);

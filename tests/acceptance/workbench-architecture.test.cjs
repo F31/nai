@@ -242,6 +242,24 @@ test('build.rs manifest is wired to the command catalog instead of a hardcoded l
   assert.ok(g.buildManifestWiringErrors('AppManifest::new().commands(manifest_commands)').some(e => e.includes('未读取')), '缺少目录路径必须被拒绝');
 });
 
+test('real-host scripts follow the current harness waitForTarget signature', async () => {
+  const g = await guard();
+  assert.deepEqual(g.harnessCallErrors([
+    { path: 'scripts/check-ok.mjs', text: "const target = await waitForTarget(debugPort, t => (t.url || '').includes('workbench'), 40000);\n" },
+  ]), []);
+  const stale = g.harnessCallErrors([
+    { path: 'scripts/check-stale.mjs', text: '  const target = await waitForTarget(debugPort, 40000);\n' },
+  ]);
+  assert.equal(stale.length, 1);
+  assert.match(stale[0], /check-stale\.mjs:1/);
+  assert.equal(g.harnessCallErrors([
+    { path: 'scripts/check-commented.mjs', text: '// waitForTarget(debugPort, 40000) in a comment\n' },
+  ]).length, 0);
+  assert.equal(g.harnessCallErrors([
+    { path: 'scripts/check-multiline.mjs', text: 'waitForTarget(\n  port,\n  accept,\n  30000,\n);\n' },
+  ]).length, 0);
+});
+
 test('api.ts COMMANDS constant mirrors the command catalog exactly', async () => {
   const g = await guard();
   const catalog = { commands: [

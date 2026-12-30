@@ -389,6 +389,68 @@ export function retiredSurfaceErrors({ exists, uiRootEntries }) {
   return errors;
 }
 
+function splitTopLevelArgs(text) {
+  const args = [];
+  let depth = 0;
+  let quote = '';
+  let current = '';
+  for (const ch of text) {
+    if (quote) {
+      current += ch;
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+      current += ch;
+      continue;
+    }
+    if (ch === '(' || ch === '[' || ch === '{') depth += 1;
+    if (ch === ')' || ch === ']' || ch === '}') depth -= 1;
+    if (ch === ',' && depth === 0) {
+      args.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  if (current.trim()) args.push(current.trim());
+  return args;
+}
+
+/**
+ * 真实宿主脚本与共享 harness 的签名漂移守卫：`waitForTarget` 的旧两参数调用
+ * `(port, ms)` 会把 `accept` 当成超时值，`timeoutMs` 为 `undefined`，在 1 秒内
+ * 以空 `DevTools target not available` 失败。多行调用不在此守卫覆盖范围内。
+ */
+export function harnessCallErrors(sources) {
+  const errors = [];
+  for (const { path: file, text } of sources) {
+    const lines = text.split(/\r?\n/);
+    lines.forEach((line, index) => {
+      if (/^\s*(\/\/|\*)/.test(line)) return;
+      const pattern = /\bwaitForTarget\(/g;
+      let match;
+      while ((match = pattern.exec(line)) !== null) {
+        const open = match.index + match[0].length;
+        let depth = 1;
+        let end = open;
+        while (end < line.length && depth > 0) {
+          if (line[end] === '(') depth += 1;
+          else if (line[end] === ')') depth -= 1;
+          end += 1;
+        }
+        if (depth !== 0) continue;
+        const args = splitTopLevelArgs(line.slice(open, end - 1));
+        if (args.length < 3 || !/(=>|function\b)/.test(args[1])) {
+          errors.push(`${file}:${index + 1} waitForTarget 期望 (port, accept, timeoutMs)：收到 ${args.length} 个参数`);
+        }
+      }
+    });
+  }
+  return errors;
+}
+
 function trackedFilePaths(root) {
   return execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
     .split('\0')
@@ -481,6 +543,14 @@ export function checkRepository(root) {
   const exists = rel => fs.existsSync(path.join(root, rel));
   const uiRootEntries = fs.existsSync(uiDir) ? fs.readdirSync(uiDir) : [];
   errors.push(...retiredSurfaceErrors({ exists, uiRootEntries }));
+
+  const scriptSources = walkFiles(path.join(root, 'scripts'), '.mjs')
+    .filter(file => !file.replaceAll('\\', '/').includes('/scripts/lib/'))
+    .map(file => ({
+      path: path.relative(root, file).replaceAll('\\', '/'),
+      text: fs.readFileSync(file, 'utf8'),
+    }));
+  errors.push(...harnessCallErrors(scriptSources));
 
   let legacyCount = 0;
   try {

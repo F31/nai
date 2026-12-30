@@ -136,6 +136,12 @@ export async function browserVersion(port) {
 }
 
 export async function waitForTarget(port, accept, timeoutMs, pollMs = 300) {
+  if (typeof accept !== 'function') {
+    throw new TypeError('waitForTarget expects (port, accept, timeoutMs): accept must be a function');
+  }
+  if (!Number.isFinite(timeoutMs)) {
+    throw new TypeError('waitForTarget expects (port, accept, timeoutMs): timeoutMs must be a finite number');
+  }
   const deadline = Date.now() + timeoutMs;
   let lastError = '';
   while (Date.now() < deadline) {
