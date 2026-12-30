@@ -51,3 +51,10 @@
 - 未改命令面、权限表、proto、前端、34 ACC 判据/状态；未改 `config.json` 与 `workbench.text_models`（仅只读播种到隔离根）；合成回环事件，非真实平台评论/30 分钟混合场/数字人。
 - `check-p3-llm-real.mjs` 的 3 项 `LLM_ANSWER_TRUNCATED` 与 1 次 `model_fallback` 属上游模型非确定；下一步需操作员决定模型配置策略后重跑。
 - 其余待决策项不变：CR-003/004 待规格裁定；CR-006 未复现；`ACC-V561-TTS-02` 待操作员试听 5 段 WAV。
+
+## 6. CI 观测
+
+| CI run | 结论 |
+| --- | --- |
+| `52825104462`（head `48960a7`，本轮提交） | 双平台 `Success`，`2 jobs completed`、总时长 `35m 9s`，仅 Node.js 20 弃用提示，无失败 |
+| `52820724062`（head `b64540b`，前序回填提交） | 双平台 `Success`，`2 jobs completed`、总时长 `34m 27s`，仅 Node.js 20 弃用提示 |
