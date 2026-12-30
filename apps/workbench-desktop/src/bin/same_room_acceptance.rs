@@ -72,21 +72,48 @@ fn real_same_room_voice_receipt_and_stop() {
     };
     let started = live_inbox_action(&live, LiveInboxAction::StartVoice, None, None).unwrap();
     assert!(started.direct && started.listening && started.voice_mode);
+    // 生产宿主启动节目时会开启智能审核准入（问句优先、队列满时让位非问句），
+    // 这里显式启用同一准入策略，避免高流量房间下测试问句被普通聊天挤满丢弃。
+    live.live_inbox.lock().unwrap().bridge.as_ref().unwrap().smart_admission(Some(&[]));
     let session = Instant::now();
     let log = |stage, phase, result: serde_json::Value| {
         println!("{}", serde_json::json!({"stage":stage,"phase":phase,"ms":session.elapsed().as_millis(),"result":result}));
     };
     let stop_only = std::env::var_os("NAI_SAME_ROOM_STOP_ONLY").is_some();
-    for (phase, question) in [(1, "请做一次纯语音完播测试"), (2, "请做一次纯语音中途停止测试")] {
+    for (phase, question) in [(1, "请做一次纯语音完播测试？"), (2, "请做一次纯语音中途停止测试？")] {
         if stop_only && phase == 1 {
             continue;
         }
         log("waiting_for_operator_comment", phase, serde_json::Value::Null);
         let deadline = Instant::now() + Duration::from_secs(600);
         let id = loop {
-            assert!(Instant::now() < deadline, "did not observe the authorized test comment");
+            if Instant::now() >= deadline {
+                let summary = {
+                    let guard = live.live_inbox.lock().unwrap();
+                    guard.bridge.as_ref().map(|bridge| {
+                        let stats = bridge.stats();
+                        let rows = serde_json::to_value(bridge.recent(Instant::now()).unwrap()).unwrap();
+                        let chats: Vec<String> = rows.as_array().map(|rows| rows.iter()
+                            .filter(|row| row["display"]["kind"] == "Chat")
+                            .filter_map(|row| row["display"]["body"].as_str().map(str::to_owned))
+                            .take(8).collect()).unwrap_or_default();
+                        serde_json::json!({
+                            "dropped_chat": stats.dropped_chat,
+                            "grouped_chat": stats.grouped_chat,
+                            "repeated_chat": stats.repeated_chat,
+                            "filtered": stats.filtered,
+                            "recent_chats": chats,
+                        })
+                    })
+                };
+                if let Some(summary) = summary {
+                    log("waiting_timeout", phase, summary);
+                }
+                panic!("did not observe the authorized test comment");
+            }
             let event = live.live_inbox.lock().unwrap().bridge.as_ref().unwrap().recent(Instant::now())
-                .unwrap().into_iter().find(|row| row.event.content == question);
+                .unwrap().into_iter()
+                .find(|row| confirmed_faq::key(&row.event.content) == confirmed_faq::key(question));
             if let Some(row) = event { break row.event.id; }
             std::thread::sleep(Duration::from_millis(40));
         };
