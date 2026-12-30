@@ -86,7 +86,7 @@ fn real_same_room_voice_receipt_and_stop() {
         }
         log("waiting_for_operator_comment", phase, serde_json::Value::Null);
         let deadline = Instant::now() + Duration::from_secs(600);
-        let id = loop {
+        let (id, review) = loop {
             if Instant::now() >= deadline {
                 let summary = {
                     let guard = live.live_inbox.lock().unwrap();
@@ -111,15 +111,28 @@ fn real_same_room_voice_receipt_and_stop() {
                 }
                 panic!("did not observe the authorized test comment");
             }
-            let event = live.live_inbox.lock().unwrap().bridge.as_ref().unwrap().recent(Instant::now())
+            let now = Instant::now();
+            // 只取仍可预览的候选：已过期（含早于本阶段到达、等不到本阶段而被 TTL 淘汰）的旧行不再匹配，
+            // 避免拿旧评论去 Preview 得到 BRIDGE_COMMENT_STALE 而误判失败。
+            let candidate = live.live_inbox.lock().unwrap().bridge.as_ref().unwrap().recent(now)
                 .unwrap().into_iter()
-                .find(|row| confirmed_faq::key(&row.event.content) == confirmed_faq::key(question));
-            if let Some(row) = event { break row.event.id; }
-            std::thread::sleep(Duration::from_millis(40));
+                .find(|row| row.event.expires > now
+                    && confirmed_faq::key(&row.event.content) == confirmed_faq::key(question));
+            let Some(row) = candidate else {
+                std::thread::sleep(Duration::from_millis(40));
+                continue;
+            };
+            let id = row.event.id;
+            match live_inbox_action(&live, LiveInboxAction::Preview, Some(id), None) {
+                Ok(preview) => break (id, preview.review.unwrap()),
+                Err(reason) if matches!(reason.as_str(), "BUSY" | "BRIDGE_COMMENT_STALE" | "LIVE_REVIEW_STALE") => {
+                    log("review_retry", phase, serde_json::json!({"event_id": id, "reason": reason}));
+                    std::thread::sleep(Duration::from_millis(40));
+                }
+                Err(reason) => panic!("preview failed: {reason}"),
+            }
         };
-        log("received", phase, serde_json::json!({"event_id":id}));
-        let preview = live_inbox_action(&live, LiveInboxAction::Preview, Some(id), None).unwrap();
-        let review = preview.review.unwrap();
+        log("received", phase, serde_json::json!({"event_id": id}));
         assert_eq!(review.revision, 1);
         log("exact_faq_review", phase, serde_json::json!({"revision":review.revision}));
         live_inbox_action(&live, LiveInboxAction::Confirm, Some(review.id), None).unwrap();
@@ -147,6 +160,9 @@ fn real_same_room_voice_receipt_and_stop() {
             }
             std::thread::sleep(Duration::from_millis(12));
         }
+        // libtest 下没有宿主时钟泵（run_inbox_clock），需手动结算本阶段的场控许可与播报结果；
+        // 否则第二阶段 Confirm 会因上一阶段许可仍占用（场控 SlotBusy → BUSY）被拒。
+        live.live_inbox.lock().unwrap().settle_voice();
     }
     let ended = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
     assert!(!ended.listening && ended.comments.is_empty());

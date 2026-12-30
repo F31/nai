@@ -64,11 +64,12 @@ acceptance:
     group: TTS
     stage: M0
     title: CosyVoice3 短句合成
-    status: pending
+    status: passed
     environment: real-local-tts
     command: 使用已部署的 Fun-CosyVoice3-0.5B 合成中文短句并试听
     expected: 可播放；采样率/声道/模型版本被记录；不伪造音频
     evidence: [metrics, recording, log]
+    notes: 2026-12-30 真实房间同场点验 run14（隔离根 v60-same-room-acceptance-run14，audiocpp CosyVoice3 q8_0 / 24000Hz PCM16 mono）：精确 FAQ 命中后合成 121467 样本设备 COMPLETED（played==samples），第二条评论中途停止 SOFTWARE_STOPPED（stop_ms=86，停止前 played=210），见 docs/reports/2026-12-30-v61-tts01-run14-passed.md。
   - id: ACC-V561-TTS-02
     group: TTS
     stage: M1
