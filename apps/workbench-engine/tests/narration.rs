@@ -6,7 +6,7 @@ use nai_runtime_core::{
     foundation::Operation,
     script_preparation::{Plan, Policy},
 };
-use nai_workbench_engine::v561_narration::produce;
+use nai_workbench_engine::speech::narration::produce;
 #[cfg(windows)]
 use sha2::{Digest, Sha256};
 use std::{
@@ -193,7 +193,7 @@ fn one_collapsed_attempt_is_synthesised_again_from_silence() {
     let operation = Operation::model_task(4000).unwrap();
     let delivered = Arc::new(AtomicU64::new(0));
     let seen = delivered.clone();
-    let summary = nai_workbench_engine::v561_tts::stream(
+    let summary = nai_workbench_engine::speech::tts::stream(
         &provider.config,
         "第一句。",
         operation,
@@ -248,7 +248,7 @@ fn the_full_clip_reaches_the_sink_as_bounded_chunks() {
         blocks.lock().unwrap().push(bytes.len());
         Ok(())
     };
-    let summary = nai_workbench_engine::v561_tts::stream(
+    let summary = nai_workbench_engine::speech::tts::stream(
         &config,
         text,
         Operation::model_task(4000).unwrap(),
@@ -277,7 +277,7 @@ fn a_collapse_that_repeats_stops_after_the_measured_ceiling() {
     let operation = Operation::model_task(4000).unwrap();
     let delivered = Arc::new(AtomicU64::new(0));
     let seen = delivered.clone();
-    let result = nai_workbench_engine::v561_tts::stream(
+    let result = nai_workbench_engine::speech::tts::stream(
         &provider.config,
         "第一句。",
         operation,
@@ -295,9 +295,9 @@ fn a_collapse_that_repeats_stops_after_the_measured_ceiling() {
 #[cfg(windows)]
 #[ignore = "explicit Windows silent consumer-ready gate test"]
 fn prepared_source_waits_for_consumer_ready_and_rejects_lost_gate() {
-    use nai_workbench_engine::{v561_stream_audio::play_prepared_with_gate, v561_stream_clock};
+    use nai_workbench_engine::{audio::stream_audio::play_prepared_with_gate, audio::stream_clock};
     let binary = std::path::PathBuf::from(std::env::var_os("NAI_STREAM_AUDIO_OUTPUT").unwrap());
-    let (tx, rx) = v561_stream_clock::channel();
+    let (tx, rx) = stream_clock::channel();
     let (ready, gate) = std::sync::mpsc::sync_channel(1);
     let exe = binary.clone();
     let task = std::thread::spawn(move || {
@@ -318,7 +318,7 @@ fn prepared_source_waits_for_consumer_ready_and_rejects_lost_gate() {
     for _ in rx {}
     let report = task.join().unwrap().unwrap();
     assert_eq!(report.played_samples, 24000);
-    let (tx, rx) = v561_stream_clock::channel();
+    let (tx, rx) = stream_clock::channel();
     let (ready, gate) = std::sync::mpsc::sync_channel(1);
     drop(ready);
     let consumer = std::thread::spawn(move || for _ in rx {});
@@ -340,9 +340,9 @@ fn prepared_source_waits_for_consumer_ready_and_rejects_lost_gate() {
 #[cfg(windows)]
 #[ignore = "explicit Windows prepared silent PCM clock and consumer-loss test"]
 fn prepared_pcm_uses_device_clock_and_stops_on_consumer_loss() {
-    use nai_workbench_engine::{v561_stream_audio::play_prepared_with_clock, v561_stream_clock};
+    use nai_workbench_engine::{audio::stream_audio::play_prepared_with_clock, audio::stream_clock};
     let binary = std::path::PathBuf::from(std::env::var_os("NAI_STREAM_AUDIO_OUTPUT").unwrap());
-    let (tx, rx) = v561_stream_clock::channel();
+    let (tx, rx) = stream_clock::channel();
     let consumer = std::thread::spawn(move || {
         let mut stopped = false;
         let mut running = 0;
@@ -366,7 +366,7 @@ fn prepared_pcm_uses_device_clock_and_stops_on_consumer_loss() {
     assert_eq!(report.played_samples, 24000);
     assert_eq!(report.model_calls, 0);
     assert_eq!(report.epoch, 7);
-    let (tx, rx) = v561_stream_clock::channel();
+    let (tx, rx) = stream_clock::channel();
     drop(rx);
     assert!(
         play_prepared_with_clock(
@@ -385,8 +385,8 @@ fn prepared_pcm_uses_device_clock_and_stops_on_consumer_loss() {
 #[ignore = "explicit Windows silent device source sealing and provider failure"]
 fn played_pcm_source_requires_device_completion_and_provider_eos() {
     use nai_workbench_engine::{
-        v561_pcm_source::Source,
-        v561_stream_audio::{Options, audition_plan_with_source},
+        audio::pcm_source::Source,
+        audio::stream_audio::{Options, audition_plan_with_source},
     };
     let binary = std::path::PathBuf::from(std::env::var_os("NAI_STREAM_AUDIO_OUTPUT").unwrap());
     for failure in [false, true] {
@@ -588,13 +588,13 @@ fn authenticated_stream_clock_drives_frames_across_sentence_boundary() {
     };
     use nai_media_core::frame_scheduler::Scheduler;
     use nai_workbench_engine::{
-        v561_stream_audio::{Options, audition_with_clock},
-        v561_stream_clock,
+        audio::stream_audio::{Options, audition_with_clock},
+        audio::stream_clock,
     };
     let provider = Provider::with_samples(false, 48000, true);
     let mut config = provider.config.clone();
     config.deadline_ms = 15000;
-    let (tx, rx) = v561_stream_clock::channel();
+    let (tx, rx) = stream_clock::channel();
     let binary = std::path::PathBuf::from(std::env::var_os("NAI_STREAM_AUDIO_OUTPUT").unwrap());
     let task = std::thread::spawn(move || {
         audition_with_clock(
@@ -688,11 +688,11 @@ fn authenticated_stream_clock_drives_frames_across_sentence_boundary() {
 #[ignore = "explicit Windows observer disconnect cancellation with silent PCM"]
 fn missing_clock_consumer_fails_current_stream_instead_of_blocking_lease() {
     use nai_workbench_engine::{
-        v561_stream_audio::{Options, audition_with_clock},
-        v561_stream_clock,
+        audio::stream_audio::{Options, audition_with_clock},
+        audio::stream_clock,
     };
     let provider = Provider::with_samples(false, 48000, true);
-    let (tx, rx) = v561_stream_clock::channel();
+    let (tx, rx) = stream_clock::channel();
     drop(rx);
     let binary = std::path::PathBuf::from(std::env::var_os("NAI_STREAM_AUDIO_OUTPUT").unwrap());
     let started = Instant::now();
@@ -711,7 +711,7 @@ fn missing_clock_consumer_fails_current_stream_instead_of_blocking_lease() {
 #[cfg(windows)]
 #[ignore = "explicit Windows silent short-sentence prefill"]
 fn short_sentence_below_prefill_completes_without_waiting_for_final_seal() {
-    use nai_workbench_engine::v561_stream_audio::{Options, audition};
+    use nai_workbench_engine::audio::stream_audio::{Options, audition};
     let provider = Provider::with_samples(false, 480, true);
     let binary = std::path::PathBuf::from(std::env::var_os("NAI_STREAM_AUDIO_OUTPUT").unwrap());
     let report = audition(

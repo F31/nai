@@ -1094,7 +1094,7 @@ fn main() {
         #[cfg(windows)]
         if args.len() == 4
             && std::env::current_exe().ok().as_deref() == Some(Path::new(&args[2]))
-            && nai_workbench_engine::v561_live_control::run(
+            && nai_workbench_engine::live::control::run(
                 Path::new(&args[1]),
                 Path::new(&args[2]),
                 Path::new(&args[3]),
@@ -1143,7 +1143,7 @@ fn main() {
         {
             std::process::exit(2);
         }
-        if nai_workbench_engine::v561_audition_control::run_with_mode(
+        if nai_workbench_engine::live::audition_control::run_with_mode(
             PathBuf::from(&args[2]),
             PathBuf::from(&args[4]),
             true,

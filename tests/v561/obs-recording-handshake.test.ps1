@@ -7,7 +7,7 @@ $obs=Join-Path $dir 'obs'
 New-Item -ItemType Directory -Force "$obs/bin/64bit","$obs/config/obs-studio/basic/profiles/test","$obs/config/obs-studio/basic/scenes","$dir/recordings","$dir/native"|Out-Null
 Set-Content "$obs/bin/64bit/obs64.exe" 'validation fixture; never execute'
 Set-Content "$dir/native/mixed-ready.json" '{}'
-$scene=@{sources=@(@{id='window_capture';settings=@{window='nai:minifb_window:v561_live_control.exe'}},@{id='wasapi_process_output_capture';settings=@{window='nai:minifb_window:v561_live_control.exe'}});modules=@{'output-timer'=@{recordTimerHours=0;recordTimerMinutes=5;recordTimerSeconds=20;autoStartRecordTimer=$true;autoStartStreamTimer=$false};'scripts-tool'=@();'auto-scene-switcher'=@{active=$false}}}
+$scene=@{sources=@(@{id='window_capture';settings=@{window='nai:minifb_window:nai-live-control.exe'}},@{id='wasapi_process_output_capture';settings=@{window='nai:minifb_window:nai-live-control.exe'}});modules=@{'output-timer'=@{recordTimerHours=0;recordTimerMinutes=5;recordTimerSeconds=20;autoStartRecordTimer=$true;autoStartStreamTimer=$false};'scripts-tool'=@();'auto-scene-switcher'=@{active=$false}}}
 $scenePath="$obs/config/obs-studio/basic/scenes/test.json"
 function Save-Scene { $scene|ConvertTo-Json -Depth 10|Set-Content $scenePath -Encoding utf8 }
 Save-Scene

@@ -6,7 +6,7 @@ fn exports_complete_examples_and_preserves_existing_destination() {
     let folder = parent.path().join("nai-live-session-examples");
     export_live_examples(folder.clone()).unwrap();
     let profile = fs::read(folder.join("live-session.example.json")).unwrap();
-    serde_json::from_slice::<nai_workbench_engine::v561_live_control::Profile>(&profile)
+    serde_json::from_slice::<nai_workbench_engine::live::control::Profile>(&profile)
         .unwrap();
     assert!(folder.join("README.md").is_file());
     assert!(folder.join("avatar.example.json").is_file());

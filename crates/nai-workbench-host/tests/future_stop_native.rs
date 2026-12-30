@@ -12,7 +12,7 @@ fn stop_while_future_generation_started_and_current_audio_not_finished() {
     let profile = PathBuf::from(std::env::var_os("NAI_LIVE_PROFILE").unwrap());
     let artifacts = PathBuf::from(std::env::var_os("NAI_LIVE_ARTIFACTS").unwrap());
     let c = Controller::new(
-        runtime.join("v561_live_control.exe"),
+        runtime.join("nai-live-control.exe"),
         runtime.join("nai-stream-audio-output.exe"),
         profile,
         artifacts.clone(),

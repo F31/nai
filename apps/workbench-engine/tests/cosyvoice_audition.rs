@@ -2,7 +2,7 @@
 //! Explicit real-device tests. All PCM is silent, HTTP service is a local fixture.
 use nai_llm_openai::audiocpp::AudiocppVoice;
 use nai_llm_openai::cosyvoice::{Config, ProviderSpec};
-use nai_workbench_engine::v561_stream_audio::{Options, audition};
+use nai_workbench_engine::audio::stream_audio::{Options, audition};
 use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},

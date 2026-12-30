@@ -109,7 +109,7 @@ export const PRESERVED_V561_ANCHORS = [
   'tests/v561/registry.yaml',
   'adapters/storage-sqlite/src/workbench_store.rs',
   'scripts/check-v561-registry.mjs',
-  'apps/workbench-engine/src/v561_live_control.rs',
+  'apps/workbench-engine/src/live/control.rs',
   'adapters/audio-cpal/src/device_clock.rs',
   'apps/public-output-keeper/src/stream_audio_output.rs',
 ];

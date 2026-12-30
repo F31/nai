@@ -35,7 +35,7 @@ fn actual_prepared_plan_thirty_minute_soak() {
     let dir = PathBuf::from(std::env::var_os("NAI_LIVE_ARTIFACTS").expect("artifacts"));
     let text = std::env::var("NAI_LIVE_TEST_TEXT").expect("explicit four-sentence text");
     let c = Controller::new(
-        runtime.join("v561_live_control.exe"),
+        runtime.join("nai-live-control.exe"),
         runtime.join("nai-stream-audio-output.exe"),
         profile,
         dir.clone(),

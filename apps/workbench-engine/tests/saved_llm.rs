@@ -8,12 +8,12 @@ fn configured_llm_answer_only() {
         &std::fs::read(std::env::var_os("NAI_IMPORT_PROFILE").expect("profile")).unwrap(),
     )
     .unwrap();
-    let config: nai_workbench_engine::v561_reply_llm::Config =
+    let config: nai_workbench_engine::speech::reply_llm::Config =
         serde_json::from_value(p["llm"].clone()).unwrap();
     let dir =
         std::path::PathBuf::from(std::env::var_os("NAI_LLM_PROBE_DIR").expect("fresh artifacts"));
     assert!(!dir.exists());
-    let text = nai_workbench_engine::v561_reply_llm::generate(
+    let text = nai_workbench_engine::speech::reply_llm::generate(
         &config,
         "介绍什么？",
         "欢迎。介绍产品。",

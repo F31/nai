@@ -65,7 +65,7 @@ fn run_reply(llm: bool) {
     let question = input["question"].as_str().unwrap().to_owned();
     let answer = input["answer"].as_str().unwrap().to_owned();
     let c = Controller::new(
-        runtime.join("v561_live_control.exe"),
+        runtime.join("nai-live-control.exe"),
         runtime.join("nai-stream-audio-output.exe"),
         profile,
         dir.clone(),
@@ -165,7 +165,7 @@ fn mixed_questions_cached_replays_and_stop_keep_one_window() {
     let questions = input["questions"].as_array().unwrap();
     assert_eq!(questions.len(), 3);
     let c = Controller::new(
-        runtime.join("v561_live_control.exe"),
+        runtime.join("nai-live-control.exe"),
         runtime.join("nai-stream-audio-output.exe"),
         PathBuf::from(std::env::var_os("NAI_LIVE_PROFILE").expect("profile")),
         dir.clone(),
@@ -335,7 +335,7 @@ fn profile_cached_audio_transition_without_questions() {
     .unwrap();
     let text = input["baseline"].as_str().unwrap().to_owned();
     let c = Controller::new(
-        runtime.join("v561_live_control.exe"),
+        runtime.join("nai-live-control.exe"),
         runtime.join("nai-stream-audio-output.exe"),
         PathBuf::from(std::env::var_os("NAI_LIVE_PROFILE").expect("profile")),
         dir.clone(),
@@ -377,7 +377,7 @@ fn zero_client_area_stops_cached_playback_without_false_completion() {
     .unwrap();
     let text = input["baseline"].as_str().unwrap().to_owned();
     let c = Controller::new(
-        runtime.join("v561_live_control.exe"),
+        runtime.join("nai-live-control.exe"),
         runtime.join("nai-stream-audio-output.exe"),
         PathBuf::from(std::env::var_os("NAI_LIVE_PROFILE").expect("profile")),
         dir.clone(),

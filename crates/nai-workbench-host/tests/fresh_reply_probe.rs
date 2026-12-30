@@ -48,7 +48,7 @@ fn cached_stop_fresh_reply_resume_lower_bound() {
             .is_some_and(|s| !s.is_empty() && s.chars().count() <= 80 && s != baseline)
     }));
     let c = Controller::new(
-        runtime.join("v561_live_control.exe"),
+        runtime.join("nai-live-control.exe"),
         runtime.join("nai-stream-audio-output.exe"),
         profile,
         dir.clone(),

@@ -76,7 +76,7 @@ foreach ($source in $scene.sources) {
         if ($source.settings.window -cne "${diagnosticTitle}:minifb_window:$diagnosticExe" -or
             $source.settings.priority -ne 1 -or
             $source.settings.capture_audio) { throw 'Expected exact diagnostic title matching and separate process audio.' }
-    } elseif (!$source.settings.window.EndsWith(':v561_live_control.exe')) { throw 'Unexpected capture target.' }
+    } elseif (!$source.settings.window.EndsWith(':nai-live-control.exe')) { throw 'Unexpected capture target.' }
 }
 foreach ($required in @('window_capture','wasapi_process_output_capture')) {
     if (@($scene.sources | Where-Object id -eq $required).Count -ne 1) { throw 'Exactly one window and one process audio source are required.' }
