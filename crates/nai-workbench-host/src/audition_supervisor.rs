@@ -284,6 +284,41 @@ impl Drop for Reap {
         let _ = self.0.wait();
     }
 }
+const MAX_DIAGNOSTIC_LINE: usize = 512;
+
+// Only forward the engine's anonymous `voice-check` lines; never expose arbitrary
+// child stderr, viewer data, model output or credentials on the host log.
+fn is_voice_check_line(line: &str) -> bool {
+    if line.len() > MAX_DIAGNOSTIC_LINE {
+        return false;
+    }
+    let Some((ms, tail)) = line
+        .strip_prefix("voice-check ")
+        .and_then(|rest| rest.split_once(" audition="))
+    else {
+        return false;
+    };
+    if ms.is_empty() || !ms.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    let Some((id, rest)) = tail.split_once(' ') else {
+        return false;
+    };
+    id.chars().all(|c| c.is_ascii_digit())
+        && !rest.is_empty()
+        && rest.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '_' | '=' | '(' | ')' | ' ' | ':')
+        })
+}
+
+fn forward_diagnostics(input: impl std::io::BufRead, mut out: impl Write) {
+    for line in input.lines().map_while(Result::ok) {
+        if is_voice_check_line(&line) {
+            let _ = writeln!(out, "{line}");
+        }
+    }
+}
+
 fn supervise(inner: Arc<Inner>, config: PathBuf, text: String, nonce: u64, id: u64) {
     let result = (|| -> Result<Event, &'static str> {
         let mut command = std::process::Command::new(&inner.engine);
@@ -292,6 +327,11 @@ fn supervise(inner: Arc<Inner>, config: PathBuf, text: String, nonce: u64, id: u
             if let Some(value) = std::env::var_os(key) {
                 command.env(key, value);
             }
+        }
+        let trace = cfg!(debug_assertions)
+            && std::env::var_os("NAI_TRACE_VOICE").as_deref() == Some(std::ffi::OsStr::new("1"));
+        if trace {
+            command.env("NAI_TRACE_VOICE", "1");
         }
         if inner.embedded {
             command.arg("--private-audition-control");
@@ -303,7 +343,7 @@ fn supervise(inner: Arc<Inner>, config: PathBuf, text: String, nonce: u64, id: u
             .arg(&inner.audio)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(if trace { Stdio::piped() } else { Stdio::null() });
         if inner.sealed_sentence {
             command.arg("--sealed-sentence");
         }
@@ -315,6 +355,11 @@ fn supervise(inner: Arc<Inner>, config: PathBuf, text: String, nonce: u64, id: u
         let mut child = Reap(command.spawn().map_err(|_| "SPAWN_FAILED")?);
         let mut stdin = child.0.stdin.take().ok_or("IPC_FAILED")?;
         let mut stdout = child.0.stdout.take().ok_or("IPC_FAILED")?;
+        let mut diagnostics = child.0.stderr.take().map(|stderr| {
+            std::thread::spawn(move || {
+                forward_diagnostics(std::io::BufReader::new(stderr), std::io::stderr());
+            })
+        });
         let (events_tx, events) = mpsc::sync_channel(8);
         let (write_tx, writes) = mpsc::sync_channel::<Request>(2);
         let reader = std::thread::spawn(move || {
@@ -437,7 +482,13 @@ fn supervise(inner: Arc<Inner>, config: PathBuf, text: String, nonce: u64, id: u
         };
         drop(write_tx);
         let deadline = Instant::now() + Duration::from_millis(100);
-        while (!reader.is_finished() || !writer.is_finished()) && Instant::now() < deadline {
+        while (!reader.is_finished()
+            || !writer.is_finished()
+            || diagnostics
+                .as_ref()
+                .is_some_and(|thread| !thread.is_finished()))
+            && Instant::now() < deadline
+        {
             std::thread::sleep(Duration::from_millis(2));
         }
         if reader.is_finished() {
@@ -445,6 +496,13 @@ fn supervise(inner: Arc<Inner>, config: PathBuf, text: String, nonce: u64, id: u
         }
         if writer.is_finished() {
             let _ = writer.join();
+        }
+        if diagnostics
+            .as_ref()
+            .is_some_and(|thread| thread.is_finished())
+            && let Some(thread) = diagnostics.take()
+        {
+            let _ = thread.join();
         }
         while let Ok(Ok(event)) = events.try_recv() {
             last = Some(event);
@@ -576,5 +634,39 @@ mod status_tests {
         assert!(!finished.busy);
         assert_eq!(finished.samples, Some(4800));
         assert_eq!(finished.played_samples, Some(4800));
+    }
+}
+
+#[cfg(test)]
+mod diagnostics_tests {
+    use super::*;
+
+    #[test]
+    fn forwards_only_short_voice_check_lines() {
+        let input = concat!(
+            "NAI_AUDITION_CONTROL_FAILED\n",
+            "voice-check 123 audition=1 PREPARING kind=2 busy=true samples=None played=None\n",
+            "voice-check 124 audition=1 COMPLETED kind=4 busy=false samples=Some(14816) played=Some(14816)\n",
+            "voice-check 125 audition=1 secret=should-not-leak\n",
+        );
+        let mut out = Vec::new();
+        forward_diagnostics(std::io::BufReader::new(input.as_bytes()), &mut out);
+        let out = String::from_utf8(out).unwrap();
+        assert_eq!(out.lines().count(), 2);
+        assert!(out.contains("audition=1 PREPARING kind=2 busy=true"));
+        assert!(out.contains("audition=1 COMPLETED kind=4 busy=false"));
+        assert!(!out.contains("NAI_AUDITION_CONTROL_FAILED"));
+        assert!(!out.contains("secret="));
+    }
+
+    #[test]
+    fn drops_oversized_diagnostic_lines() {
+        let oversized = format!(
+            "voice-check 1 audition=1 x={}\n",
+            "a".repeat(MAX_DIAGNOSTIC_LINE)
+        );
+        let mut out = Vec::new();
+        forward_diagnostics(std::io::BufReader::new(oversized.as_bytes()), &mut out);
+        assert!(out.is_empty());
     }
 }
