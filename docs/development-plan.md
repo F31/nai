@@ -1,3 +1,7 @@
+## 2026-12-30 ACC-V561-TTS-01 同场点验 run11（窗口内无操作员评论）
+
+按既定优先级、在房间活跃（10 s 5 条 `Chat`）时开启 run11（[run11 记录](reports/2026-12-30-v61-tts01-run11-attempt.md)）。执行器真实启动并等待 600.17 s，`waiting_timeout` 诊断 `dropped_chat=18`、`grouped_chat=0`、`filtered=0`、`repeated_chat=3`、`recent_chats` 8 条普通聊天；只读监听 `run11-chat-observer.log` 147 行全程有真实聊天但无任何测试句。判为操作员未在窗口内发送，非采集/桥/准入/匹配缺陷；`ACC-V561-TTS-01` 保持 `pending`，未改任何 change/task/34 ACC。含本轮加固（`smart_admission` 问句优先 + `key` 归一化匹配 + 超时诊断）的提交 `571f65e` Ubuntu CI success、Windows 运行中。
+
 ## 2026-12-30 ACC-V561-TTS-01 同场点验 run10（第一阶段全绿，第二阶段未观测到评论）与验收测试加固
 
 按既定优先级重开 TTS-01 同场验收窗口（[run10 记录](reports/2026-12-30-v61-tts01-run10-attempt.md)）。`phase:1` 全链通过：只读监听 `04:06:09.856Z` 抓到真实房间评论、桥 `event_id:952` 进入精确 FAQ（`revision:1`）、设备回执 `{"code":"COMPLETED","played":121467,"samples":121467}`（`played==samples`）；`phase:2` 从 `04:06:09Z` 起 600 s 内未出现「请做一次纯语音中途停止测试」（该句仅在 `04:05:26Z` 出现过一次，早于第一阶段完成 43 s），超时诊断 `waiting_timeout` 输出 `dropped_chat=510`、`filtered=0`、`grouped=0`、`repeated=4`、`recent_chats` 8 条普通聊天，证明约定句未被发送而非被队列丢弃；宿主在 `04:12Z` 后挂起使墙钟拉到 `5202.38s`，恢复后 `Instant` 越过截止线，仍按预期 `same_room_acceptance.rs:109` 断言失败；`ACC-V561-TTS-01` 保持 `pending`，未改任何 change/task/34 ACC。同步加固验收测试（`same_room_acceptance.rs`）：启动后显式 `smart_admission(Some(&[]))` 对齐生产问句优先准入；期望句带「？」并以 `confirmed_faq::key` 归一化匹配（带/不带问号均可命中，带问号获问句优先）；截止时先输出 `waiting_timeout` 诊断再 panic，600 s 窗口与判据不放宽。
