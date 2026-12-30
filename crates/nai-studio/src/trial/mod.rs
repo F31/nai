@@ -74,6 +74,10 @@ impl Trial {
         self.candidate = None;
         self.pending = None;
         self.voice_memory = Default::default();
+        // Drop the previous controller so the new epoch starts from a clean
+        // IDLE frame instead of exposing the last terminal event, and so its
+        // completion cannot repopulate the freshly reset voice memory.
+        self.audio = None;
         Ok(self.epoch)
     }
 
@@ -309,5 +313,35 @@ mod candidate_tests {
         trial.leave();
         trial.enter().unwrap();
         assert!(trial.take_candidate(second, Some(1), now).is_err());
+    }
+}
+
+#[cfg(test)]
+mod epoch_tests {
+    use super::*;
+    use nai_contracts::identifiers::{AUDITION_CONTROL_STEM, STREAM_AUDIO_OUTPUT_STEM};
+
+    #[test]
+    fn enter_clears_the_previous_controller() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = dir.path().join(format!("{AUDITION_CONTROL_STEM}{}", std::env::consts::EXE_SUFFIX));
+        let audio = dir.path().join(format!("{STREAM_AUDIO_OUTPUT_STEM}{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(&engine, b"").unwrap();
+        std::fs::write(&audio, b"").unwrap();
+        let mut trial = Trial::default();
+        trial.enter().unwrap();
+        trial.audio = Some(
+            nai_workbench_host::audition_supervisor::Controller::new(engine, audio, None).unwrap(),
+        );
+        trial.leave();
+        assert!(
+            trial.audio.is_some(),
+            "leave stops but retains the controller until the next epoch starts"
+        );
+        trial.enter().unwrap();
+        assert!(
+            trial.audio.is_none(),
+            "a new epoch must not expose the previous controller's terminal frame"
+        );
     }
 }

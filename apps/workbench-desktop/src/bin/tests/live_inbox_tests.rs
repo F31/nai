@@ -646,6 +646,36 @@ fn status_ignores_a_held_trial_lock_while_listening_changes_wait() {
 }
 
 #[test]
+fn enable_smart_reports_trial_active_inside_trial() {
+    let root = tempfile::tempdir().unwrap();
+    let live = Live {
+        controller: Mutex::default(),
+        runtime: PathBuf::new(),
+        data: Ok(DataRoot::open(root.path()).unwrap()),
+        importing: Arc::default(),
+        trial: Mutex::default(),
+        live_inbox: Mutex::default(),
+        error: Mutex::default(),
+        drill: Mutex::default(),
+        recording: Mutex::default(),
+    };
+    live.trial.lock().unwrap().enter().unwrap();
+    for (action, label) in [
+        (LiveInboxAction::EnableSmart, "enable_smart"),
+        (LiveInboxAction::EnableAutoSpeak, "enable_auto_speak"),
+    ] {
+        assert!(
+            matches!(
+                live_inbox_action(&live, action, None, None),
+                Err(ref reason) if reason == "TRIAL_ACTIVE"
+            ),
+            "expected TRIAL_ACTIVE for {label} while rehearsal is open"
+        );
+    }
+    assert!(!live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap().listening);
+}
+
+#[test]
 fn narration_splits_on_sentence_marks_and_merges_beyond_limit() {
     assert!(split_narration("  \n ").is_empty());
     assert_eq!(split_narration("只有一句"), vec!["只有一句".to_owned()]);

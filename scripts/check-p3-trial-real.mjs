@@ -477,10 +477,9 @@ try {
     ['start_voice', {}, 'TRIAL_ACTIVE'],
     ['start', {}, 'TRIAL_ACTIVE'],
     ['start_chat', {}, 'TRIAL_ACTIVE'],
-    // EnableSmart / EnableAutoSpeak share one guard (`trial.opened || !voice_mode || !bridge running`)
-    // and report BRIDGE_DISABLED for all of them.
-    ['enable_smart', {}, 'BRIDGE_DISABLED'],
-    ['enable_auto_speak', {}, 'BRIDGE_DISABLED'],
+    // Trial ownership outranks the bridge guard for EnableSmart / EnableAutoSpeak.
+    ['enable_smart', {}, 'TRIAL_ACTIVE'],
+    ['enable_auto_speak', {}, 'TRIAL_ACTIVE'],
     ['enable_auto_welcome', {}, 'GIFT_AUTO_UNAVAILABLE'],
     ['preview', {id: 1}, 'TRIAL_ACTIVE'],
     ['confirm', {id: 1}, 'TRIAL_ACTIVE'],
@@ -788,11 +787,11 @@ try {
   must(enter2.ok, 'second trial_enter: ' + enter2.error);
   secondEpoch = enter2.value;
   check('second.epoch_increments', secondEpoch === epoch + 1, {first: epoch, second: secondEpoch});
-  // `Trial::enter` keeps the previous audition controller, whose view is still
-  // the terminal CANCELLED frame from phase D until a new speak replaces it.
-  const afterEnter2 = await pollTrial(secondEpoch, e => e.busy === false && TERMINAL.has(e.kind), {timeout: 3000, interval: 100});
-  check('second.status_after_enter', afterEnter2.matched && afterEnter2.event.kind === 'CANCELLED'
-    && afterEnter2.event.code === 'SOFTWARE_STOPPED', {event: afterEnter2.event});
+  // `Trial::enter` drops the previous controller so a new epoch starts from
+  // a clean IDLE frame instead of the phase-D terminal CANCELLED frame.
+  const afterEnter2 = await pollTrial(secondEpoch, e => e.busy === false && e.kind === 'IDLE', {timeout: 3000, interval: 100});
+  check('second.status_after_enter', afterEnter2.matched && afterEnter2.event.kind === 'IDLE'
+    && afterEnter2.event.version === 1, {event: afterEnter2.event});
   const askReset = await trialControl(secondEpoch, 'ask', {request: 1, text: '它能放洗碗机吗？'});
   check('second.context_reset', askReset.ok && typeof askReset.value === 'string' && askReset.value.includes('澄清'), detailOf(askReset));
   const dispReset = await trialControl(secondEpoch, 'displayed', {request: 1});

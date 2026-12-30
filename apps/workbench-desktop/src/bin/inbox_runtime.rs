@@ -2172,7 +2172,13 @@ pub(super) fn live_inbox_action(
         }
         LiveInboxAction::EnableSmart | LiveInboxAction::EnableAutoSpeak => {
             let trial = trial.as_deref().ok_or("STATE_FAILED")?;
-            if trial.opened || !inbox.voice_mode || !inbox.bridge.as_ref().is_some_and(|bridge| bridge.running()) {
+            // Rehearsal ownership outranks the bridge guard: report the same
+            // TRIAL_ACTIVE as Start*/ConfigureAddress/EnableAvatar instead of
+            // folding an open trial into BRIDGE_DISABLED.
+            if trial.opened {
+                return Err("TRIAL_ACTIVE".into());
+            }
+            if !inbox.voice_mode || !inbox.bridge.as_ref().is_some_and(|bridge| bridge.running()) {
                 return Err("BRIDGE_DISABLED".into());
             }
             if matches!(action, LiveInboxAction::EnableAutoSpeak) {
