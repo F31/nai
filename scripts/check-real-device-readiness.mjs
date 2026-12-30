@@ -5,6 +5,10 @@
 // 退出码：0 READY（机器可判定项全过，仍需操作员人工确认）；1 BLOCKED；2 参数错误。
 import net from 'node:net';
 import {existsSync, readFileSync, statSync} from 'node:fs';
+import {dirname, join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 const args = process.argv.slice(2);
 const flag = (name) => {
@@ -18,6 +22,7 @@ if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 300) {
 }
 const explicitPort = flag('--port') ? Number(flag('--port')) : null;
 const rootArg = flag('--root') ?? process.env.NAI_SAME_ROOM_ROOT ?? null;
+const programsDir = process.env.NAI_SAME_ROOM_PROGRAMS ?? join(repoRoot, 'target-windows', 'build', 'debug');
 const ttsUrl = process.env.NAI_READINESS_TTS_URL ?? 'http://127.0.0.1:8080';
 const portFile = process.env.NAI_DANMAKU_EVENT_PORT_FILE ?? 'E:/projects/danmaku/logs/.event_port';
 
@@ -126,6 +131,16 @@ if (rootArg) {
     record('验收数据根', true, '未指定 --root / NAI_SAME_ROOM_ROOT（仅提示：run06 启动前须预创建隔离数据根）', false);
 }
 
+// 4. libtest 下的试听/音频输出子程序（无 NAI_SAME_ROOM_PROGRAMS 时会回退嵌入模式并无法派生真实播放）
+{
+    const needed = ['nai-audition-control.exe', 'nai-stream-audio-output.exe'];
+    const missing = needed.filter((n) => !existsSync(join(programsDir, n)));
+    record('试听/输出子程序', missing.length === 0,
+        missing.length === 0
+            ? `${programsDir} 含 ${needed.join(' + ')}`
+            : `${programsDir} 缺少 ${missing.join(', ')}——需先构建对应产物或设置 NAI_SAME_ROOM_PROGRAMS`);
+}
+
 const blocked = results.some((r) => r.blocking && !r.ok);
 console.log('\n人工确认项（机器不可判定）：房间实际开播 + 操作员在约定窗口内发出两条固定测试评论');
 console.log('  1) 请做一次纯语音完播测试');
@@ -136,9 +151,9 @@ if (blocked) {
 }
 console.log('\nRESULT: READY（机器前置满足；仍需操作员就位后执行）');
 if (rootArg) {
-    console.log(`执行：cd apps/workbench-desktop && NAI_SAME_ROOM_ROOT="${rootArg}" cargo test --bin nai-workbench --locked -- --ignored --exact v561_same_room_acceptance::real_same_room_voice_receipt_and_stop --nocapture`);
+    console.log(`执行：NAI_SAME_ROOM_ROOT="${rootArg}" NAI_SAME_ROOM_PROGRAMS="${programsDir}" cargo test --manifest-path apps/workbench-desktop/Cargo.toml --bin nai-workbench --locked -- --ignored --exact same_room_acceptance::real_same_room_voice_receipt_and_stop --nocapture`);
     console.log('执行后必须看到 "running 1 test" 与 waiting_for_operator_comment；若是 "0 tests" 则命令未命中测试，严禁视为已验收。');
 } else {
-    console.log('执行前请预创建隔离数据根并传入 NAI_SAME_ROOM_ROOT，然后运行 v561_same_room_acceptance::real_same_room_voice_receipt_and_stop（--exact 需带模块前缀）。');
+    console.log('执行前请预创建隔离数据根并传入 NAI_SAME_ROOM_ROOT（并确保 NAI_SAME_ROOM_PROGRAMS 指向含 nai-audition-control.exe 与 nai-stream-audio-output.exe 的目录），然后运行 same_room_acceptance::real_same_room_voice_receipt_and_stop（--exact 需带模块前缀）。');
 }
 process.exit(0);
