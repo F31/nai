@@ -597,6 +597,55 @@ fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
 }
 
 #[test]
+fn status_ignores_a_held_trial_lock_while_listening_changes_wait() {
+    let root = tempfile::tempdir().unwrap();
+    let live = Live {
+        controller: Mutex::default(),
+        runtime: PathBuf::new(),
+        data: Ok(DataRoot::open(root.path()).unwrap()),
+        importing: Arc::default(),
+        trial: Mutex::default(),
+        live_inbox: Mutex::default(),
+        error: Mutex::default(),
+        drill: Mutex::default(),
+        recording: Mutex::default(),
+    };
+    let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let configured_url = format!("http://{}", listener.local_addr().unwrap());
+    drop(listener);
+    let held = live.trial.lock().unwrap();
+    // A trial transition merely in flight must not surface as `BUSY` on the
+    // read/stop paths that never consult the rehearsal state.
+    let status = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
+    assert!(!status.listening);
+    assert!(!live_inbox_action(&live, LiveInboxAction::Tick, None, None).unwrap().listening);
+    assert!(!live_inbox_action(&live, LiveInboxAction::Stop, None, None).unwrap().listening);
+    // Actions that consult the rehearsal stay serialized with it.
+    for action in [
+        LiveInboxAction::Start,
+        LiveInboxAction::ConfigureAddress,
+        LiveInboxAction::EnableSmart,
+    ] {
+        assert!(
+            matches!(
+                live_inbox_action(&live, action, None, Some(&configured_url)),
+                Err(ref reason) if reason == "BUSY"
+            ),
+            "expected BUSY while the trial lock is held"
+        );
+    }
+    drop(held);
+    let applied = live_inbox_action(
+        &live,
+        LiveInboxAction::ConfigureAddress,
+        None,
+        Some(&configured_url),
+    )
+    .unwrap();
+    assert_eq!(applied.address, configured_url);
+}
+
+#[test]
 fn narration_splits_on_sentence_marks_and_merges_beyond_limit() {
     assert!(split_narration("  \n ").is_empty());
     assert_eq!(split_narration("只有一句"), vec!["只有一句".to_owned()]);

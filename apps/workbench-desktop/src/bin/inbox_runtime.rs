@@ -2022,7 +2022,34 @@ pub(super) fn live_inbox_action(
     address: Option<&str>,
 ) -> Result<LiveInboxView, String> {
     // Serialize listening changes with the transition into private rehearsal.
-    let trial = live.trial.try_lock().map_err(|_| "BUSY")?;
+    // Only actions that consult the rehearsal state take this lock; status,
+    // tick, stop and disable actions must keep working while a trial
+    // transition is merely in flight.
+    let trial = if matches!(
+        action,
+        LiveInboxAction::Start
+            | LiveInboxAction::StartVoice
+            | LiveInboxAction::StartChat
+            | LiveInboxAction::StartMixed
+            | LiveInboxAction::ConfigureAddress
+            | LiveInboxAction::Preview
+            | LiveInboxAction::PreviewGift
+            | LiveInboxAction::PreviewWelcome
+            | LiveInboxAction::PreviewFollow
+            | LiveInboxAction::PreviewLike
+            | LiveInboxAction::Confirm
+            | LiveInboxAction::EnableAvatar
+            | LiveInboxAction::EnableSmart
+            | LiveInboxAction::EnableAutoSpeak
+            | LiveInboxAction::EnableAutoGifts
+            | LiveInboxAction::EnableAutoWelcome
+            | LiveInboxAction::EnableAutoFollow
+            | LiveInboxAction::EnableAutoLikes
+    ) {
+        Some(live.trial.try_lock().map_err(|_| "BUSY")?)
+    } else {
+        None
+    };
     // 场控启动音画自动回复前先做五项资源预检；任一不足显式阻断，不进入自动回复。
     if matches!(action, LiveInboxAction::EnableAvatar)
         && let Some(code) = visual_settings::blocker(live)
@@ -2037,6 +2064,7 @@ pub(super) fn live_inbox_action(
         LiveInboxAction::ConfigureGifts => return Err("GIFT_POLICY_INVALID".into()),
         LiveInboxAction::ConfigureConversation => return Err("CONVERSATION_PREFS_INVALID".into()),
         LiveInboxAction::Start | LiveInboxAction::StartVoice | LiveInboxAction::StartChat | LiveInboxAction::StartMixed => {
+            let trial = trial.as_deref().ok_or("STATE_FAILED")?;
             if trial.opened {
                 return Err("TRIAL_ACTIVE".into());
             }
@@ -2102,6 +2130,7 @@ pub(super) fn live_inbox_action(
             }
         }
         LiveInboxAction::ConfigureAddress => {
+            let trial = trial.as_deref().ok_or("STATE_FAILED")?;
             if trial.opened || inbox.bridge.as_ref().is_some_and(|bridge| bridge.running()) {
                 return Err("BRIDGE_ADDRESS_ACTIVE".into());
             }
@@ -2118,6 +2147,7 @@ pub(super) fn live_inbox_action(
             let _ = inbox.load_conversation_preferences(live);
         }
         LiveInboxAction::EnableAvatar => {
+            let trial = trial.as_deref().ok_or("STATE_FAILED")?;
             if trial.opened || inbox.voice_mode || inbox.voice_busy() || inbox.narration.is_some()
                 || inbox.review.is_some() || inbox.semantic.is_some() || inbox.smart_review
             {
@@ -2141,6 +2171,7 @@ pub(super) fn live_inbox_action(
             inbox.auto_speak = true;
         }
         LiveInboxAction::EnableSmart | LiveInboxAction::EnableAutoSpeak => {
+            let trial = trial.as_deref().ok_or("STATE_FAILED")?;
             if trial.opened || !inbox.voice_mode || !inbox.bridge.as_ref().is_some_and(|bridge| bridge.running()) {
                 return Err("BRIDGE_DISABLED".into());
             }
@@ -2185,6 +2216,7 @@ pub(super) fn live_inbox_action(
         }
         LiveInboxAction::EnableAutoGifts | LiveInboxAction::EnableAutoWelcome
         | LiveInboxAction::EnableAutoFollow | LiveInboxAction::EnableAutoLikes => {
+            let trial = trial.as_deref().ok_or("STATE_FAILED")?;
             if trial.opened || !inbox.voice_mode
                 || !inbox.bridge.as_ref().is_some_and(|bridge| bridge.running())
             {
@@ -2212,6 +2244,7 @@ pub(super) fn live_inbox_action(
         LiveInboxAction::DisableAutoLikes => inbox.disable_auto_likes(),
         LiveInboxAction::Preview | LiveInboxAction::PreviewGift | LiveInboxAction::PreviewWelcome
         | LiveInboxAction::PreviewFollow | LiveInboxAction::PreviewLike | LiveInboxAction::Confirm => {
+            let trial = trial.as_deref().ok_or("STATE_FAILED")?;
             if trial.opened {
                 return Err("TRIAL_ACTIVE".into());
             }
