@@ -42,6 +42,12 @@ pub enum Settings {
 
 const LIMIT: usize = 16;
 
+/// Live reply budget used when the catalog entry leaves `max_output_tokens` unset:
+/// matches `schemas/config/live-session.schema.json` default (512) and the
+/// 2026-11-18 authorized live headroom (256..=1024), so the engine's own default
+/// is no longer shadowed by a 256-token fallback.
+const LIVE_DEFAULT_OUTPUT_TOKENS: u32 = 512;
+
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Catalog {
@@ -136,7 +142,7 @@ impl Config {
         serde_json::json!({
             "base_url": self.base_url, "model": self.model, "api_key_ref": self.api_key_ref.trim(), "credential_cipher": self.credential_cipher,
             "deadline_ms": self.deadline_ms, "max_answer_chars": if self._max_answer_chars == 0 { 96 } else { self._max_answer_chars },
-            "max_output_tokens": self.max_output_tokens.unwrap_or(256)
+            "max_output_tokens": self.max_output_tokens.unwrap_or(LIVE_DEFAULT_OUTPUT_TOKENS)
         })
     }
 
@@ -156,7 +162,7 @@ impl Config {
             return Err("LLM_MODEL_INVALID");
         }
         if !(100..=15000).contains(&self.deadline_ms)
-            || !(256..=4096).contains(&self.max_output_tokens.unwrap_or(256))
+            || !(256..=4096).contains(&self.max_output_tokens.unwrap_or(LIVE_DEFAULT_OUTPUT_TOKENS))
             || (self._max_answer_chars != 0 && !(8..=128).contains(&self._max_answer_chars))
         {
             return Err("LLM_CONFIG_INVALID");
@@ -853,5 +859,25 @@ mod tests {
             cfg.max_output_tokens = Some(tokens);
             assert_eq!(cfg.validate(), Err("LLM_CONFIG_INVALID"));
         }
+    }
+
+    #[test]
+    fn live_value_uses_documented_default_output_budget() {
+        let mut cfg = Config {
+            base_url: "https://example.invalid/v1".into(),
+            model: "fixture".into(),
+            api_key_ref: String::new(),
+            credential_cipher: None,
+            deadline_ms: 4000,
+            _max_answer_chars: 0,
+            max_output_tokens: None,
+        };
+        let unset = cfg.live_value();
+        assert_eq!(unset["max_output_tokens"].as_u64(), Some(512));
+        assert_eq!(unset["max_answer_chars"].as_u64(), Some(96));
+        cfg.max_output_tokens = Some(1024);
+        assert_eq!(cfg.live_value()["max_output_tokens"].as_u64(), Some(1024));
+        cfg.max_output_tokens = Some(256);
+        assert_eq!(cfg.live_value()["max_output_tokens"].as_u64(), Some(256));
     }
 }
