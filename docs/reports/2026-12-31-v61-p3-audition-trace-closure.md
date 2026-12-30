@@ -4,8 +4,8 @@
 
 ## 1. 引擎侧：匿名 `voice-check` 诊断输出
 
-- **位置**：`apps/workbench-engine/src/live/audition_control.rs:53-135`（`emit_timed` / `emit_timed_to` / `trace_timed`）。
-- **接线**：`emit_timed` 是 `audition_control` 所有 protobuf `Event`（`PREPARING`/`STREAMING`、`TTS_PCM_READY`、`PLAYING`、`STOP_REQUESTED`、`INTERJECT_*`、`COMPLETED`/`CANCELLED`/`Failed` 等）的唯一出口。仅在 `out.try_send(...)` 成功后写诊断行，避免把发送失败的状态伪报为已发出。
+- **位置**：`apps/workbench-engine/src/live/audition_control.rs:53-130`（`emit_timed` / `emit_event_to` / `trace_timed`）。
+- **接线**：`emit_timed` 构造 protobuf `Event` 后交给三参数 `emit_event_to(out, event, diagnostics)`（避免 clippy `too_many_arguments`），它是 `audition_control` 所有 `Event`（`PREPARING`/`STREAMING`、`TTS_PCM_READY`、`PLAYING`、`STOP_REQUESTED`、`INTERJECT_*`、`COMPLETED`/`CANCELLED`/`Failed` 等）的唯一出口。仅在 `out.try_send(...)` 成功后写诊断行，避免把发送失败的状态伪报为已发出。
 - **门控**：仅 `cfg(debug_assertions)` 且父进程显式 `NAI_TRACE_VOICE=1` 生效；release 构建不产生诊断输出。
 - **格式**：`voice-check <wall_ms> audition=<sequence> <code> kind=<kind> busy=<bool> samples=<Option<u64>> played=<Option<u64>>`。只含匿名请求序号与计数，不含请求文本、观众数据、模型输出、路径或凭据；`audition=` 与宿主 `event=`/`permit=` 为不同 id 空间，不污染既有 `completed=` / `stages=` / `chat=` 解析。
 
@@ -21,11 +21,11 @@
 | 测试 | 断言 |
 | --- | --- |
 | `live::audition_control::trace_tests::audition_trace_is_anonymous_and_matches_host_voice_check_shape` | `trace_timed` 行结构与宿主 `voice-check` 形状一致，字段不含正文 |
-| `live::audition_control::trace_tests::emit_timed_writes_diagnostics_only_when_a_sink_is_supplied` | `emit_timed_to` 有 sink 时写出 `voice-check`、无 sink 时静默，protobuf Event 正常发出 |
+| `live::audition_control::trace_tests::emit_event_writes_diagnostics_only_when_a_sink_is_supplied` | `emit_event_to` 有 sink 时写出 `voice-check`、无 sink 时静默，protobuf Event 正常发出 |
 | `audition_supervisor::diagnostics_tests::forwards_only_short_voice_check_lines` | 仅转发 2 条合法 `audition=` 行；丢弃 `NAI_AUDITION_CONTROL_FAILED` 与 `secret=` 行 |
 | `audition_supervisor::diagnostics_tests::drops_oversized_diagnostic_lines` | 超过 512 字节的 `voice-check` 行被丢弃 |
 
-- **反证 A**：临时注释 `emit_timed_to` 中 `trace_timed(sink, …)` 接线，`emit_timed_writes_diagnostics_only_when_a_sink_is_supplied` 在 `contains("voice-check ")` 处 panic；恢复后通过。
+- **反证 A**：临时注释 `emit_event_to` 中 `trace_timed(sink, &event)` 接线，`emit_event_writes_diagnostics_only_when_a_sink_is_supplied` 在 `contains("voice-check ")` 处 panic；恢复后通过。
 - **反证 B**：临时把宿主过滤改为 `line.starts_with("voice-check ")`，`forwards_only_short_voice_check_lines` 以 `left: 3 / right: 2` 失败并泄漏 `secret=`；恢复严格校验后通过。
 
 ## 4. 验证（2026-12-31，本机 Windows）
@@ -47,6 +47,7 @@
 | `cargo xtask schema --check` | 本机需显式 `PROTOC` 指向钉住版 3.21.12；目录读数 `35 capabilities / 327 protobuf messages` 无漂移，生成阶段止于本机已知 `CosyVoice DTO rustfmt failed` 格式化环境差异（见 [元门控重启报告](2026-12-29-v61-meta-gate-restart.md) §9），以 CI 为准 |
 | `node --check scripts/check-p3-trial-real.mjs` | 通过（脚本未改） |
 | CI run `52799502905`（head `af240ce`） | `ubuntu-24.04` 在 `apps/workbench-engine/tests/foundation.rs` 失败 2 项：`killed_dispatch_owner_recovers_unknown_and_never_resends`（8 s 等待 `RF02_DISPATCH_INTENT_DURABLE` 超时）与 `oversized_truncated_and_malformed_frames_are_typed_refusals`（6 s `recv_timeout` 超时），其余 12 项通过；本轮 diff 仅涉及 `audition_control.rs` 与 `audition_supervisor.rs`，未触及 foundation 进程/IPC 链，本机同套件 **25/0/10** 通过，判为 CI 负载下超时、待重跑确认，不宣称已复现或已修复 |
+| CI run `52803311819`（head `29a425e`） | 双平台 `cargo clippy … -- -D warnings` 失败：本轮新增 `emit_timed_to` 8 个参数触发 `clippy::too_many_arguments`（8/7）。已重构为 `emit_timed` 构造 `Event` + 三参数 `emit_event_to(out, event, diagnostics)`；本地复现命令 `cargo clippy -p nai-foundation-sqlite -p nai-runtime-core -p nai-workbench-engine -p nai-workbench-host -p nai-studio -p nai-public-output-keeper -p nai-llm-openai --lib --bins --locked -- -D warnings` 由失败转为 0 警告通过，引擎单测 **149/0/10** 后重推复验 |
 | 前序 CI run `52795812901`（head `2e9f15a`） | 双平台 `completed/success`（上一轮回填提交观测已闭合） |
 
 ## 5. 边界与未变项

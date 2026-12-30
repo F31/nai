@@ -59,35 +59,7 @@ fn emit_timed(
     progress: Option<(u64, u64)>,
     timing: Option<Timing>,
 ) -> Result<(), ()> {
-    #[cfg(debug_assertions)]
-    let diagnostics = (std::env::var_os("NAI_TRACE_VOICE").as_deref()
-        == Some(std::ffi::OsStr::new("1")))
-    .then(std::io::stderr);
-    #[cfg(not(debug_assertions))]
-    let diagnostics = None::<std::io::Stderr>;
-    emit_timed_to(
-        out,
-        sequence,
-        kind,
-        code,
-        busy,
-        progress,
-        timing,
-        diagnostics,
-    )
-}
-
-fn emit_timed_to(
-    out: &mpsc::SyncSender<Event>,
-    sequence: u64,
-    kind: Kind,
-    code: &str,
-    busy: bool,
-    progress: Option<(u64, u64)>,
-    timing: Option<Timing>,
-    mut diagnostics: Option<impl std::io::Write>,
-) -> Result<(), ()> {
-    out.try_send(Event {
+    let event = Event {
         version: 1,
         request_sequence: sequence,
         task_id: 1,
@@ -99,11 +71,25 @@ fn emit_timed_to(
         config_selected: false,
         config_label: String::new(),
         timing,
-    })
-    .map_err(|_| ())?;
+    };
+    #[cfg(debug_assertions)]
+    let diagnostics = (std::env::var_os("NAI_TRACE_VOICE").as_deref()
+        == Some(std::ffi::OsStr::new("1")))
+    .then(std::io::stderr);
+    #[cfg(not(debug_assertions))]
+    let diagnostics = None::<std::io::Stderr>;
+    emit_event_to(out, event, diagnostics)
+}
+
+fn emit_event_to(
+    out: &mpsc::SyncSender<Event>,
+    event: Event,
+    mut diagnostics: Option<impl std::io::Write>,
+) -> Result<(), ()> {
+    out.try_send(event.clone()).map_err(|_| ())?;
     #[cfg(debug_assertions)]
     if let Some(sink) = diagnostics.as_mut() {
-        trace_timed(sink, sequence, kind, code, busy, progress);
+        trace_timed(sink, &event);
     }
     #[cfg(not(debug_assertions))]
     let _ = &mut diagnostics;
@@ -112,14 +98,7 @@ fn emit_timed_to(
 
 // Local acceptance only. Never include viewer data, model output or credentials.
 #[cfg(debug_assertions)]
-fn trace_timed(
-    out: &mut impl std::io::Write,
-    sequence: u64,
-    kind: Kind,
-    code: &str,
-    busy: bool,
-    progress: Option<(u64, u64)>,
-) {
+fn trace_timed(out: &mut impl std::io::Write, event: &Event) {
     use std::time::{SystemTime, UNIX_EPOCH};
     let ms: u64 = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -127,10 +106,13 @@ fn trace_timed(
         .map_or(0, |d| d.as_millis().try_into().unwrap_or(u64::MAX));
     let _ = writeln!(
         out,
-        "voice-check {ms} audition={sequence} {code} kind={} busy={busy} samples={:?} played={:?}",
-        kind as i32,
-        progress.map(|(samples, _)| samples),
-        progress.map(|(_, played)| played),
+        "voice-check {ms} audition={} {} kind={} busy={} samples={:?} played={:?}",
+        event.request_sequence,
+        event.code,
+        event.kind,
+        event.busy,
+        event.samples,
+        event.played_samples,
     );
 }
 pub fn run(config: PathBuf, audio: PathBuf) -> Result<(), &'static str> {
@@ -689,17 +671,24 @@ mod reply_tests {
 mod trace_tests {
     use super::*;
 
+    fn event(sequence: u64, kind: Kind, code: &str, busy: bool, samples: Option<u64>) -> Event {
+        Event {
+            version: 1,
+            request_sequence: sequence,
+            task_id: 1,
+            kind: kind as i32,
+            code: code.into(),
+            busy,
+            samples,
+            played_samples: samples,
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn audition_trace_is_anonymous_and_matches_host_voice_check_shape() {
         let mut buf = Vec::new();
-        trace_timed(
-            &mut buf,
-            7,
-            Kind::Completed,
-            "COMPLETED",
-            false,
-            Some((14816, 14816)),
-        );
+        trace_timed(&mut buf, &event(7, Kind::Completed, "COMPLETED", false, Some(14816)));
         let line = String::from_utf8(buf).unwrap();
         let body = line
             .strip_prefix("voice-check ")
@@ -716,7 +705,7 @@ mod trace_tests {
         assert_eq!(parts[6], "played=Some(14816)");
 
         let mut buf = Vec::new();
-        trace_timed(&mut buf, 1, Kind::Running, "PREPARING", true, None);
+        trace_timed(&mut buf, &event(1, Kind::Running, "PREPARING", true, None));
         let line = String::from_utf8(buf).unwrap();
         assert!(line.contains(&format!(
             "audition=1 PREPARING kind={} busy=true samples=None played=None",
@@ -725,31 +714,21 @@ mod trace_tests {
     }
 
     #[test]
-    fn emit_timed_writes_diagnostics_only_when_a_sink_is_supplied() {
+    fn emit_event_writes_diagnostics_only_when_a_sink_is_supplied() {
         let (out, events) = mpsc::sync_channel(2);
         let mut buf = Vec::new();
-        emit_timed_to(
+        emit_event_to(
             &out,
-            9,
-            Kind::Completed,
-            "COMPLETED",
-            false,
-            Some((14816, 14816)),
-            None,
+            event(9, Kind::Completed, "COMPLETED", false, Some(14816)),
             Some(&mut buf),
         )
         .unwrap();
         assert_eq!(events.recv().unwrap().code, "COMPLETED");
         assert!(String::from_utf8(buf).unwrap().contains("voice-check "));
 
-        emit_timed_to(
+        emit_event_to(
             &out,
-            10,
-            Kind::Cancelled,
-            "CANCELLED",
-            false,
-            None,
-            None,
+            event(10, Kind::Cancelled, "CANCELLED", false, None),
             None::<&mut Vec<u8>>,
         )
         .unwrap();
