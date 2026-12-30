@@ -26,7 +26,7 @@
 // Options:
 //   --out <dir>        evidence dir (recreated fresh; default target-windows/tmp/v61-p3-llm-real)
 //   --exe <path>       desktop exe (default target-windows/build/debug/nai-workbench.exe)
-//   --model-db <path>  sqlite holding `workbench.text_models` (default %LOCALAPPDATA%/nai-v561/nai.db)
+//   --model-db <path>  sqlite holding `workbench.text_models` (default %LOCALAPPDATA%/nai-workbench/nai.db)
 //   --attempts <n>     max attempts per model scenario (default 3)
 //
 // Requires the local TTS service (http://127.0.0.1:8080/health) and
@@ -43,7 +43,7 @@ const args = process.argv.slice(2);
 const out = path.resolve(option('--out', 'target-windows/tmp/v61-p3-llm-real'));
 const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-workbench.exe'));
 const dataRoot = path.join(out, 'data');
-const modelDb = path.resolve(option('--model-db', path.join(process.env.LOCALAPPDATA || '', 'nai-v561', 'nai.db')));
+const modelDb = path.resolve(option('--model-db', path.join(process.env.LOCALAPPDATA || '', 'nai-workbench', 'nai.db')));
 const MAX_ATTEMPTS = Math.max(1, Math.min(4, Number(option('--attempts', '3')) || 3));
 const portFile = path.join(out, 'event_port.txt');
 const stderrPath = path.join(out, 'exe.stderr.log');

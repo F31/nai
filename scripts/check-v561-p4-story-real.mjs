@@ -18,7 +18,7 @@
 //   --out <dir>         evidence dir (default target-windows/tmp/v61-p4-story-real)
 //   --exe <path>        desktop exe (default target-windows/build/debug/nai-workbench.exe)
 //   --model-db <path>   sqlite holding `workbench.text_models`
-//                       (default %LOCALAPPDATA%/nai-v561/nai.db)
+//                       (default %LOCALAPPDATA%/nai-workbench/nai.db)
 //
 // WebView2 extra args come from NAI_WEBVIEW2_EXTRA_ARGS (e.g. --no-sandbox).
 import {spawn, execFileSync} from 'node:child_process';
@@ -31,7 +31,7 @@ const args = process.argv.slice(2);
 const out = path.resolve(option('--out', 'target-windows/tmp/v61-p4-story-real'));
 const exe = path.resolve(option('--exe', 'target-windows/build/debug/nai-workbench.exe'));
 const dataRoot = path.join(out, 'data');
-const modelDb = path.resolve(option('--model-db', path.join(process.env.LOCALAPPDATA || '', 'nai-v561', 'nai.db')));
+const modelDb = path.resolve(option('--model-db', path.join(process.env.LOCALAPPDATA || '', 'nai-workbench', 'nai.db')));
 const extraArgs = (process.env.NAI_WEBVIEW2_EXTRA_ARGS || '').trim();
 
 const TOPIC = '夜航电台：灯塔守夜人与三封旧信';

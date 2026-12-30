@@ -32,6 +32,6 @@ export const DATA_ROOT_ARGUMENT = '--data-root <目录>';
 
 export const DATA_ROOT_NOTES = [
     '数据根由启动参数 --data-root 指定；未指定时使用默认本机数据目录。',
-    '切换数据根不会自动迁移旧数据；不兼容的数据库会拒绝打开并提示需要新的 nai-v561 数据目录。',
+    '切换数据根不会自动迁移旧数据；不兼容的数据库会拒绝打开并提示需要新的 nai-workbench 数据目录。',
     '本页不读取或显示数据根绝对路径，也不提供迁移、清理或删除操作。',
 ];
