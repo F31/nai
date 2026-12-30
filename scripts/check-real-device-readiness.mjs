@@ -71,13 +71,13 @@ else {
 const samplePort = (port, durationMs) => new Promise((resolve) => {
     const socket = net.connect(port, '127.0.0.1');
     let buffer = '';
-    let lines = 0, parsed = 0, validEnvelope = 0;
+    let lines = 0, parsed = 0, validEnvelope = 0, chats = 0, lastChat = '';
     let finished = false;
     const finish = () => {
         if (finished) return;
         finished = true;
         socket.destroy();
-        resolve({port, lines, parsed, validEnvelope, connected: true});
+        resolve({port, lines, parsed, validEnvelope, chats, lastChat, connected: true});
     };
     socket.setTimeout(durationMs + 4000);
     socket.on('connect', () => setTimeout(finish, durationMs));
@@ -94,6 +94,13 @@ const samplePort = (port, durationMs) => new Promise((resolve) => {
                 parsed += 1;
                 // 首行须含非空 platform，拒绝冒名/非 danmaku 端口（12-07 教训）
                 if (m && typeof m.platform === 'string' && m.platform.trim().length > 0) validEnvelope += 1;
+                // 非阻断诊断：采样窗内是否有真实 Chat（用于区分采集器静默与房间无评论）
+                if (m && m.kind === 'Chat') {
+                    chats += 1;
+                    const nick = m.actor && typeof m.actor.nick === 'string' ? m.actor.nick : '';
+                    const text = (m.data && typeof m.data.content === 'string') ? m.data.content : (typeof m.body === 'string' ? m.body : '');
+                    lastChat = `${nick ? `${nick}: ` : ''}${text}`.slice(0, 80);
+                }
             } catch { /* 非 JSON 行跳过 */ }
         }
     });
@@ -115,6 +122,11 @@ for (const port of candidatePorts) {
 if (feed && feed.validEnvelope > 0) {
     record('danmaku 事件流', true,
         `127.0.0.1:${feed.port} 采样 ${seconds}s：${feed.lines} 行 / ${feed.parsed} JSON / ${feed.validEnvelope} 条含 platform 的 v1 信封`);
+    record('danmaku Chat 可见性', feed.chats > 0,
+        feed.chats > 0
+            ? `采样窗内 Chat ${feed.chats} 条（最近：${feed.lastChat}）；仍需操作员在窗口内发两条约定评论`
+            : `采样窗内 0 条 Chat（仅进房/点赞等社交事件）；房间可能无人在发评论，启动前请确认操作员在房间就位`,
+        false);
 } else {
     const where = feed ? `127.0.0.1:${feed.port} 已监听但 ${seconds}s 内无含 platform 的有效信封` :
         `8796..8807 与端口文件均未发现有效监听`;
