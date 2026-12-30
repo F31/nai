@@ -12,8 +12,8 @@
 // 3. boundary：域 crate（`nai-workbench-host`，以及阶段 4 的 `nai-studio`）不得出现
 //    Tauri / rusqlite / 桌面依赖；
 // 4. retired：阶段 1 删除的旧壳、旧界面、旧权限与旧测试不得回归；
-// 5. preserved：ADR 0211 合法保留的 `v561` 面冻结为白名单——锚点不得误删、
-//    历史标识不得扩张进入稳定契约面、未登记的新增 `v561` 路径不得出现。
+// 5. preserved：ADR 0212 历史面之外的路径与代码内容不得出现 `v561`——锚点不得误删、
+//    稳定契约面不得出现历史标识；过渡期以保留清单逐项清空（只减不增）。
 //
 // 所有解析函数都是纯函数（输入源码文本），可被 `tests/v561/workbench-architecture.test.cjs`
 // 以合成夹具单独验证；`checkRepository` 只负责读取真实仓库并汇总错误。
@@ -74,10 +74,8 @@ export const RETIRED_PATHS = [
 export const ALLOWED_UI_ROOT = ['night', 'workbench.tsx', 'workbench.css'];
 
 /**
- * ADR 0211 / 工程档案 §7 合法保留的 `v561` 面（按用途分类冻结为白名单）：
- * 历史报告与 OpenSpec 追溯链、V5.6.1 判据域与夹具、真机举证/构建脚本、
- * V5.6.1 引擎与探针、SQLite 持久化格式与跨 crate 接口类型。
- * 新增条目必须先修订本清单并登记 ADR，禁止静默扩张。
+ * 过渡期保留清单（ADR 0211 方案 A）：此表在 ADR 0212 收口阶段逐项清空，
+ * 最终只保留历史面（docs/、openspec/、tests/legacy/）。禁止新增条目。
  */
 export const PRESERVED_V561_TREES = [
   'docs/',
@@ -89,8 +87,6 @@ export const PRESERVED_V561_TREES = [
   'scripts/build-v561-msi.py',
   'scripts/obs-v561-recording-watchdog.lua',
   'scripts/stop-v561-isolated-recording.ps1',
-  'scripts/v561_compile_probe.py',
-  'native/v561-shared-reader/',
   'schemas/tests/v561-',
   'apps/workbench-engine/',
   'apps/public-output-keeper/',
