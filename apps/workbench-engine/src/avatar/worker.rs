@@ -1,17 +1,14 @@
 //! Private resident GPU process owner; no model implementation or playback grant.
+use super::envelope;
 use nai_contracts::{
     studio_avatar::{Cancel, Event, Kind, Render, Request, Shutdown, WireVersion, request::Action},
     workbench::WorkbenchError as Error,
 };
 use nai_runtime_core::foundation::Operation;
-use prost::Message;
-use ring::{
-    hmac,
-    rand::{SecureRandom, SystemRandom},
-};
+use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use std::{
-    io::{Read, Write},
+    io::Write,
     path::{Path, PathBuf},
     process::Child,
     sync::mpsc,
@@ -91,21 +88,6 @@ impl Config {
         Ok(())
     }
 }
-fn read_event(input: &mut impl Read) -> Result<Event, Error> {
-    let mut size = [0; 4];
-    input.read_exact(&mut size).map_err(|_| Error::IoFailed)?;
-    let n = u32::from_le_bytes(size) as usize;
-    if n == 0 || n > 16384 {
-        return Err(Error::ProtocolError);
-    }
-    let mut data = vec![0; n];
-    input.read_exact(&mut data).map_err(|_| Error::IoFailed)?;
-    Event::decode(data.as_slice()).map_err(|_| Error::ProtocolError)
-}
-fn authenticate_event(event: &mut Event, key: &hmac::Key) -> Result<(), Error> {
-    let mac = std::mem::take(&mut event.mac);
-    hmac::verify(key, &event.encode_to_vec(), &mac).map_err(|_| Error::AuthenticationFailed)
-}
 fn validate_header(event: &Event, previous: u64, portrait: &[u8]) -> Result<(), Error> {
     if event.version != WireVersion::Current as u32
         || Some(event.sequence) != previous.checked_add(1)
@@ -173,7 +155,7 @@ fn validate_ready(
 }
 pub struct Resident {
     child: Child,
-    key: hmac::Key,
+    key: envelope::Key,
     writes: Option<mpsc::SyncSender<Vec<u8>>>,
     events: mpsc::Receiver<Result<Event, Error>>,
     sequence: u64,
@@ -225,29 +207,18 @@ impl Resident {
         SystemRandom::new()
             .fill(&mut *token)
             .map_err(|_| Error::IoFailed)?;
-        let key = hmac::Key::new(hmac::HMAC_SHA256, &*token);
+        let key = envelope::Key::new(&*token);
         let mut command =
             crate::avatar::process::command(config, script, file.path(), &*token, log)?;
         let mut child = command.spawn().map_err(|_| Error::IoFailed)?;
-        let mut input = child.stdin.take().ok_or(Error::IoFailed)?;
+        let input = child.stdin.take().ok_or(Error::IoFailed)?;
         let mut output = child.stdout.take().ok_or(Error::IoFailed)?;
         let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(2);
         let (event_tx, events) = mpsc::sync_channel(8);
-        std::thread::spawn(move || {
-            for bytes in rx {
-                if input
-                    .write_all(&(bytes.len() as u32).to_le_bytes())
-                    .and_then(|_| input.write_all(&bytes))
-                    .and_then(|_| input.flush())
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        });
+        std::thread::spawn(move || envelope::pump(input, rx));
         std::thread::spawn(move || {
             loop {
-                let event = read_event(&mut output);
+                let event = envelope::read::<Event>(&mut output);
                 let failed = event.is_err();
                 if event_tx.send(event).is_err() || failed {
                     break;
@@ -302,13 +273,7 @@ impl Resident {
             mac: vec![],
             action: Some(action),
         };
-        request.mac = hmac::sign(&self.key, &request.encode_to_vec())
-            .as_ref()
-            .to_vec();
-        let bytes = request.encode_to_vec();
-        if bytes.len() > 16384 {
-            return Err(Error::ResourceExhausted);
-        }
+        let bytes = self.key.sealed(&mut request)?;
         self.writes
             .as_ref()
             .ok_or(Error::IoFailed)?
@@ -321,7 +286,7 @@ impl Resident {
             match self.events.recv_timeout(Duration::from_millis(10)) {
                 Ok(result) => {
                     let mut event = result?;
-                    authenticate_event(&mut event, &self.key)?;
+                    self.key.open(&mut event)?;
                     validate_header(&event, self.event_sequence, &self.portrait)?;
                     self.event_sequence = event.sequence;
                     op.check()?;
@@ -489,63 +454,49 @@ mod tests {
     }
     #[test]
     fn signature_covers_task_and_source_identity() {
-        let key = hmac::Key::new(hmac::HMAC_SHA256, &[7u8; 32]);
+        let key = envelope::Key::new(&[7u8; 32]);
         let mut event = Event {
             task_id: 1,
             epoch: 2,
             pcm_sha256: vec![3; 32],
             ..Event::default()
         };
-        event.mac = hmac::sign(&key, &event.encode_to_vec()).as_ref().to_vec();
+        key.seal(&mut event);
         let signed = event.clone();
-        assert_eq!(authenticate_event(&mut event, &key), Ok(()));
+        assert_eq!(key.open(&mut event), Ok(()));
         let mut changed = signed.clone();
         changed.task_id = 2;
-        assert_eq!(
-            authenticate_event(&mut changed, &key),
-            Err(Error::AuthenticationFailed)
-        );
+        assert_eq!(key.open(&mut changed), Err(Error::AuthenticationFailed));
         let mut changed = signed;
         changed.pcm_sha256[0] ^= 1;
-        assert_eq!(
-            authenticate_event(&mut changed, &key),
-            Err(Error::AuthenticationFailed)
-        );
+        assert_eq!(key.open(&mut changed), Err(Error::AuthenticationFailed));
         let mut frame = Event {
             mapping_name: "wnsm_first".into(),
             frame: Some(nai_contracts::studio_media::FrameRef::default()),
             ..Event::default()
         };
-        frame.mac = hmac::sign(&key, &frame.encode_to_vec()).as_ref().to_vec();
+        key.seal(&mut frame);
         frame.mapping_name = "wnsm_other".into();
-        assert_eq!(
-            authenticate_event(&mut frame, &key),
-            Err(Error::AuthenticationFailed)
-        );
+        assert_eq!(key.open(&mut frame), Err(Error::AuthenticationFailed));
         let mut statistics = Event {
             stats: Some(nai_contracts::studio_avatar::RenderStats::default()),
             ..Event::default()
         };
-        statistics.mac = hmac::sign(&key, &statistics.encode_to_vec())
-            .as_ref()
-            .to_vec();
+        key.seal(&mut statistics);
         statistics.stats.as_mut().unwrap().tail_frames = 1;
-        assert_eq!(
-            authenticate_event(&mut statistics, &key),
-            Err(Error::AuthenticationFailed)
-        );
+        assert_eq!(key.open(&mut statistics), Err(Error::AuthenticationFailed));
     }
     #[test]
     fn oversized_control_is_rejected_before_allocation() {
         assert_eq!(
-            read_event(&mut std::io::Cursor::new(16385u32.to_le_bytes())),
+            envelope::read::<Event>(&mut std::io::Cursor::new(16385u32.to_le_bytes())),
             Err(Error::ProtocolError)
         );
     }
     #[test]
     fn truncated_control_is_not_a_receipt() {
         assert_eq!(
-            read_event(&mut std::io::Cursor::new([1u8, 0, 0, 0])),
+            envelope::read::<Event>(&mut std::io::Cursor::new([1u8, 0, 0, 0])),
             Err(Error::IoFailed)
         );
     }
@@ -588,17 +539,14 @@ mod tests {
     }
     #[test]
     fn signature_covers_compilation_evidence() {
-        let key = hmac::Key::new(hmac::HMAC_SHA256, &[8; 32]);
+        let key = envelope::Key::new(&[8; 32]);
         let mut event = Event {
             warmup: Some(Default::default()),
             ..Event::default()
         };
-        event.mac = hmac::sign(&key, &event.encode_to_vec()).as_ref().to_vec();
+        key.seal(&mut event);
         event.warmup.as_mut().unwrap().generated_kernels = 1;
-        assert_eq!(
-            authenticate_event(&mut event, &key),
-            Err(Error::AuthenticationFailed)
-        );
+        assert_eq!(key.open(&mut event), Err(Error::AuthenticationFailed));
     }
     fn base_config(root: &Path) -> Config {
         let portrait = root.join("portrait");

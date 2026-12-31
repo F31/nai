@@ -1,4 +1,6 @@
 pub mod batch;
+pub(crate) mod envelope;
+pub mod frame_feed;
 pub mod frames;
 pub mod input;
 pub mod metrics;
@@ -7,4 +9,3 @@ mod process;
 pub mod raw;
 pub mod stream;
 pub mod worker;
-pub mod frame_feed;

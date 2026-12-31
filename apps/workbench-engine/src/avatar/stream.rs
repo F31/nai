@@ -1,13 +1,11 @@
 //! Rust owner for real worker2. No audio device or public playback authority.
-use crate::{avatar::frames::Ingress, avatar::raw::Sender, avatar::worker::Config};
+use crate::avatar::{envelope, frames::Ingress, raw::Sender, worker::Config};
 use nai_contracts::{
     studio_avatar_stream::{self as wire, request::Action},
     workbench::WorkbenchError as Error,
 };
 use nai_media_core::frame_scheduler::Frame;
 use nai_runtime_core::foundation::Operation;
-use prost::Message;
-use ring::hmac;
 use sha2::{Digest, Sha256};
 use std::{
     io::{Read, Write},
@@ -60,7 +58,7 @@ pub(crate) fn preparation_failure(dir: &Path) -> &'static str {
 pub struct Resident {
     child: Child,
     raw: Sender,
-    key: hmac::Key,
+    key: envelope::Key,
     writes: Option<mpsc::SyncSender<Vec<u8>>>,
     events: mpsc::Receiver<Result<wire::Event, Error>>,
     sequence: u64,
@@ -74,17 +72,6 @@ pub struct Resident {
     config: Config,
     _file: tempfile::NamedTempFile,
     pub ready: wire::Event,
-}
-fn read_event(input: &mut impl Read) -> Result<wire::Event, Error> {
-    let mut prefix = [0; 4];
-    input.read_exact(&mut prefix).map_err(|_| Error::IoFailed)?;
-    let size = u32::from_le_bytes(prefix) as usize;
-    if !(1..=16384).contains(&size) {
-        return Err(Error::ProtocolError);
-    }
-    let mut bytes = vec![0; size];
-    input.read_exact(&mut bytes).map_err(|_| Error::IoFailed)?;
-    wire::Event::decode(bytes.as_slice()).map_err(|_| Error::ProtocolError)
 }
 fn header(e: &wire::Event, previous: u64, portrait: &[u8]) -> Result<(), Error> {
     if e.version != wire::WireVersion::Current as u32
@@ -158,7 +145,7 @@ impl Resident {
         }
         let startup = parent.maintenance_child(config.maintenance_timeout_ms)?;
         let raw = Sender::bind(&startup)?;
-        let key = hmac::Key::new(hmac::HMAC_SHA256, raw.key());
+        let key = envelope::Key::new(raw.key());
         let mut file =
             tempfile::NamedTempFile::new_in(&config.temp_dir).map_err(|_| Error::IoFailed)?;
         serde_json::to_writer(&mut file, config).map_err(|_| Error::IoFailed)?;
@@ -167,7 +154,7 @@ impl Resident {
             crate::avatar::process::command(config, script, file.path(), raw.key(), log)?;
         command.arg("--raw-port").arg(raw.port().to_string());
         let mut child = command.spawn().map_err(|_| Error::IoFailed)?;
-        let Some(mut input) = child.stdin.take() else {
+        let Some(input) = child.stdin.take() else {
             let _ = child.kill();
             let _ = child.wait();
             return Err(Error::IoFailed);
@@ -179,23 +166,12 @@ impl Resident {
         };
         let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(2);
         let (et, events) = mpsc::sync_channel(8);
-        std::thread::spawn(move || {
-            for bytes in rx {
-                if input
-                    .write_all(&(bytes.len() as u32).to_le_bytes())
-                    .and_then(|_| input.write_all(&bytes))
-                    .and_then(|_| input.flush())
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        });
+        std::thread::spawn(move || envelope::pump(input, rx));
         let alive = Arc::new(AtomicBool::new(true));
         let reader_alive = alive.clone();
         std::thread::spawn(move || {
             loop {
-                let e = read_event(&mut output);
+                let e = envelope::read::<wire::Event>(&mut output);
                 let failed = e.is_err();
                 if failed {
                     reader_alive.store(false, Ordering::Release);
@@ -307,13 +283,7 @@ impl Resident {
             mac: vec![],
             action: Some(action),
         };
-        request.mac = hmac::sign(&self.key, &request.encode_to_vec())
-            .as_ref()
-            .to_vec();
-        let bytes = request.encode_to_vec();
-        if bytes.len() > 16384 {
-            return Err(Error::ResourceExhausted);
-        }
+        let bytes = self.key.sealed(&mut request)?;
         self.writes
             .as_ref()
             .ok_or(Error::IoFailed)?
@@ -405,9 +375,7 @@ impl Resident {
         // Already removed from the bounded receiver: authenticate/advance the
         // control cursor even if cancellation raced receive. Never read pixels
         // after the final operation check fails.
-        let mac = std::mem::take(&mut e.mac);
-        hmac::verify(&self.key, &e.encode_to_vec(), &mac)
-            .map_err(|_| Error::AuthenticationFailed)?;
+        self.key.open(&mut e)?;
         header(&e, self.event_sequence, &self.portrait())?;
         self.event_sequence = e.sequence;
         op.check()?;
