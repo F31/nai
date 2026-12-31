@@ -8,8 +8,8 @@
 | --- | --- | --- | --- |
 | CR-001 | 🟠 重要（已修） | `apps/workbench-desktop/src/bin/inbox_runtime.rs::live_inbox_action`（`EnableSmart`/`EnableAutoSpeak`） | `trial.opened` 折叠进 `BRIDGE_DISABLED`，错误码与其余互斥分支不一致 → 拆出 `TRIAL_ACTIVE` |
 | CR-002 | 🟠 重要（已修） | `crates/nai-studio/src/trial/mod.rs::Trial::enter` | 新 epoch 未清 `audio`，暴露上一控制器终态帧且可污染新 epoch `voice_memory` → 成功路径 `self.audio = None` |
-| CR-003 | 待规格确认 | `inbox_runtime.rs::apply_conversation_preferences` / `apply_gift_policy` | trial 内无守卫，彩排期可保存正式策略修订；真机脚本明确依赖退出后修订保持，属「彩排是否隔离正式策略」口径，建议保持 |
-| CR-004 | 建议保持 | `commands/runtime.rs::preview_bridge_reply` + `danmaku_bridge::Bridge::take` | 语义失败时评论已一次性消费；避免语义服务恢复后重放 30 s 内过期弹幕，若需失败归还须单独立项 |
+| CR-003 | 已裁定保持（2026-12-31） | `inbox_runtime.rs::apply_conversation_preferences` / `apply_gift_policy` | trial 内无守卫，彩排期可保存正式策略修订；操作员裁定保持，真机脚本依赖退出后修订保持，见 [方案 A 与 CR-003/004 裁定报告](2026-12-31-v61-p3-plan-a-and-cr003-cr004-adjudication.md) |
+| CR-004 | 已裁定保持（2026-12-31） | `commands/runtime.rs::preview_bridge_reply` + `danmaku_bridge::Bridge::take` | 操作员裁定保持一次性消费；避免语义服务恢复后重放 30 s 内过期弹幕，若需失败归还须单独立项，见同报告 |
 | CR-005 | 🟡 建议（技术债） | `audition_supervisor.rs::supervise`（`env_clear` + `stderr(Stdio::null())`） | 试听子进程无 `voice-check` 且引擎侧未实现该 trace；需独立为 `audition_control` 增加诊断输出与受控 env/stderr 透传 |
 | CR-006 | 未复现 | `stop` 后桥重开（`p3-llm` run3 一次） | 后续多次运行未复现、根因未定位，不宣称已根治 |
 | CR-007 | 设计确认 | `inbox_runtime.rs` `speak_refusal` / `human_fallback` | 默认 `true` 播固定拒答话术（非模型文本），`false` 静默；单测 `legacy.speak_refusal` 与 `speak_refusal` 语义断言在案，保持 |
@@ -64,5 +64,5 @@
 
 - 34 ACC 判据与状态未改（TTS-02 仍待操作员试听）；4 个活动实施包未动。
 - 未改真机脚本的断言口径以外的判据；未改命令面、权限表、proto、前端。
-- 待用户决策：CR-003（彩排期是否允许修订正式策略）、CR-004（语义失败是否归还评论）、CR-005（是否为试听子进程补诊断 trace）。
+- 已裁定：CR-003 保持允许彩排期修订正式策略、CR-004 保持语义失败不归还评论、CR-005 已由 `voice-check` 诊断追踪闭合，详见 [方案 A 与 CR-003/004 裁定报告](2026-12-31-v61-p3-plan-a-and-cr003-cr004-adjudication.md)。
 - 未能定位：CR-006（`stop` 后桥重开偶发异常）。

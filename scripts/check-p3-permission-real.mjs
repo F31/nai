@@ -64,7 +64,7 @@ const HUMAN_LINES = ['转人工', '我要找人工客服', '帮我转接人工�
 const PREFS = {
   mode: 'mixed',
   persona: '亲切',
-  rules: '回复必须极短，最多 6 个汉字，不要标点以外的符号，不要表情',
+  rules: '回复必须极短，2 到 6 个汉字，不用单字、语气词或叠词，不要标点以外的符号，不要表情',
   blocked_words: [],
   max_reply_chars: 24,
   refusal: '这个先不聊，晚点再说。',

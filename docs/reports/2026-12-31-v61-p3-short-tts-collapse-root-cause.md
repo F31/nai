@@ -70,6 +70,6 @@ provider 确定性 → 5 次结果完全相同 → 2.7–5.3 s 后仍 WORKBENCH_
 
 ## 6. 下一步
 
-1. 若操作员愿意调整策略，按方案 A 在 `rules` 增加最小输出长度约束，再重跑 `scripts/check-p3-llm-real.mjs` 观察 `WORKBENCH_ERROR_TRUNCATED` 是否消失；
+1. **已落地（2026-12-31）**：操作员裁定采用方案 A，`PREFS.rules` 改为「2 到 6 个汉字，不用单字、语气词或叠词」，真机 `check-p3-llm-real` **30/30**、`check-p3-permission-real` **51/51** 均 0 次 `WORKBENCH_ERROR_TRUNCATED`，详见 [方案 A 与 CR-003/004 裁定报告](2026-12-31-v61-p3-plan-a-and-cr003-cr004-adjudication.md)；
 2. 任何后续 `voice-check … WORKBENCH_ERROR_TRUNCATED` 出现时，先用本诊断脚本对模型回复原文做 `--attempts 5` 取证，不再笼统记为「CosyVoice 随机塌缩」；
 3. TTS-02 试听结论或 CR-003/004 裁定回来后，再推进对应放行项。

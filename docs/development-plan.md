@@ -1,3 +1,7 @@
+## 2026-12-31 V6.1 P3 方案 A 落地与 CR-003/004 规格裁定
+
+按操作员裁定采用短句 TTS 塌缩方案 A：`scripts/check-p3-llm-real.mjs` 与 `scripts/check-p3-permission-real.mjs` 的 `PREFS.rules` 改为「回复必须极短，2 到 6 个汉字，不用单字、语气词或叠词，不要标点以外的符号，不要表情」，不改 `MAX_ATTEMPTS=5` 与 `minimum_samples` 判据；同步 `apps/workbench-engine/src/speech/tts.rs::MAX_ATTEMPTS` 过期测量注释（提交 `82c13fe`，零行为改动）。真机隔离根只读播种 `agnes-3.0-flash` 复验：`check-p3-llm-real` **30/30**（61,628 ms）、`check-p3-permission-real` **51/51**（47,842 ms），两场 `WORKBENCH_ERROR_TRUNCATED` 均为 **0**。CR-003（彩排期允许修订正式策略）与 CR-004（语义失败一次性消费、不归还评论）裁定保持现状、零代码改动；`ACC-V561-TTS-02` 未试听保持 `pending`。门控：引擎 clippy 0 警告、架构守卫通过、34 ACC `3/1/30` 未改，见 [方案 A 与 CR-003/004 裁定报告](reports/2026-12-31-v61-p3-plan-a-and-cr003-cr004-adjudication.md)。
+
 ## 2026-12-31 V6.1 订阅桥 socket 测试串口隔离（消除并行端口串扰假失败）
 
 承接 [CR-006 归因报告](reports/2026-12-31-v61-p3-cr006-bridge-reopen-attribution.md) §3 记录的既有并行偶发失败。诊断快照（`lines=1, connects=2`）证明 `subscription_reconnect_revokes_stale_candidates` 的 `accept()` 被并行测试的 `PORT_WINDOW=11` 端口扫描与永不退出的 impostor 线程截获；新增 `#[cfg(test)] SOCKET_TEST_LOCK` 串口化 9 个 loopback 桥测试、有界化并 join impostor 线程，生产重连逻辑零改动。修复后默认并行复跑 **12/12 全绿**（每次 112/0），clippy 0 警告；CI `fa0b7bf` / `52893463754` **Success**（33m 17s，`d020e1d` Windows 单点失败未复现），本轮提交 `c5fe31e` / `52914382063` **Success**（22m 51s）；本机 xtask 仅因未改动符号链接测试缺 `SeCreateSymbolicLinkPrivilege`（Os 1314）中止，已在报告如实标注。见 [测试隔离报告](reports/2026-12-31-v61-bridge-socket-test-isolation.md)。
