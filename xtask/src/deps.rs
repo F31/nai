@@ -21,6 +21,7 @@ fn expected_layer(path: &str) -> Option<&'static str> {
         "crates/nai-runtime-core" => Some("core"),
         "crates/nai-live" => Some("core"),
         "crates/nai-studio" => Some("domain"),
+        "crates/nai-composer" => Some("composer"),
         path if path.starts_with("adapters/") => Some("adapter"),
         "crates/nai-kernel" => Some("kernel"),
         "crates/nai-plugin-sdk" => Some("sdk"),
@@ -90,6 +91,11 @@ fn validate(packages: &[Package]) -> Vec<String> {
                     target.layer.as_str(),
                     "adapter" | "plugin" | "app" | "tool" | "domain"
                 ),
+                // 装配编排层（ADR 0215）可依赖契约、核心、领域与宿主端口；不得反向依赖适配器、插件、运行时或应用。
+                "composer" => matches!(
+                    target.layer.as_str(),
+                    "adapter" | "plugin" | "runtime" | "app" | "tool" | "provider" | "media"
+                ),
                 "adapter" => matches!(target.layer.as_str(), "adapter" | "plugin" | "app" | "tool"),
                 "kernel" | "sdk" => target.layer != "contracts",
                 "shared" | "provider" => {
@@ -132,8 +138,8 @@ fn validate(packages: &[Package]) -> Vec<String> {
                     || dependency == "ort"
                     || dependency.starts_with("cuda");
                 let http = matches!(dependency.as_str(), "reqwest" | "hyper" | "ureq");
-                if (matches!(source.layer.as_str(), "contracts" | "kernel" | "core" | "domain") && native)
-                    || (matches!(source.layer.as_str(), "media" | "core" | "domain") && http)
+                if (matches!(source.layer.as_str(), "contracts" | "kernel" | "core" | "domain" | "composer") && native)
+                    || (matches!(source.layer.as_str(), "media" | "core" | "domain" | "composer") && http)
                 {
                     errors.push(format!(
                         "{} ({}) must not access dependency {} via {}",
@@ -510,6 +516,48 @@ mod tests {
             package("nai-workbench-host", "crates/nai-workbench-host", "hosts", &["nai-contracts"]),
         ];
         assert!(validate(&valid).is_empty());
+    }
+
+    #[test]
+    fn composer_layer_may_reach_domain_and_contracts_but_not_adapters_or_apps() {
+        let valid = vec![
+            package(
+                "nai-composer",
+                "crates/nai-composer",
+                "composer",
+                &["nai-studio", "nai-contracts", "nai-workbench-host"],
+            ),
+            package("nai-studio", "crates/nai-studio", "domain", &["nai-contracts"]),
+            package("nai-contracts", "crates/nai-contracts", "contracts", &[]),
+            package("nai-workbench-host", "crates/nai-workbench-host", "hosts", &["nai-studio"]),
+        ];
+        assert!(validate(&valid).is_empty(), "{:?}", validate(&valid));
+        for (name, path, layer) in [
+            ("store", "adapters/storage-sqlite", "adapter"),
+            ("keeper", "apps/public-output-keeper", "media"),
+            ("tool", "xtask", "tool"),
+            ("plugin", "plugins/avatar-2d", "plugin"),
+        ] {
+            let errors = validate(&[
+                package("nai-composer", "crates/nai-composer", "composer", &[name]),
+                package(name, path, layer, &[]),
+            ]);
+            assert!(
+                errors
+                    .iter()
+                    .any(|error| error.contains("nai-composer (composer) must not depend on")),
+                "{name}: {errors:?}"
+            );
+        }
+        let native = validate(&[package(
+            "nai-composer",
+            "crates/nai-composer",
+            "composer",
+            &["tauri"],
+        )]);
+        assert!(native.iter().any(|error| error.contains("tauri")), "{native:?}");
+        let disguised = validate(&[package("nai-composer", "crates/nai-composer", "app", &[])]);
+        assert!(!disguised.is_empty(), "composer 不得伪装为 app 层");
     }
 
     #[test]

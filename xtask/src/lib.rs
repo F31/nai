@@ -97,6 +97,7 @@ fn workbench_checks(root: &Path) -> Result<(), String> {
             "1",
         ],
     )?;
+    run(root, &["test", "-p", "nai-composer", "--locked"])?;
     run(
         root,
         &["test", "-p", "nai-foundation-sqlite", "workbench_store", "--locked"],
@@ -142,6 +143,8 @@ fn workbench_checks(root: &Path) -> Result<(), String> {
             "nai-workbench-host",
             "-p",
             "nai-studio",
+            "-p",
+            "nai-composer",
             "-p",
             "nai-public-output-keeper",
             "-p",

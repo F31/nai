@@ -54,6 +54,18 @@ use nai_studio::{
     },
     viewer_memory,
 };
+use nai_composer::{
+    conversation::{ConversationMode, ConversationPreferences, PolicyRevisions},
+    narration::{Narration, NarrationSource, ProgramCursor, StoryCursor, split_narration},
+    reply::{
+        LiveVoiceView, ReplyOrigin, ReplyTiming, review_failure_state, review_spacing,
+        settled_playback_state,
+    },
+};
+#[cfg(test)]
+use nai_composer::conversation::DEFAULT_REFUSAL;
+#[cfg(test)]
+use nai_composer::narration::NARRATION_SENTENCE_LIMIT;
 #[cfg(test)]
 use nai_studio::{live_director, storytelling_skill};
 

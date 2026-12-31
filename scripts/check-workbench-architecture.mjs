@@ -9,8 +9,8 @@
 // 判据分七组：
 // 1. command surface：`invoke_handler`、`build.rs` manifest、权限授予、前端命令字面量；
 // 2. naming：阶段 3 起所有命令不得带 `v561_` 等版本前缀；
-// 3. boundary：域 crate（`nai-workbench-host`，以及阶段 4 的 `nai-studio`）不得出现
-//    Tauri / rusqlite / 桌面依赖；
+// 3. boundary：域 crate（`nai-workbench-host`、`nai-studio`）与装配编排层
+//    `nai-composer` 不得出现 Tauri / rusqlite / 桌面依赖；
 // 4. retired：阶段 1 删除的旧壳、旧界面、旧权限与旧测试不得回归；
 // 5. preserved：ADR 0212 历史面之外的路径与代码内容不得出现 `v561`——锚点不得误删、
 //    稳定契约面不得出现历史标识；过渡期以保留清单逐项清空（只减不增）；
@@ -44,6 +44,9 @@ export const FORBIDDEN_STUDIO_HOST_CODE = /\bnai_workbench_host\b/;
 
 /** 域 crate 路径（阶段 4 之前只有 host 存在；缺失时跳过但记入 summary）。 */
 export const DOMAIN_CRATES = ['crates/nai-workbench-host', 'crates/nai-studio'];
+
+/** ADR 0215：装配编排层 `nai-composer`，与域 crate 同样不得依赖 Tauri / SQLite / 桌面壳。 */
+export const COMPOSER_CRATE = 'crates/nai-composer';
 
 /** 阶段 1 删除的旧壳/旧界面/旧权限/旧测试。它们不得再出现在仓库里。 */
 export const RETIRED_PATHS = [
@@ -515,6 +518,7 @@ export const INTERPRETER_FREE_PREFIXES = [
   'apps/workbench-desktop/src/',
   'crates/nai-studio/src/',
   'crates/nai-workbench-host/src/',
+  'crates/nai-composer/src/',
 ];
 
 /** 隔离 worker 仍是 Python 进程期间的显式保留记号：契约包目录名（R2 去 Python 后移除）。 */
@@ -781,7 +785,7 @@ export function checkRepository(root) {
   errors.push(...buildManifestWiringErrors(build));
   errors.push(...namingErrors(registered));
 
-  for (const crate of DOMAIN_CRATES) {
+  for (const crate of [...DOMAIN_CRATES, COMPOSER_CRATE]) {
     const crateDir = path.join(root, crate);
     if (!fs.existsSync(crateDir)) {
       if (crate === 'crates/nai-workbench-host') errors.push(`边界：缺少域 crate ${crate}`);
@@ -849,7 +853,7 @@ export function checkRepository(root) {
     },
     summary:
       `命令目录 ${manifest.length} 条（注册 ${registered.length} / manifest ${manifest.length} / 授权 ${granted.length} / 前端字面量 ${ui.length}）；` +
-      `域 crate 边界、旧壳退役与代码面零 v561/V5.6.1 自称检查完成（历史面保留 ${legacyCount} 个历史路径）；` +
+      `域 crate 与 composer 边界、旧壳退役与代码面零 v561/V5.6.1 自称检查完成（历史面保留 ${legacyCount} 个历史路径）；` +
       `unsafe 仅限 ${UNSAFE_ALLOWED_PREFIXES.join('、')}，引擎/桌面/领域库生产代码不得命名解释器`,
   };
 }

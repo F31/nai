@@ -388,3 +388,21 @@ test('production engine and desktop code cannot name an interpreter', async () =
   assert.equal(raw.length, 1, raw.join('\n'));
   assert.match(raw[0], /raw\.rs/);
 });
+
+test('composer crate may not touch Tauri, rusqlite or the desktop shell', async () => {
+  const g = await guard();
+  const clean = g.boundaryErrors({
+    crate: 'crates/nai-composer',
+    cargoToml: '[dependencies]\nnai-studio.workspace=true\nnai-contracts.workspace=true\nserde.workspace=true\n',
+    sources: [{ path: 'crates/nai-composer/src/lib.rs', text: 'pub mod reply;\n// tauri::Builder in prose is fine\n' }],
+  });
+  assert.deepEqual(clean, []);
+  const dirty = g.boundaryErrors({
+    crate: 'crates/nai-composer',
+    cargoToml: '[dependencies]\ntauri = "2"\nrusqlite = "0.40"\n',
+    sources: [{ path: 'crates/nai-composer/src/lib.rs', text: 'pub fn bad() { let _ = tauri::Builder::default(); }\n' }],
+  });
+  assert.ok(dirty.some(e => e.includes('不得依赖 tauri')), dirty.join('\n'));
+  assert.ok(dirty.some(e => e.includes('不得依赖 rusqlite')), dirty.join('\n'));
+  assert.ok(dirty.some(e => e.includes('tauri::')), dirty.join('\n'));
+});

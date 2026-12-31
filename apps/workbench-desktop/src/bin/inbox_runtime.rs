@@ -73,45 +73,6 @@ pub(super) struct LiveInbox {
     pub(super) pending_candidate: Option<narrative_library::Candidate>,
 }
 
-/// 授权内容库当前播报位置的游标，供视图与断点核对使用。
-#[derive(Clone, Debug)]
-pub(super) struct ProgramCursor {
-    pub(super) content_id: String,
-    pub(super) round: u32,
-}
-
-/// 故事段落播放位置，绑定活跃分支版本与逐句审批通过的段落。
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct StoryCursor {
-    pub(super) branch_id: String,
-    pub(super) version: u64,
-    pub(super) paragraph_index: usize,
-    pub(super) sentence_index: usize,
-}
-
-/// 讲稿来源：普通文本循环、授权内容库候选或故事已审批段落。
-pub(super) enum NarrationSource {
-    Plain,
-    Program(ProgramCursor),
-    Story(StoryCursor),
-}
-
-/// 纯语音直播的讲稿播报：按句循环，回复优先，失败即终止并如实记录。
-pub(super) struct Narration {
-    pub(super) sentences: Vec<String>,
-    pub(super) next: usize,
-    pub(super) current: Option<usize>,
-    pub(super) failure: Option<String>,
-    pub(super) source: NarrationSource,
-}
-
-#[cfg(test)]
-pub(super) const NARRATION_SENTENCE_LIMIT: usize = narrative_library::NARRATION_SENTENCE_LIMIT;
-
-pub(super) fn split_narration(text: &str) -> Vec<String> {
-    narrative_library::split_sentences(text)
-}
-
 pub(super) fn narration_ready(inbox: &LiveInbox, trial_opened: bool) -> bool {
     let Some(narration) = &inbox.narration else {
         return false;
@@ -126,27 +87,6 @@ pub(super) fn narration_ready(inbox: &LiveInbox, trial_opened: bool) -> bool {
         && inbox.smart_inflight.is_none()
         && !inbox.director.main_protection_active(now)
         && !inbox.director.unknown_position()
-}
-
-/// Normalizes a terminal voice status into a director receipt state. A reply or
-/// social task that ended before producing any audio (synthesis failure, stop
-/// before playback) is `Aborted`, not an unknown-position lock: narration keeps
-/// the strict `Unknown` mapping because its sentence cursor must stay protected.
-pub(super) fn settled_playback_state(
-    task: DirectorTask,
-    view: &LiveVoiceView,
-    samples: Option<u64>,
-    played: u64,
-) -> PlaybackState {
-    if view.completed {
-        PlaybackState::Complete
-    } else if played > 0 {
-        PlaybackState::Partial
-    } else if task != DirectorTask::Narration && samples.is_none() {
-        PlaybackState::Aborted
-    } else {
-        PlaybackState::Unknown
-    }
 }
 
 /// Single director gate for every spoken task. Business cooldowns stay in the bridge;
@@ -389,135 +329,6 @@ pub(super) fn advance_narration(live: &Live) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(super) enum ConversationMode {
-    Business,
-    Chat,
-    /// FAQ first, then guarded free chat: open questions are still answered
-    /// without a human in the loop, so this is the default.
-    #[default]
-    Mixed,
-}
-
-#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct ConversationPreferences {
-    #[serde(default)]
-    pub(super) mode: ConversationMode,
-    #[serde(default)]
-    pub(super) persona: String,
-    #[serde(default)]
-    pub(super) remember_gifters: bool,
-    #[serde(default)]
-    pub(super) rules: String,
-    #[serde(default)]
-    pub(super) blocked_words: Vec<String>,
-    #[serde(default)]
-    pub(super) max_reply_chars: Option<u32>,
-    #[serde(default)]
-    pub(super) refusal: String,
-    #[serde(default = "default_true")]
-    pub(super) speak_refusal: bool,
-}
-
-/// Persisted revision counters for the two saved runtime policies. Each
-/// explicit save replaces the applied snapshot at the next decision boundary;
-/// a save carrying an older expected revision is refused instead of
-/// overwriting a newer value.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-pub(super) struct PolicyRevisions {
-    #[serde(default)]
-    pub(super) conversation: u32,
-    #[serde(default)]
-    pub(super) gift: u32,
-}
-
-impl Default for ConversationPreferences {
-    fn default() -> Self {
-        Self {
-            mode: ConversationMode::Mixed,
-            persona: String::new(),
-            remember_gifters: false,
-            rules: String::new(),
-            blocked_words: Vec::new(),
-            max_reply_chars: None,
-            refusal: String::new(),
-            // Auto-handle instead of parking comments as "needs human": the
-            // model's human decision and LLM failures both speak this line.
-            speak_refusal: true,
-        }
-    }
-}
-
-pub(super) fn default_true() -> bool { true }
-
-pub(super) const DEFAULT_REFUSAL: &str = "这个话题不方便回应，我们聊点别的。";
-pub(super) const REPLY_CHARS_HARD_LIMIT: u32 = 96;
-
-impl ConversationPreferences {
-    pub(super) fn normalize(mut self) -> Result<Self, &'static str> {
-        self.persona = self.persona.trim().to_owned();
-        if self.persona.chars().count() > 240
-            || self.persona.chars().any(|c| c.is_control() && c != '\n')
-        {
-            return Err("CONVERSATION_PREFS_INVALID");
-        }
-        self.rules = self.rules.trim().to_owned();
-        if self.rules.chars().count() > 480
-            || self.rules.chars().any(|c| c.is_control() && c != '\n')
-        {
-            return Err("CONVERSATION_PREFS_INVALID");
-        }
-        let mut words: Vec<String> = Vec::new();
-        for word in self.blocked_words {
-            let word = word.trim().to_owned();
-            if word.is_empty() || words.contains(&word) {
-                continue;
-            }
-            if word.chars().count() > 32 || word.chars().any(char::is_control) {
-                return Err("CONVERSATION_PREFS_INVALID");
-            }
-            if words.len() >= 64 {
-                return Err("CONVERSATION_PREFS_INVALID");
-            }
-            words.push(word);
-        }
-        self.blocked_words = words;
-        if let Some(limit) = self.max_reply_chars
-            && !(16..=REPLY_CHARS_HARD_LIMIT).contains(&limit)
-        {
-            return Err("CONVERSATION_PREFS_INVALID");
-        }
-        self.refusal = self.refusal.trim().to_owned();
-        if self.refusal.chars().count() > 96 || self.refusal.chars().any(char::is_control) {
-            return Err("CONVERSATION_PREFS_INVALID");
-        }
-        Ok(self)
-    }
-
-    pub(super) fn reply_char_limit(&self) -> usize {
-        self.max_reply_chars.unwrap_or(REPLY_CHARS_HARD_LIMIT) as usize
-    }
-
-    pub(super) fn refusal_text(&self) -> String {
-        if self.refusal.is_empty() {
-            DEFAULT_REFUSAL.to_owned()
-        } else {
-            self.refusal.clone()
-        }
-    }
-
-    pub(super) fn blocks(&self, text: &str) -> bool {
-        self.blocked_words.iter().any(|word| text.contains(word))
-    }
-
-    /// 出口守门：操作员字数上限 + 屏蔽词；协议层 96 字硬上限在 parse_chat 已执行。
-    pub(super) fn reply_permitted(&self, text: &str) -> bool {
-        text.chars().count() <= self.reply_char_limit() && !self.blocks(text)
-    }
 }
 
 impl LiveInbox {
@@ -1112,66 +923,6 @@ impl LiveInbox {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ReplyOrigin {
-    Faq,
-    Model,
-    HumanFallback,
-    ModelFallback,
-    Thanks,
-    Welcome,
-}
-
-impl ReplyOrigin {
-    pub(super) fn result(self, receipt: &LiveVoiceView) -> &'static str {
-        if !receipt.completed {
-            return match receipt.code.as_str() {
-                "SOFTWARE_STOPPED" | "CANCELLED" => "playback_stopped",
-                _ => "playback_failed",
-            };
-        }
-        self.completed_label()
-    }
-
-    pub(super) fn completed_label(self) -> &'static str {
-        match self {
-            Self::Faq => "answered",
-            Self::Model => "model_answered",
-            Self::HumanFallback => "human_fallback",
-            Self::ModelFallback => "model_fallback",
-            Self::Thanks => "thanked",
-            Self::Welcome => "welcomed",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, serde::Serialize)]
-pub(super) struct ReplyTiming {
-    pub(super) event_id: u32,
-    pub(super) pending_ms: Option<u64>,
-    pub(super) review_ms: u64,
-    pub(super) queue_ms: u64,
-    // Child offsets have different time origins. Never sum them.
-    pub(super) tts_pcm_ms: Option<u64>,
-    pub(super) device_ms: Option<u64>,
-    pub(super) terminal_ms: Option<u64>,
-}
-
-impl ReplyTiming {
-    pub(super) fn new(event_id: u32, received: Option<std::time::Instant>,
-        (start, ready): (std::time::Instant, std::time::Instant), dispatch: std::time::Instant) -> Self {
-        Self {
-            event_id,
-            pending_ms: received.and_then(|at| start.checked_duration_since(at)).map(|d| d.as_millis() as u64),
-            review_ms: ready.saturating_duration_since(start).as_millis() as u64,
-            queue_ms: dispatch.saturating_duration_since(ready).as_millis() as u64,
-            tts_pcm_ms: None,
-            device_ms: None,
-            terminal_ms: None,
-        }
-    }
-}
-
 #[derive(Clone, serde::Serialize)]
 pub(super) struct LiveReview {
     #[serde(skip)]
@@ -1323,29 +1074,6 @@ pub(super) struct NarrationView {
 pub(super) struct ProgramView {
     pub(super) content_id: String,
     pub(super) round: u32,
-}
-
-#[derive(serde::Serialize)]
-pub(super) struct LiveVoiceView {
-    pub(super) busy: bool,
-    pub(super) completed: bool,
-    pub(super) code: String,
-}
-
-impl From<nai_contracts::studio_audition::Event> for LiveVoiceView {
-    fn from(event: nai_contracts::studio_audition::Event) -> Self {
-        let completed = !event.busy
-            && event.kind == nai_contracts::studio_audition::Kind::Completed as i32
-            && event.code == "COMPLETED"
-            && event
-                .samples
-                .is_some_and(|samples| samples > 0 && event.played_samples == Some(samples));
-        Self {
-            busy: event.busy,
-            completed,
-            code: event.code,
-        }
-    }
 }
 
 #[derive(Default)]
@@ -1817,14 +1545,6 @@ pub(super) async fn review_live_chat(live: &Live, event_id: u32, epoch: u64) -> 
     Ok(())
 }
 
-pub(super) fn review_spacing(pending: usize, waiting: usize, speaking: bool) -> std::time::Duration {
-    std::time::Duration::from_secs(match waiting {
-        0 if pending >= 2 && !speaking => 2,
-        0 | 1 => 5,
-        _ => 8,
-    })
-}
-
 pub(super) fn dispatch_review(live: &Live, inbox: &mut LiveInbox, now: std::time::Instant) {
     inbox.promote_review(now);
     // A device may finish between settle_voice and this check. Preserve its
@@ -1970,22 +1690,6 @@ pub(super) async fn advance_smart_review(live: &Live) {
         bridge.release_review(event_id);
     }
     inbox.smart_inflight = None;
-}
-
-pub(super) fn review_failure_state(reason: &str) -> Option<&'static str> {
-    Some(match reason {
-        "FAQ_NO_MATCH" | "FAQ_CLARIFY" => "needs_clarification",
-        "CHAT_SKIP" => "skipped",
-        "CHAT_NO_MATERIAL" => "no_material",
-        "CHAT_INVALID_JSON" => "invalid_json",
-        "CHAT_INVALID_FIELDS" => "invalid_fields",
-        "CHAT_INVALID_TEXT" => "invalid_text",
-        "CHAT_BUSINESS_DISABLED" | "CHAT_INVALID_REFERENCE" => "invalid_reference",
-        "CHAT_INVALID_RESPONSE" | "CHAT_EMPTY_CONTENT" | "LLM_ANSWER_TRUNCATED" => "invalid_response",
-        "REPLY_RULE_BLOCKED" => "reply_blocked",
-        "BRIDGE_COMMENT_STALE" | "LIVE_REVIEW_STALE" | "BUSY" => return None,
-        _ => "needs_human",
-    })
 }
 
 /// Stage the configured refusal line as an auto-speakable candidate when the

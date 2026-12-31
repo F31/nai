@@ -2559,6 +2559,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nai-composer"
+version = "0.1.0"
+dependencies = [
+ "nai-contracts",
+ "nai-studio",
+ "serde",
+]
+
+[[package]]
 name = "nai-contracts"
 version = "0.1.0"
 dependencies = [
@@ -2702,6 +2711,7 @@ dependencies = [
  "nai-audio-cpal",
  "nai-avatar-2d",
  "nai-avatar-files",
+ "nai-composer",
  "nai-contracts",
  "nai-foundation-sqlite",
  "nai-kernel",

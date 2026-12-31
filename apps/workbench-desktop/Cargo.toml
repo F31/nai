@@ -12,6 +12,7 @@ path="src/bin/workbench.rs"
 [dependencies]
 nai-contracts={path="../../crates/nai-contracts"}
 nai-studio={path="../../crates/nai-studio"}
+nai-composer={path="../../crates/nai-composer"}
 prost="=0.14.4"
 httparse="=1.10.1"
 socket2="=0.6.5"

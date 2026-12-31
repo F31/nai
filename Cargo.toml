@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 exclude = ["apps/workbench-desktop"]
-members = ["crates/nai-avatar-files", "crates/nai-live", "apps/human-mic-worker", "adapters/audio-cpal", "adapters/shared-memory", "apps/public-output-keeper", "apps/audition-worker", "adapters/llm-openai", "adapters/storage-sqlite", "crates/nai-workbench-host", "apps/workbench-engine", "crates/nai-runtime-core", "plugins/avatar-2d", "crates/nai-contracts", "crates/nai-kernel", "crates/nai-plugin-sdk", "crates/nai-media-core", "crates/nai-studio", "xtask"]
-default-members = ["adapters/shared-memory", "plugins/avatar-2d", "apps/workbench-engine", "apps/public-output-keeper", "apps/audition-worker", "apps/human-mic-worker", "adapters/storage-sqlite", "adapters/llm-openai", "adapters/audio-cpal", "crates/nai-contracts", "crates/nai-runtime-core", "crates/nai-media-core", "crates/nai-avatar-files", "crates/nai-workbench-host", "crates/nai-live", "crates/nai-kernel", "crates/nai-plugin-sdk", "crates/nai-studio", "xtask"]
+members = ["crates/nai-avatar-files", "crates/nai-live", "apps/human-mic-worker", "adapters/audio-cpal", "adapters/shared-memory", "apps/public-output-keeper", "apps/audition-worker", "adapters/llm-openai", "adapters/storage-sqlite", "crates/nai-workbench-host", "apps/workbench-engine", "crates/nai-runtime-core", "plugins/avatar-2d", "crates/nai-contracts", "crates/nai-kernel", "crates/nai-plugin-sdk", "crates/nai-media-core", "crates/nai-composer", "crates/nai-studio", "xtask"]
+default-members = ["adapters/shared-memory", "plugins/avatar-2d", "apps/workbench-engine", "apps/public-output-keeper", "apps/audition-worker", "apps/human-mic-worker", "adapters/storage-sqlite", "adapters/llm-openai", "adapters/audio-cpal", "crates/nai-contracts", "crates/nai-runtime-core", "crates/nai-media-core", "crates/nai-avatar-files", "crates/nai-workbench-host", "crates/nai-live", "crates/nai-kernel", "crates/nai-plugin-sdk", "crates/nai-composer", "crates/nai-studio", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -30,6 +30,7 @@ nai-plugin-sdk = { path = "crates/nai-plugin-sdk" }
 nai-media-core = { path = "crates/nai-media-core" }
 nai-kernel = { path = "crates/nai-kernel" }
 nai-studio = { path = "crates/nai-studio" }
+nai-composer = { path = "crates/nai-composer" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
