@@ -176,8 +176,8 @@ mod tests {
         let outcome = direct(
             SENTENCE,
             |sink| {
-                sink(&vec![1u8; 3000])?;
-                sink(&vec![2u8; 3000])?;
+                sink(&[1u8; 3000])?;
+                sink(&[2u8; 3000])?;
                 Ok(summary(3000))
             },
             &mut |part| {
@@ -197,7 +197,7 @@ mod tests {
         let outcome = direct(
             SENTENCE,
             |sink| {
-                sink(&vec![7u8; 100])?;
+                sink(&[7u8; 100])?;
                 // The provider claims a long clip; only what was forwarded counts.
                 Ok(summary(1_000_000))
             },
@@ -216,8 +216,8 @@ mod tests {
         let outcome = direct(
             SENTENCE,
             |sink| {
-                sink(&vec![1u8; 3000])?;
-                sink(&vec![1u8; 3000])
+                sink(&[1u8; 3000])?;
+                sink(&[1u8; 3000])
             },
             &mut |_| Err(Error::ResourceExhausted),
         );

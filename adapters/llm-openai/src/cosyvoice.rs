@@ -188,12 +188,14 @@ mod tests {
             config("streaming").delivery_mode(),
             Err(Error::InvalidArgument)
         );
-        assert!(serde_json::from_str::<Config>(&format!(
-            r#"{{"endpoint":"http://127.0.0.1:50000/v1","deadline_ms":30000,"max_samples":144000,
-                "provider":{{"audiocpp":{{"model":"cosyvoice3","voice":"","language":"chinese"}}}},
-                "delivery":"block"}}"#
-        ))
-        .is_err());
+        assert!(
+            serde_json::from_str::<Config>(
+                r#"{"endpoint":"http://127.0.0.1:50000/v1","deadline_ms":30000,"max_samples":144000,
+                "provider":{"audiocpp":{"model":"cosyvoice3","voice":"","language":"chinese"}},
+                "delivery":"block"}"#
+            )
+            .is_err()
+        );
     }
 
     #[test]

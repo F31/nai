@@ -86,26 +86,25 @@ fn audiocpp_variant_sends_oneshot_body_and_delivers_pcm() {
 
 #[test]
 fn canonical_rate_and_sample_limits_are_enforced() {
-    for (rate, expected) in [(16_000u32, Error::ProtocolError)] {
-        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/v1", server.server_addr());
-        let worker = std::thread::spawn(move || {
-            let r = server
-                .recv_timeout(Duration::from_secs(4))
-                .unwrap()
-                .unwrap();
-            r.respond(tiny_http::Response::from_data(wav(rate, &[1, 2, 3, 4])))
-                .unwrap();
-        });
-        let result = cosyvoice::stream(
-            &config(url, ""),
-            "test",
-            Operation::model_task(15000).unwrap(),
-            |_| Ok(()),
-        );
-        worker.join().unwrap();
-        assert!(matches!(result, Err(error) if error == expected));
-    }
+    let rate = 16_000u32;
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1", server.server_addr());
+    let worker = std::thread::spawn(move || {
+        let r = server
+            .recv_timeout(Duration::from_secs(4))
+            .unwrap()
+            .unwrap();
+        r.respond(tiny_http::Response::from_data(wav(rate, &[1, 2, 3, 4])))
+            .unwrap();
+    });
+    let result = cosyvoice::stream(
+        &config(url, ""),
+        "test",
+        Operation::model_task(15000).unwrap(),
+        |_| Ok(()),
+    );
+    worker.join().unwrap();
+    assert!(matches!(result, Err(Error::ProtocolError)));
     let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1", server.server_addr());
     let worker = std::thread::spawn(move || {

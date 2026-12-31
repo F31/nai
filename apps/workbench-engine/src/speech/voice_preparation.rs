@@ -24,7 +24,9 @@ pub fn prepare(
     cosyvoice::wait_idle(config, operation.clone())?;
     // Warmup owns its own counter, so it counts the requests it really issued:
     // a collapsed clip is synthesised again, which is one more model call than
-    // the single silent delivery this used to be.
+    // the single silent delivery this used to be. Its sink discards every
+    // sample, so `delivery` (which only decides when a live sink may be fed)
+    // cannot change what warmup does; the sentence-verified rule stays.
     let (summary, _) = crate::speech::tts::verified(text, &operation, |operation| {
         *attempts += 1;
         discard(

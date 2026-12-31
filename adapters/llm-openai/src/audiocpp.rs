@@ -259,7 +259,7 @@ mod tests {
         // 0.5s tone + 50 ms pad on each side.
         assert_eq!(samples.len(), 12000 + 2400);
         assert!(samples.iter().all(|v| v.saturating_abs() <= 5000));
-        assert!(samples.iter().any(|v| *v == 5000));
+        assert!(samples.contains(&5000));
     }
 
     #[test]
