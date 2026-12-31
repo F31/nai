@@ -9,12 +9,15 @@ use nai_contracts::workbench::WorkbenchError as Error;
 use nai_llm_openai::cosyvoice::{self, Config, Summary};
 use nai_runtime_core::foundation::Operation;
 
-/// A single attempt delivered a usable clip in 3 of 10 measured runs, and three
-/// attempts in 6 of 10, so a collapse says little about the next try. The cheap
-/// case is the collapse itself - it stops early, in about two seconds - so the
-/// ceiling is five attempts, which is about four in five if the attempts are
-/// independent. `Operation::check` still owns the deadline, so a slow sequence
-/// ends as `DeadlineExceeded` rather than running on.
+/// Retry ceiling for transient synthesis collapses. The original 3/10 single-attempt
+/// measurement described an earlier provider; on the current local CosyVoice3 the
+/// output is deterministic per text, so very short texts (e.g. `好`, `不`, `哈哈`)
+/// collapse on every attempt and five tries cannot recover them. The ceiling is kept
+/// as-is so a genuinely transient provider can still recover, while
+/// `verify_duration` never lets a near-silent clip pass as spoken; diagnose a
+/// specific reply with `scripts/diagnose-tts-collapse.mjs --text "<reply>" --attempts 5`.
+/// `Operation::check` still owns the deadline, so a slow sequence ends as
+/// `DeadlineExceeded` rather than running on.
 pub const MAX_ATTEMPTS: u32 = 5;
 
 /// The adapter's own chunk size. A buffered attempt reaches the sink with the

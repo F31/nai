@@ -63,7 +63,8 @@ provider 确定性 → 5 次结果完全相同 → 2.7–5.3 s 后仍 WORKBENCH_
 ## 5. 验证与未变项
 
 - 诊断脚本：`node scripts/diagnose-tts-collapse.mjs`（13 条 × 3 次）、`--text "好" --text "晚上好呀" --attempts 5`、参数边界 `--attempts 0` 拒绝，均按预期运行；只读调用本机 TTS，不写数据根、不写 registry。
-- 未改：生产代码、`MAX_ATTEMPTS`、时长下界、操作员配置与策略修订、旧根 `nai.db`、命令面、权限表、proto、前端与 34 ACC 判据/状态（保持 `3 passed / 1 blocked / 30 pending`）。
+- 未改：生产行为、`MAX_ATTEMPTS`、时长下界、操作员配置与策略修订、旧根 `nai.db`、命令面、权限表、proto、前端与 34 ACC 判据/状态（保持 `3 passed / 1 blocked / 30 pending`）。
+- 注释口径对齐（后续提交）：`apps/workbench-engine/src/speech/tts.rs` 中 `MAX_ATTEMPTS` 的旧注释仍记「单次 3/10 可用、5 次约 4/5」，与本轮实测冲突，已改写为「更早期 provider 的历史测量；当前本机 CosyVoice3 对同文本确定性输出，极短文本 5 次必塌缩；保留重试上限供真正瞬时故障恢复，并指向 `diagnose-tts-collapse.mjs`」。零行为改动，`cargo clippy -p nai-workbench-engine --lib -- -D warnings` 0 警告、架构守卫通过。
 - 残余待定不变：CR-003/004 规格裁定；CR-006（`stop` 后桥重开偶发异常）未复现；`ACC-V561-TTS-02` 待操作员试听 5 段 WAV；30 项 ACC 与 4 个活动实施包待真实平台场次。
 - **CI 回填（2026-12-31）**：提交 `d980f54` 触发的 run `52877528156` 双平台 `completed/success`（Ubuntu `01:18:34Z→01:29:42Z`、Windows `01:18:34Z→01:46:55Z`，各 24 步无失败步骤）；上一轮因匿名 API 配额未能确认，此处按实测读数补齐。
 
