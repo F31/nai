@@ -1,0 +1,203 @@
+# Rust 优先的模块化重构规划（对照 V6.1 完整设计方案）
+
+日期：2026-12-31　·　状态：Proposal（待评审；建议以新 ADR 0213 固化后再动代码）
+依据：[V6.1 完整设计方案](../nai-V6.1-Harness自主直播智能体与数字人平台完整设计方案.md) §11–14、[ADR 0212](../adr/0212-deversioning-code-identity-and-module-layout.md)、[去版本化与模块化规划](studio-deversioning-and-modularity-plan.md)、[工程台账](../../project-engineering-file.md)
+
+**目标**　在已完成的去版本化与 34 项 ACC 判据之上，按模块化、组件化、轻量化原则，把系统收敛为「Tauri 2 薄壳 + 单一 Rust 应用装配层 + 纯领域内核 + 端口化适配器 + 可替换推理后端」，最大限度消除 Python 在生产链中的存在，**不考虑向前兼容**（历史面只读、34 ACC 状态与判据不变）。
+
+---
+
+## 1. 结论摘要
+
+功能面已按设计方案 P0–P8 落地，但**工程结构与设计方案 §11.1 存在三处结构性偏差**，且都是长期可维护性、实时性与纯 Rust 化的主要障碍：
+
+| 编号 | 偏差 | 代码级实证 | 影响 |
+|---|---|---|---|
+| G1 | 桌面壳仍是事实上的应用装配与业务编排中心 | `apps/workbench-desktop/src` **11,956 行 / 21 文件**，承载全部 **38 个 `#[tauri::command]`**；`inbox_runtime.rs` 单文件 **2,616 行、22 个业务结构体**；`workbench.rs` **1,273 行**持有 `Live` 的 9 把 Mutex；两文件合计 **56 处锁调用** | 直接违背 §11.1「统一组合入口，迁出桌面文件中的业务分支」「Live Director 不直接持有 Tauri 状态」；业务无法脱离桌面进程复用，窗口/IPC 与实时调度共锁域 |
+| G2 | Python 只存在于数字人视频链，但已渗入 Rust 配置与设置 | 纯语音链零 Python；视频链必经 `flashhead_stream_worker.py`(171)、`flashhead_resident_worker.py`(158)、`avatar_mapping_reader.py`(49)、约 10 个 `avatar_*.py` 模块与 9 个 `_pb2.py`；`avatar/worker.rs::Config` 持有 `python: PathBuf`，`setup.rs`/`visual_settings/mod.rs` 扫描 venv 与 `.py` 文件名 | 违背依赖倒置与「可替换后端」；Python 解释器、PYTHONPATH、shared_memory 实现细节成为 Rust 领域/装配代码的编译期与运行期约束 |
+| G3 | 层级倒置与冗余并行实现 | `crates/nai-studio`（领域）→ `crates/nai-workbench-host`（宿主）`trial/mod.rs`、`faq/drill.rs`；桌面直连 5 个底层 crate；`apps/output-keeper` 3,434 行零宿主拉起；`nai-plugin-sdk` 1,823 + `avatar-2d` 675 行零生产 `use`；10 个零调用诊断 bin；双 `Cargo.lock` | 领域纯性受损、组合入口缺位、编译与审计成本虚高 |
+
+**重要肯定**：`adapters/storage-sqlite → nai-studio` 并非违规，而是**正确的依赖倒置**——端口 `*Store` 定义在领域层，SQLite 实现在适配器层（`adapters/storage-sqlite/src/studio.rs` 文件头已注明）。媒体实时路径也符合 §11.1「音频与帧不经 JSON/Base64」：`base64` 仅用于试听片段返回与肖像预览图，不在设备播放帧环路。这两处应保留，不作为重构对象。
+
+---
+
+## 2. 设计方案 §11.1 要求矩阵
+
+| §11.1 层 | 设计要求 | 现状 | 差距 |
+|---|---|---|---|
+| 工作台 UI | 展示状态快照、编辑草稿、下发意图；不持有播放许可；窗口最小化不影响调度 | React 19 + TS 47 文件，Tauri 2.12 `invoke` 38 命令；状态快照与意图分离 | 基本符合；但 38 命令背后是桌面 Rust 内联业务，而非纯转发 |
+| Rust 应用装配 | **统一组合入口，迁出桌面文件中的业务分支，逐个替换，任一时刻只有一个调度者** | 无独立装配 crate；`workbench.rs` + `inbox_runtime.rs` + `commands/` + `setup.rs` 分担装配与业务；`LiveDirector` 被桌面直接驱动 | **核心缺口 G1** |
+| Live Director | 纯状态机、单调时钟、虚拟时钟可重放、不持有 GPU/DB/Tauri 状态 | `nai-studio::live_director` 已为纯状态机；但其调用方与队列/时钟/回执结算留在桌面 | 内核合格，**驱动层错位** |
+| Harness 服务 | 记忆筛选、上下文装配、工具白名单、输出检查、预算与 deadline | `faq/semantic.rs`、`storytelling_skill`、`seven_domain_memory`、`unattended_safety` 分散在桌面与 studio | 语义与预算逻辑部分留在桌面 `faq/semantic.rs`，需下沉 |
+| 平台与提供方适配 | 不互相直接依赖，能力缺失显式标记 | `adapters/llm-openai`、`audio-cpal`、`storage-sqlite`、`nai-studio::danmaku_bridge` 各自独立 | 符合 |
+| 媒体控制与执行 | 控制与通道分离，音频与帧不经 JSON/Base64 | `workbench-engine` 6 域目录 + `public-output-keeper`，原始 PCM/帧走独立进程与共享内存 | 符合；Python worker 仍参与视频像素生产（G2） |
+| 本机存储 | 单数据根、文件引用、原子提交、访问受控 | `workbench_store.rs` + `studio.rs` 端口实现 | 符合 |
+| 运行约束 | **FlashHead 保持隔离的 Python/PyTorch worker，audiocpp 仍是独立服务；纯语音不加载视频模型** | 与设计方案一致；本规划在此基础上进一步提出 Rust 化演进（见 §5） | 设计方案允许 Python 隔离 worker；用户新要求是**在更高层次上取代它**，需以新 ADR 修订 §11.1 |
+
+---
+
+## 3. 代码级审计发现
+
+### 3.1 桌面壳承载了四个不同职责（G1）
+
+`apps/workbench-desktop/src/bin/` 当前职责混装：
+
+- **IPC 适配**：38 个 `#[tauri::command]`，其中 `workbench.rs` 37 个、`inbox_runtime.rs` 1 个；`commands/{domain,runtime}.rs` 1,619 行已开始拆分但仍是 Tauri 处理器。
+- **场次装配与状态机**：`Live`（9 把 Mutex：`controller`、`data`、`importing`、`trial`、`recording`、`live_inbox`、`error`、`drill`）+ `SelectedSession`。
+- **实时业务编排**：`inbox_runtime.rs` 2,616 行，包含 `LiveInbox`、`ProgramCursor`、`StoryCursor`、`Narration`、`ConversationPreferences`、`PolicyRevisions`、`LiveReview`、`LiveInboxAction`、`InboxClock` 等 22 个结构体，覆盖导演许可、句边界插播、语义审核队列、自动社交、回执结算、时钟唤醒与试听追踪。
+- **环境与设备探测**：`setup.rs` 645 行（含 Python venv 探测与 worker 资产校验）、`visual_settings/mod.rs`、`tts_settings/mod.rs`。
+
+台账记载的「阶段 4 桌面壳 1,224 行」仅统计 `workbench.rs` 主入口，未包含 `inbox_runtime.rs`、`commands/`、`setup.rs` 等约 **10,700 行**。按设计方案口径，桌面壳应退化为 IPC 与快照投递，业务分支全部迁出。
+
+### 3.2 依赖方向的三处问题（G3）
+
+当前真实依赖图（节选）：
+
+```text
+apps/workbench-desktop ──> 14 crates（含 nai-audio-cpal / nai-foundation-sqlite /
+                           nai-llm-openai / nai-avatar-2d / nai-plugin-sdk 直连）
+        │
+        ├──> nai-studio ──> nai-workbench-host   ← 领域层依赖宿主（层级倒置）
+        │        ▲
+        │        └── implements *Store ── adapters/storage-sqlite  ← 正确 DIP
+        └──> nai-workbench-engine / nai-workbench-host
+```
+
+1. **`nai-studio → nai-workbench-host`**：`crates/nai-studio/src/trial/mod.rs` 直接 `use nai_workbench_host::audition_supervisor::Controller` 并构造实例；`faq/drill.rs` 依赖 `live_supervisor::AutomaticReplyTicket`。领域层不应知道进程宿主的具体类型，应在 `nai-studio` 或 `nai-contracts` 定义 `PlaybackSupervisor` / `ReplyTicketIssuer` 端口，由 `nai-workbench-host` 实现并注入。
+2. **桌面直连底层适配器**：`faq/semantic.rs` 直接调用 `nai_llm_openai::{run, credential, vault}`；`commands/runtime.rs` 直接调 `nai_audio_cpal::microphone`；`tts_settings`/`setup` 直接依赖 `nai_llm_openai::cosyvoice::ProviderSpec`。应收敛至装配层，桌面只经命令服务访问。
+3. **工作区双份清单**：`apps/workbench-desktop` 被 `exclude` 出根 workspace，导致独立 `Cargo.lock`、独立 `[profile.dev.package.*]` 镜像、`build.rs` 生成 manifest 与权限/前端命令字面量四份手写面同步。
+
+### 3.3 Python 混入的精确边界（G2）
+
+按「是否在生产运行路径」分级：
+
+| 级别 | 内容 | 规模 | 去向 |
+|---|---|---|---|
+| **生产视频链（必需）** | `scripts/flashhead_stream_worker.py`、`flashhead_resident_worker.py`、`avatar_mapping_reader.py`，及其 import 的 `avatar_*.py` 业务模块（约 10 个）、`packages/contracts-python/` 9 个 `_pb2.py` | worker 378 行 + reader 49 行 + 模块若干 + 9 pb2 | R1 去协议层 → R2 用 Rust 推理后端取代 |
+| **生产 Rust 侧的 Python 耦合** | `apps/workbench-engine/src/avatar/{worker,process,stream,frames}.rs` 的 `python: PathBuf`、`.py` 脚本名校验、`PYTHONPATH`；`setup.rs::python_executable`、`visual_settings/mod.rs` | 4 个引擎模块 + 2 个桌面模块 | R1 以 `BackendSpec` 枚举替换，运行时不再扫描解释器 |
+| **测试/取证链** | `tests/acceptance/avatar_stream_pipe_child.py`、`avatar_stream_roundtrip.py`、若干 `tests/avatar_*_test.py`；CI `foundation.yml` 现场建 `.nai-python` 并装 numpy/protobuf | 92 个 `.py` 中约 12 个活跃 | 随 R2 收敛为 Rust 侧测试；CI 环境步骤下线 |
+| **离线研究/历史面** | 其余 `scripts/*.py` 与 `scripts/` 目录 | 1.7 MB 脚本目录 | 按 ADR 0212 历史面只读归档，不计入代码面 |
+
+**诚实边界**：设计方案 §11.1 明确「FlashHead 保持隔离的 Python/PyTorch worker」，且本机 `ACC-V561-SETUP-01` 因内存前提（6.24 GiB < 约 16 GiB）处于 blocked，无法在当前机器验证 GPU 模型替换。因此 R2 必须给出「模型可导出 → Rust 推理」与「自定义 PyTorch 算子不可导出 → 保留隔离 worker 并以 ADR 记例外」两条真实路径，不宣称已全量去 Python。
+
+### 3.4 轻量化清单（不考虑向前兼容）
+
+| 资产 | 规模 | 建议 | 依据 |
+|---|---|---|---|
+| `apps/output-keeper` | 3,434 行、7 文件（`frame_slots/*`、`timeline/*`、minifb） | 退役；共享帧环路全为 `#[cfg(target_os="linux")]`，生产走 `public-output-keeper` | 零宿主拉起（ADR 0212 §4 曾保留，建议新 ADR 修订） |
+| `nai-plugin-sdk` + `plugins/avatar-2d` | 1,823 + 675 行 | 退役或以 Rust-native 后端端口取代 | 桌面已声明依赖但生产零 `use`；SDK 仅被退役中的 `output-keeper` 引用 |
+| 10 个零调用诊断 bin | 见 `apps/workbench-engine/Cargo.toml` 显式 `[[bin]]` | 收敛为单一 `nai-diag <subcommand>`，或按现场工具箱单列发布包、退出 CI 默认构建 | ADR 0212 §4 已裁定保留为显式二进制；修订需新 ADR |
+| 双 `Cargo.lock` / profile 镜像 | 桌面 exclude | 合并进根 workspace，统一 `default-members` 与 dev profile | 消除重复维护 |
+| 38 命令四清单 | `generate_handler!`、`build.rs` manifest、`permissions/workbench.toml`、TS 字面量 | 由 `schemas/workbench/commands.json` 宏/代码生成其余三面，架构守卫保留判据 | 保持「UI 调用 ⊆ 已注册 = 已授权」单点真源 |
+
+---
+
+## 4. 目标架构
+
+### 4.1 分层与依赖方向（严格单向）
+
+```text
+apps/workbench-desktop (Tauri 2 薄壳，React 19/TS UI)
+   │  仅 IPC 转发 / 权限 / 窗口 / 状态快照，< 1,500 行
+   ▼
+crates/nai-composer  [新增：唯一应用装配与场次编排]
+   │  session / inbox / director_driver / supervision / checkpoint
+   │  单写者事件循环；不依赖 tauri、rusqlite、任何具体模型 SDK
+   ├──> crates/nai-studio（纯领域状态机 + 端口 Trait）
+   │       ▲ implements
+   │       └── adapters/*、crates/nai-workbench-host
+   └──> crates/nai-contracts（DTO 与稳定身份）
+```
+
+### 4.2 端口清单（依赖倒置落地）
+
+| 端口（定义位置） | 实现 | 取代的直连 |
+|---|---|---|
+| `TextGeneration` / `SpeechSynthesis` / `CredentialVault`（`nai-studio` 或 `nai-contracts`） | `adapters/llm-openai` | `faq/semantic.rs` → `nai_llm_openai::*` |
+| `PlaybackReceiptSink` / `AudioCapture`（`nai-studio`） | `adapters/audio-cpal`、`apps/public-output-keeper` | `commands/runtime.rs` → `nai_audio_cpal::*` |
+| `*Store`（已存在，`nai-studio`） | `adapters/storage-sqlite` | 保持现状（正确 DIP） |
+| `PlaybackSupervisor` / `ReplyTicketIssuer`（`nai-studio`） | `crates/nai-workbench-host` | `trial/mod.rs`、`faq/drill.rs` → `nai_workbench_host::*` |
+| `AvatarInferenceBackend`（`nai-studio` 或 `nai-composer`） | `NativeRustBackend`（目标）/ `IsolatedWorkerBackend`（过渡） | `avatar/worker.rs` 的 `python: PathBuf` + `.py` 文件名 |
+
+### 4.3 `nai-composer` 的单一职责与迁移来源
+
+| Composer 子模块 | 迁入来源 | 职责 |
+|---|---|---|
+| `session` | `workbench.rs::Live` / `SelectedSession` | 场次快照、冻结配置、硬截止、锁序与代次；单写者状态 |
+| `director_driver` | `inbox_runtime.rs::director_request` / `commit_program_receipt` / `commit_story_receipt` | 驱动 `LiveDirector`，按单调时钟与设备回执推进，不直接持有媒体 |
+| `inbox` | `inbox_runtime.rs::LiveInbox`、`dispatch_review`、`live_inbox_action`、自动社交与合并窗口 | 事件校验、去重、优先级、饥饿保护、过期清理 |
+| `supervision` | `setup.rs`、`unattended_safety` 装配部分 | 开播准入、故障注入、降级、P0 独立静音路径 |
+| `checkpoint` | `playback_checkpoint` 调用点与 `session_evidence` 装配 | 原子结算与不确定区间，崩溃后只展示断点、不自行恢复公开输出 |
+
+Composer 可在**无 Tauri、无窗口、无 UI** 的 CLI 或多场次压测器中直接驱动同一套场次调度——这是复用性的核心收益，也直接服务 30 分钟 / 2 小时 / 4–8 小时真实长稳取证。
+
+---
+
+## 5. 去 Python 化路线（R1 → R2 → R3）
+
+### R1：协议与控制面 Rust 化（不改模型权重，风险低、收益确定）
+
+1. **`avatar_mapping_reader.py`（49 行）→ Rust 读取器**：把 `multiprocessing.shared_memory` 的固定映射布局与读取协议迁至 `crates/nai-media-core` 或 `apps/workbench-engine/src/avatar/frames.rs`；消除 Python 解释器作为共享内存 reader 的必要性。
+2. **HMAC 签名与 protobuf 信封统一**：`flashhead_*_worker.py` 中的 `hmac.digest(token, SerializeToString(deterministic=True), 'sha256')` 与长度前缀封包（`<I` + payload）与 Rust 侧 `nai-workbench-engine/src/avatar/{stream,worker}.rs` 合并为同一份 Rust 编解码组件；Python worker 退化为「只接收已签名控制、只返回推理帧」的薄适配层。
+3. **`BackendSpec` 替换 `python: PathBuf`**：`avatar/worker.rs::Config` 与桌面 `setup.rs` / `visual_settings/mod.rs` 不再持有或扫描 `python.exe` 与 `.py` 文件名，改为 `enum BackendSpec { NativeRust { model, device }, IsolatedWorker { exe, args } }`；纯语音模式直接不入视频后端分支。
+
+**R1 判据**：Rust 配置与设置代码中零 `.py` / `python` 路径字段；`avatar_mapping_reader.py` 删除；现有 `p3-trial`/`p3-perm`/`p3-llm`/`p3-bridge` 与引擎单测读数不变；数字人短句在隔离 worker 下仍逐帧对齐。
+
+### R2：推理后端 Rust 化（独立大工程，需模型与硬件前提）
+
+1. 将 FlashHead Lite 的推理图导出为 **ONNX 或 TensorRT Engine**（自定义 PyTorch 算子需先 Rust/ CUDA 等价实现或算子替换）。
+2. Rust 侧以 `ort`（CUDA Execution Provider）或 `candle` 在**独立进程**按需加载，继承现有 `env_clear()` 隔离、签名控制通道、HMAC 回执、epoch 拒绝与安全帧语义；纯语音零加载不变。
+3. 以 `HEAD-01`（10 分钟无 OOM，记录 VRAM/RAM/温度/功耗/FPS/首帧/首音）和 `PIPE-01/02`（AV ≤120 ms、1280×720@25fps ≥20 fps、掉帧 <5%）作 A/B 判据，不以局部截图升级结论。
+4. 若模型不可导出，**不伪装去 Python**：以新 ADR 明确记录例外，把 Python 严格限定为「单一可拔除推理后端」，并在 R1 后彻底移除其对控制、协议、共享内存读取和桌面配置的所有渗透。
+
+**R2 判据**：生产链 Python 进程数降为 0（可导出路径）；或保留 1 个隔离推理进程且 Rust 侧零 Python 配置耦合（例外路径）。
+
+### R3：资产与 CI 面收敛
+
+R2 完成后删除 `packages/contracts-python/` 9 个 `_pb2.py`、`@nai/contracts` 之外的跨语言 Python 契约，并从 `.github/workflows/foundation.yml` 下线 `.nai-python` venv 创建与 Python 跨语言用例；`scripts/` 仅保留生产链必需脚本与按 ADR 0212 只读归档的历史面。
+
+---
+
+## 6. 架构守卫补强（可执行判据）
+
+在 `scripts/check-workbench-architecture.mjs` 与 `tests/acceptance/workbench-architecture.test.cjs` 中新增四条静态规则，按阶段开启：
+
+1. **领域纯性**：`crates/nai-studio` 禁止直接 `use nai_workbench_host::*`（S2 起）。
+2. **桌面薄壳**：`apps/workbench-desktop/src` 禁止直接 `use nai_audio_cpal / nai_llm_openai / nai_foundation_sqlite / nai_avatar_2d / nai_plugin_sdk`（S2 起）；桌面 `#[tauri::command]` 处理器只允许调用 `nai_composer` 接口（S1 起）。
+3. **去 Python 化**：`apps/workbench-engine/src/avatar/*`、`apps/workbench-desktop/src/bin/*` 禁止出现 `python:` 配置字段、`.py` 脚本字面量与 `python_executable`（R1 起，例外清单只减不增）。
+4. **装配唯一性**：`generate_handler!` 命令数 = `schemas/workbench/commands.json` 命令数，且只允许一处 `LiveDirector::new` 构造点（S1 起）。
+
+所有规则沿用现有「历史面只读、代码面零容忍 + 显式例外」范式，不新增第二套守卫框架。
+
+---
+
+## 7. 分阶段路线图与判据
+
+| 阶段 | 动作 | 退出判据（可验证） | 不变量 |
+|---|---|---|---|
+| **S0 架构冻结** | 新立 ADR 0213，明确修订 ADR 0212 §4 与设计方案 §11.1；登记端口清单与退役清单 | ADR 通过评审；守卫新增规则先以红线测试入库 | 34 ACC `3/1/30` 不变；历史面只读 |
+| **S1 抽 Composer** | 新建 `crates/nai-composer`，迁出 `inbox_runtime.rs` 与 `workbench.rs` 业务分支；38 命令改纯转发 | 桌面壳 <1,500 行；Composer 零 `tauri` 依赖；桌面单测 77、studio 112、引擎 150、验收 98 与 `p3-*` 真机读数不变 | 单一播放许可、P0 静音不等待普通锁 |
+| **S2 依赖倒置收口** | studio 端口化去 host；桌面去 5 个底层 crate 直连；合并 workspace 与双 lock | `nai-studio` 零 `nai_workbench_host` 引用；单 `Cargo.lock`；契约/平台 306、OpenSpec 207、文档链接 22 全绿 | proto 包名、命令面、权限表、数据根不变 |
+| **S3 R1 协议去 Python** | Rust shared-memory reader + 统一签名信封 + `BackendSpec` | Rust 配置零 `.py`/`python`；`avatar_mapping_reader.py` 删除；真机短句帧/采样对齐 | 数字人隔离进程边界与 `env_clear()` 不变 |
+| **S4 R2 推理 Rust 化** | FlashHead 导出 ONNX/TRT + `ort`/`candle` 独立进程 | 生产 Python 进程 = 0，或 ADR 例外保留 1 个隔离推理进程；HEAD-01/PIPE 实测对标 | 纯语音零视频模型加载；audiocpp 独立服务不变 |
+| **S5 轻量化退役** | 退役 `output-keeper`、插件 SDK、`avatar-2d`；诊断 bin 收敛；命令面代码生成 | 二进制与 crate 数下降；CI 时长下降；凭据扫描、clippy `-D warnings`、架构守卫全绿 | 不触碰 342 归档变更、816 报告、`tests/legacy` 与生成契约 |
+| **S6 证据放行** | 以无 UI Composer 驱动 30 分钟混合场、2 小时干预、4–8 小时长稳 | 7 个活动实施包未勾项与 30 项 ACC 按 T/E/U 落证；7 条硬性否决项零发生 | 不以单测或合成链升级 ACC |
+
+---
+
+## 8. 风险、裁定项与不变量
+
+**技术风险**
+- S1 锁序迁移：`Live` 的 9 把 Mutex 与 56 处锁调用必须先梳理锁序（现有 `trial → inbox` 等规则），改为单写者事件循环后逐场回归；不可在迁移中放宽 `TRIAL_ACTIVE`/`LIVE_VOICE_ACTIVE` 守卫。
+- S4 数值等价：ONNX/TRT 转换可能改变口型与时序，必须用 `HEAD-02` 30 分钟盲评与 `PIPE-01/02` 实测对比，不能仅凭帧率宣称等价。
+- 硬件前提：`ACC-V561-SETUP-01` 仍受目标机内存约束，S4 的真实性能验收需先补齐约 16 GiB 提交前提。
+
+**需操作员裁定**
+1. 是否批准新 ADR 0213 修订 ADR 0212 §4（退役 `output-keeper`、插件系统，收敛 10 个诊断 bin）。
+2. FlashHead 模型是否具备 ONNX/TensorRT 导出条件，或是否接受「R1 完成后保留 1 个隔离 Python 推理后端」的例外路线。
+3. S0–S5 与真实平台场次（S6）的排期先后：建议先 S1/S2（架构收益最大、零硬件前提），再 S3，最后视模型条件推进 S4。
+
+**全程不变量**
+- 不改 34 ACC 判据与状态（`3 passed / 1 blocked / 30 pending`），不伪造 CI、真机或试听证据。
+- 不修改操作员模型配置、旧根 `nai.db`、命令面、权限表、proto 与前端契约；历史面（`docs/`、`openspec/`、`tests/legacy/`）只读。
+- 不考虑向前兼容：删除与重命名一步到位，不留 shim、兼容开关或双路径并行。

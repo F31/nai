@@ -196,6 +196,8 @@
 
 8. 2026-12-31 全库孤岛/遗弃代码审计与清理：删除 23 个零引用脚本与 11 个零引用 SQL（`git rm` 34 文件）；清理 17 个文件中 20 处纯注释旧版本自称，**保留** registry baseline、OBS 窗口标题握手、`sinceBaseline` 元数据等 V5.6.1 稳定身份；架构守卫补强为同时拦截连写 `v561` 与点号 `V5.6.1` 自称，合法身份登记显式例外并补自测；清理 171 MB 本地未跟踪缓存（`.nai-v561-python`、`.nai-python`、`graphify-out`、`.archify`、`.codegraph`），保留 `codegraph.json` 工具配置。门控读数：架构守卫通过（38 命令 / 490 历史路径）、ACC 34（3/1/30）不变、契约+平台 306/306、验收 96 pass/3 skip（跨语言解释器未设）、OpenSpec 207/0、文档链接 22/22、凭据扫描 4,009 文件 0 诊断、引擎 clippy 0 警告；本机 symlink 单测仍受 `Os code 1314` 环境限制。插件系统 / 诊断 bin 去留待单独裁定。
 
+9. 2026-12-31 对照 V6.1 完整设计方案完成 Rust 优先模块化重构规划（Proposal，待评审，未动生产代码）：识别三处结构性偏差——桌面壳 11,956 行/38 命令承载业务编排（`inbox_runtime.rs` 2,616 行、22 结构体、56 处锁调用）、`nai-studio` 反向依赖 `nai-workbench-host`、Python 仅存于 FlashHead 视频链却写入 `avatar/worker.rs::Config` 与桌面设置；明确 `adapters/storage-sqlite -> nai-studio` 是正确的 `*Store` 端口倒置且媒体路径零 Base64。目标架构为 Tauri 2 薄壳 <1,500 行 + 新增 `nai-composer` 单一装配 + 纯领域端口 + Rust 推理后端，分 S0–S6 与 R1–R3 推进，守卫新增领域纯性、桌面薄壳、去 Python 化与装配唯一性判据；34 ACC 保持 3/1/30，历史面只读。详见 `docs/architecture/rust-first-modular-refactor-plan.md`。
+
 ## 约束锚（防漂移）
 - 不切换 V5.6.1 执行基线、不改 34 ACC、无向前兼容、不新增云依赖或第二套内核；安全控制（静音/接管/结束）始终可抢占；仅 `Complete` 提交播放游标与历史。
 - 不伪造界面控件或已应用状态：试算/试读只读、不保存、不播报、不改已应用修订；无后端契约的字段不造假表单、不伪造数据根路径/迁移/改键。

@@ -5693,3 +5693,5 @@ LLM 和 TTS 配置进入同一 SQLite 数据库，LLM 支持多模型和默认�
 - 2026-12-06 已确认 FAQ 接通可视化草稿、发布及 SQLite 修订，Harness 使用已发布资料；知识索引与撤销待实施。见 docs/reports/2026-12-06-v60-faq-publishing.md。
 
 - 2026-12-06 获准抖音同场纯语音验收 01 连接与语音服务预检通过，未收到约定测试评论。见 docs/reports/2026-12-06-v60-same-room-voice-acceptance.md。
+
+- 2026-12-31 对照 V6.1 完整设计方案完成 Rust 优先架构审计与重构规划：定位桌面壳承载业务、领域层依赖宿主、Python 渗入 Rust 视频配置三处结构性偏差，提出薄壳 + `nai-composer` 单一装配 + 端口化适配器 + Rust 推理后端的目标架构与 S0–S6 路线（Proposal，待评审）。见 docs/architecture/rust-first-modular-refactor-plan.md。
