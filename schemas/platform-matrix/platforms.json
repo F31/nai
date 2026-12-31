@@ -159,6 +159,34 @@
       }
     },
     {
+      "id": "worker-frame-mapping",
+      "label": "工作进程帧池只读映射（无子进程）",
+      "basis": "source",
+      "source_files": [
+        "adapters/shared-memory/Cargo.toml",
+        "adapters/shared-memory/src/lib.rs"
+      ],
+      "note": "只读打开数字人工作进程按名字发布的帧池：Windows 走命名文件映射（OpenFileMappingW + 受页对齐节大小校验的视图），Linux 读 /dev/shm；取代原 avatar_mapping_reader.py 复制子进程与其解释器路径配置（ADR 0214）。",
+      "states": {
+        "windows": {
+          "state": "supported"
+        },
+        "linux": {
+          "state": "supported"
+        },
+        "macos": {
+          "state": "explicit-unavailable",
+          "reason": "not_ported_to_target_os"
+        },
+        "ios": {
+          "state": "out-of-scope"
+        },
+        "android": {
+          "state": "out-of-scope"
+        }
+      }
+    },
+    {
       "id": "shared-frame-slots",
       "label": "进程间共享内存帧槽",
       "basis": "source",

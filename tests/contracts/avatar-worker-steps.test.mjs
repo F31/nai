@@ -7,7 +7,7 @@ const schema=JSON.parse(await readFile(new URL('../../schemas/config/avatar-work
 const validate=new Ajv2020({strict:true}).compile(schema);
 const base={python:'E:/python.exe',upstream_dir:'E:/upstream',dependency_dirs:['E:/deps'],
  model_dir:'E:/model',wav2vec_dir:'E:/wav',portrait:'E:/portrait.jpg',portrait_sha256:'a'.repeat(64),
- portrait_authorized:true,mapping_reader:'E:/reader.exe',temp_dir:'E:/tmp',width:512,height:512,
+ portrait_authorized:true,temp_dir:'E:/tmp',width:512,height:512,
  frame_num:41,seed:42,face_ratio:2.8,timeout_ms:45000,maintenance_timeout_ms:240000,warmup_samples:76800};
 test('absent step choice and each supported choice are accepted without mutation',()=>{
  assert.equal(validate(base),true);assert.equal(Object.hasOwn(base,'sample_steps'),false);

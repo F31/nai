@@ -1656,6 +1656,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nai-shared-memory"
+version = "0.1.0"
+
+[[package]]
 name = "nai-studio"
 version = "0.1.0"
 dependencies = [
@@ -1683,6 +1687,7 @@ dependencies = [
  "nai-llm-openai",
  "nai-media-core",
  "nai-runtime-core",
+ "nai-shared-memory",
  "nai-workbench-host",
  "prost",
  "ring",

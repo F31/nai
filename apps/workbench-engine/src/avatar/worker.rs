@@ -31,7 +31,6 @@ pub struct Config {
     pub portrait: PathBuf,
     pub portrait_sha256: String,
     pub portrait_authorized: bool,
-    pub mapping_reader: PathBuf,
     pub temp_dir: PathBuf,
     pub width: u32,
     pub height: u32,
@@ -53,9 +52,8 @@ pub enum SafetensorsBackend {
 }
 impl Config {
     pub fn validate(&self) -> Result<(), Error> {
-        let files = [&self.python, &self.portrait, &self.mapping_reader];
+        let files = [&self.python, &self.portrait];
         if files.iter().any(|p| !p.is_absolute() || !p.is_file())
-            || !crate::avatar::frames::copier_is_runnable(&self.mapping_reader)
             || [
                 &self.upstream_dir,
                 &self.model_dir,
@@ -184,8 +182,6 @@ pub struct Resident {
     pub ready_ms: u64,
     pub warmup: nai_contracts::studio_avatar::WarmupStats,
     portrait: Vec<u8>,
-    mapping_reader: PathBuf,
-    python: PathBuf,
     width: u32,
     height: u32,
     frame_num: u32,
@@ -276,8 +272,6 @@ impl Resident {
             ready_ms: 0,
             warmup: Default::default(),
             portrait,
-            mapping_reader: config.mapping_reader.clone(),
-            python: config.python.clone(),
             width: config.width,
             height: config.height,
             frame_num: config.frame_num,
@@ -398,13 +392,8 @@ impl Resident {
                 Ok(Kind::Frame) if accepted && event.busy => {
                     let result = (|| {
                         let frame = event.frame.ok_or(Error::ProtocolError)?;
-                        let (frame, release) = ingress.read(
-                            frame,
-                            &event.mapping_name,
-                            &self.mapping_reader,
-                            &self.python,
-                            op,
-                        )?;
+                        let (frame, release) =
+                            ingress.read(frame, &event.mapping_name, op)?;
                         op.check()?;
                         accept(frame)?;
                         op.check()?;
@@ -616,8 +605,6 @@ mod tests {
         std::fs::write(&portrait, b"x").unwrap();
         let python = root.join("python");
         std::fs::write(&python, b"x").unwrap();
-        let reader = root.join("avatar_mapping_reader.py");
-        std::fs::write(&reader, b"# copier").unwrap();
         Config {
             safetensors_backend: Default::default(),
             python,
@@ -628,7 +615,6 @@ mod tests {
             portrait: portrait.clone(),
             portrait_sha256: "0".repeat(64),
             portrait_authorized: true,
-            mapping_reader: reader,
             temp_dir: root.to_path_buf(),
             width: 512,
             height: 512,
@@ -639,28 +625,6 @@ mod tests {
             maintenance_timeout_ms: 240000,
             warmup_samples: 76800,
             sample_steps: None,
-        }
-    }
-    #[cfg(windows)]
-    #[test]
-    fn mapping_reader_must_be_a_copier_not_a_placeholder() {
-        let directory = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(directory.path()).unwrap();
-        let base = base_config(&root);
-        assert!(base.validate().is_ok());
-        for name in ["mapping_reader.json", "mapping_reader", "reader.txt"] {
-            let placeholder = root.join(name);
-            std::fs::write(&placeholder, b"{}").unwrap();
-            let mut config = base.clone();
-            config.mapping_reader = placeholder;
-            assert_eq!(config.validate(), Err(Error::InvalidArgument));
-        }
-        for name in ["reader.exe", "reader.py"] {
-            let copier = root.join(name);
-            std::fs::write(&copier, b"{}").unwrap();
-            let mut config = base.clone();
-            config.mapping_reader = copier;
-            assert!(config.validate().is_ok());
         }
     }
     #[test]
@@ -704,8 +668,6 @@ mod tests {
             std::fs::write(&fixture, "import pathlib,time\np=pathlib.Path(__file__).with_name('heartbeat')\nn=0\nwhile True:\n p.write_text(str(n));n+=1;time.sleep(.01)\n").unwrap();
             let portrait = root.join("portrait");
             std::fs::write(&portrait, b"test-only-never-ready").unwrap();
-            let reader = root.join("avatar_mapping_reader.py");
-            std::fs::write(&reader, b"# copier").unwrap();
             let config = Config {
                 safetensors_backend: Default::default(),
                 python: python.clone().into(),
@@ -716,7 +678,6 @@ mod tests {
                 portrait: portrait.clone(),
                 portrait_sha256: "0".repeat(64),
                 portrait_authorized: true,
-                mapping_reader: reader,
                 temp_dir: root.clone(),
                 width: 768,
                 height: 768,

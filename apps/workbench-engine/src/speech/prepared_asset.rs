@@ -897,7 +897,6 @@ pub(crate) mod tests {
             portrait: path.join("portrait.jpg"),
             portrait_sha256: hex(&Sha256::digest(b"original")),
             portrait_authorized: true,
-            mapping_reader: path.join("reader.exe"),
             temp_dir: path.into(),
             width: 768,
             height: 768,

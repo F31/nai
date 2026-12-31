@@ -197,7 +197,6 @@ fn runtime_error(root: Option<&Path>) -> Option<&'static str> {
 fn workers_ready(root: Option<&Path>) -> bool {
     root.is_some_and(|root| {
         root.join("scripts/flashhead_stream_worker.py").is_file()
-            && root.join("scripts/avatar_mapping_reader.py").is_file()
             && root
                 .join("packages/contracts-python/src/generated")
                 .is_dir()

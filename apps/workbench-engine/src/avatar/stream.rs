@@ -433,13 +433,7 @@ impl Resident {
             t.samples,
             t.eos,
         )?;
-        let (frame, release) = t.ingress.read(
-            f,
-            &e.mapping_name,
-            &self.config.mapping_reader,
-            &self.config.python,
-            &t.op,
-        )?;
+        let (frame, release) = t.ingress.read(f, &e.mapping_name, &t.op)?;
         t.op.check()?;
         accept(frame)?;
         t.op.check()?;
@@ -697,7 +691,6 @@ mod tests {
             portrait: "unused".into(),
             portrait_sha256: "08".repeat(32),
             portrait_authorized: true,
-            mapping_reader: "unused".into(),
             temp_dir: "unused".into(),
             width: 768,
             height: 768,

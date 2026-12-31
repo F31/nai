@@ -371,13 +371,6 @@ pub(super) fn default_config_for_portrait(
 
     let avatar_config = data_path(data, "cache/default-avatar.json")?;
     let tts_config = data_path(data, "cache/default-tts.json")?;
-    // The worker publishes frames through Python's shared-memory pool, so the
-    // copier the engine spawns is the script that maps exactly that flavour;
-    // a placeholder file used to sit here and the first frame read failed.
-    let mapping_reader = root.join("scripts/avatar_mapping_reader.py");
-    if !mapping_reader.is_file() {
-        return Err("MAPPING_READER_MISSING".into());
-    }
     let temp_dir = data_path(data, "cache/avatar-temp")?;
     fs::create_dir_all(&temp_dir).map_err(|_| "DEFAULT_WRITE_FAILED")?;
 
@@ -393,7 +386,6 @@ pub(super) fn default_config_for_portrait(
             "portrait": portrait,
             "portrait_sha256": portrait_hash,
             "portrait_authorized": true,
-            "mapping_reader": mapping_reader,
             "temp_dir": temp_dir,
             "width": FRAME_WIDTH,
             "height": FRAME_HEIGHT,

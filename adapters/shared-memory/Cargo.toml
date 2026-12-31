@@ -1,0 +1,15 @@
+[package]
+name="nai-shared-memory"
+version.workspace=true
+edition.workspace=true
+rust-version.workspace=true
+license.workspace=true
+repository.workspace=true
+[package.metadata.nai]
+layer="adapter"
+[dependencies]
+# 全仓唯一不继承 workspace lints 的叶子适配器：命名共享内存只能经操作系统 ABI
+# 打开，手写 FFI 需要 `unsafe`，而 workspace 把 `unsafe_code` 设为 forbid。把这
+# 一处收敛成最小可审计表面，其余 crate 仍然禁止 `unsafe`。
+[lints.clippy]
+all="warn"

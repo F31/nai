@@ -5695,3 +5695,5 @@ LLM 和 TTS 配置进入同一 SQLite 数据库，LLM 支持多模型和默认�
 - 2026-12-06 获准抖音同场纯语音验收 01 连接与语音服务预检通过，未收到约定测试评论。见 docs/reports/2026-12-06-v60-same-room-voice-acceptance.md。
 
 - 2026-12-31 对照 V6.1 完整设计方案完成 Rust 优先架构审计与重构规划：定位桌面壳承载业务、领域层依赖宿主、Python 渗入 Rust 视频配置三处结构性偏差，提出薄壳 + `nai-composer` 单一装配 + 端口化适配器 + Rust 推理后端的目标架构与 S0–S6 路线（Proposal，待评审）。见 docs/architecture/rust-first-modular-refactor-plan.md。
+
+- 2026-12-31 R1 第一刀：数字人帧池改由 Rust 直接读取，删除 `scripts/avatar_mapping_reader.py` 复制子进程与 `mapping_reader` 配置，新增唯一 `unsafe` 叶子适配器 `adapters/shared-memory`，平台矩阵登记 `worker-frame-mapping`；端到端数字人场次未验证。见 docs/reports/2026-12-31-v61-r1-inprocess-frame-mapping.md。

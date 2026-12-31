@@ -13,6 +13,7 @@ nai-kernel.workspace=true
 prost.workspace=true
 nai-runtime-core={path="../../crates/nai-runtime-core"}
 nai-media-core={path="../../crates/nai-media-core"}
+nai-shared-memory={path="../../adapters/shared-memory"}
 nai-foundation-sqlite={path="../../adapters/storage-sqlite"}
 nai-llm-openai={path="../../adapters/llm-openai"}
 serde_json.workspace=true
