@@ -887,12 +887,12 @@ impl Bridge {
 
     #[cfg(test)]
     fn connect_subscription(endpoint: SocketAddr, live: bool) -> Result<Self, &'static str> {
-        Self::connect_subscription_at(None, Some(endpoint), None, live)
+        Self::connect_subscription_at(None, Some(endpoint), None, live, None)
     }
 
     #[cfg(test)]
     fn scan_port_file(port_file: PathBuf, live: bool) -> Result<Self, &'static str> {
-        Self::connect_subscription_at(None, None, Some(port_file), live)
+        Self::connect_subscription_at(None, None, Some(port_file), live, None)
     }
 
     #[cfg(test)]
@@ -901,6 +901,7 @@ impl Bridge {
         fixed: Option<SocketAddr>,
         port_file: Option<PathBuf>,
         live: bool,
+        log: Option<PathBuf>,
     ) -> Result<Self, &'static str> {
         let connection = Arc::new(DirectConnection::default());
         let bridge = Self {
@@ -917,7 +918,7 @@ impl Bridge {
         let inbox = bridge.inbox.clone();
         std::thread::Builder::new()
             .name("nai-danmaku-stream".into())
-            .spawn(move || run_subscription(base_port, fixed, port_file, None, &connection, &inbox, &stop))
+            .spawn(move || run_subscription(base_port, fixed, port_file, log, &connection, &inbox, &stop))
             .map_err(|_| "BRIDGE_BIND_FAILED")?;
         Ok(bridge)
     }
@@ -1333,7 +1334,10 @@ fn event_port(path: Option<&PathBuf>) -> Option<u16> {
     (port > 0).then_some(port)
 }
 
-fn log_line(log: Option<&PathBuf>, message: &str) {
+/// Appends a timestamped line to the bridge diagnostic log, when configured.
+/// Callers record the originating command so an unexpected `start:` line can
+/// be attributed to the exact action that opened the bridge.
+pub fn log_line(log: Option<&PathBuf>, message: &str) {
     let Some(path) = log else { return };
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -2101,6 +2105,54 @@ fn port_file_discovery_reconnects_to_new_port() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn stop_does_not_reopen_subscription_bridge() {
+    let dir = tempfile::tempdir().unwrap();
+    let port_file = dir.path().join(".event_port");
+    let log_path = dir.path().join("danmaku-bridge.log");
+    let first = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    std::fs::write(&port_file, first.local_addr().unwrap().port().to_string()).unwrap();
+    log_line(Some(&log_path), "command: test_start");
+    let bridge = Bridge::connect_subscription_at(
+        None,
+        None,
+        Some(port_file.clone()),
+        true,
+        Some(log_path.clone()),
+    )
+    .unwrap();
+    let (mut sender, _) = first.accept().unwrap();
+    writeln!(sender, "{}", serde_json::json!({"v":1,"id":"chat-stop-probe","platform":"抖音","kind":"Chat",
+        "actor":{"nick":"viewer"},"data":{"content":"首条"}})).unwrap();
+    drop(sender);
+    drop(first);
+    let read_log = || std::fs::read_to_string(&log_path).unwrap_or_default();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !read_log().contains("disconnected port") {
+        assert!(Instant::now() < deadline, "bridge never disconnected: {}", read_log());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // A live port file still pointing at an accepting listener must not revive
+    // the subscription once the bridge is stopped/dropped.
+    let later = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    later.set_nonblocking(true).unwrap();
+    std::fs::write(&port_file, later.local_addr().unwrap().port().to_string()).unwrap();
+    drop(bridge);
+    std::thread::sleep(Duration::from_millis(1200));
+    assert!(
+        matches!(later.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock),
+        "stopped bridge must not reconnect to the port file"
+    );
+    let log = read_log();
+    assert_eq!(log.matches("command: test_start").count(), 1, "unexpected restart: {log}");
+    assert_eq!(
+        log.lines().filter(|line| line.contains(" connected port ")).count(),
+        1,
+        "unexpected reconnect: {log}"
+    );
 }
 
 #[cfg(test)]

@@ -700,10 +700,12 @@ pub(super) async fn trial_control(
             {
                 let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
                 let address = inbox.bridge_address(&live)?;
+                let log = bridge_log(&live);
+                danmaku_bridge::log_line(log.as_ref(), "command: trial_control bridge_start");
                 trial.bridge = Some(danmaku_bridge::Bridge::start_with(
                     address,
                     false,
-                    bridge_log(&live),
+                    log,
                 )?);
             }
         }

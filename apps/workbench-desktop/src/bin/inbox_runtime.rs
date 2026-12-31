@@ -1236,7 +1236,7 @@ pub(super) struct LiveSafetyReceipt {
     pub(super) epoch: u64,
 }
 
-#[derive(Clone, Copy, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum LiveInboxAction {
     Start,
@@ -2114,10 +2114,12 @@ pub(super) fn live_inbox_action(
             {
                 inbox.close();
                 let address = inbox.bridge_address(live)?;
+                let log = bridge_log(live);
+                danmaku_bridge::log_line(log.as_ref(), &format!("command: live_inbox {action:?}"));
                 inbox.bridge = Some(danmaku_bridge::Bridge::start_with(
                     address,
                     true,
-                    bridge_log(live),
+                    log,
                 )?);
             }
             if inbox.voice_mode != voice_mode || inbox.conversation != conversation || inbox.mixed != mixed {
@@ -2151,7 +2153,10 @@ pub(super) fn live_inbox_action(
             }
             inbox.save_bridge_address(live, address.ok_or("BRIDGE_ADDRESS_INVALID")?)?;
         }
-        LiveInboxAction::Stop => inbox.close(),
+        LiveInboxAction::Stop => {
+            danmaku_bridge::log_line(bridge_log(live).as_ref(), "command: live_inbox Stop");
+            inbox.close();
+        }
         LiveInboxAction::Status => {
             inbox.settle_voice();
             inbox.read_gift_policy(live)?;
