@@ -41,12 +41,12 @@ fn avatar_requires_prepared_round_and_binds_review_to_request() {
         social_members: Vec::new(),
         smart_managed: true,
     }, now);
-    let review = inbox.review.as_ref().unwrap();
+    let review = inbox.reviews.current().unwrap();
     assert!(!review.voice_only && review.matches(1, 4, 9, 3, now));
     assert!(!review.matches(1, 4, 10, 3, now));
     assert!(!review.matches(1, 4, 9, 5, now));
     inbox.disable_smart_review();
-    assert!(inbox.review.is_none() && inbox.avatar_binding.is_none());
+    assert!(inbox.reviews.is_empty() && inbox.avatar_binding.is_none());
     assert!(!inbox.auto_speak && !inbox.voice_mode && !inbox.mixed);
 }
 
@@ -433,7 +433,7 @@ fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
     assert!(!advance_auto_social(&live), "must leave the manual gift candidate untouched");
     let disabled_gifts = live_inbox_action(&live, LiveInboxAction::DisableAutoGifts, None, None).unwrap();
     assert!(!disabled_gifts.auto_gifts && disabled_gifts.review.is_some());
-    live.live_inbox.lock().unwrap().review = None;
+    live.live_inbox.lock().unwrap().reviews.clear();
     let join_id = connected.comments[1].event.id;
     let welcome = live_inbox_action(&live, LiveInboxAction::PreviewWelcome, Some(join_id), None).unwrap();
     assert!(welcome.review.as_ref().is_some_and(|review| review.welcome && review.answer.contains("示例")));
@@ -448,7 +448,7 @@ fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
     let disabled_follow = live_inbox_action(&live, LiveInboxAction::DisableAutoFollow, None, None).unwrap();
     assert!(!disabled_follow.auto_follow && disabled_follow.auto_like);
     live_inbox_action(&live, LiveInboxAction::DisableAutoLikes, None, None).unwrap();
-    live.live_inbox.lock().unwrap().review = None;
+    live.live_inbox.lock().unwrap().reviews.clear();
     let enabled = live_inbox_action(&live, LiveInboxAction::EnableSmart, None, None).unwrap();
     assert!(enabled.smart_review && !enabled.auto_speak);
     let snapshot = live_inbox_action(&live, LiveInboxAction::Tick, None, None).unwrap();
@@ -462,11 +462,11 @@ fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
     pump_ready_voice(&live);
     {
         let mut inbox = live.live_inbox.lock().unwrap();
-        assert!(inbox.review.is_some() && inbox.voice.is_none());
+        assert!(inbox.reviews.is_occupied() && inbox.voice.is_none());
         inbox.auto_speak = true;
         inbox.spoken_event = Some((999, ReplyOrigin::Faq));
         dispatch_review(&live, &mut inbox, std::time::Instant::now());
-        assert!(inbox.review.is_some() && inbox.voice.is_none());
+        assert!(inbox.reviews.is_occupied() && inbox.voice.is_none());
         inbox.spoken_event = None;
         inbox.auto_speak = false;
     }
@@ -476,7 +476,7 @@ fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
     assert_eq!(reviewed.queued_reviews, 1);
     assert_eq!(reviewed.review.as_ref().unwrap().answer, "测试答复");
     assert_eq!(serde_json::to_value(&reviewed.comments).unwrap()[3]["state"], "queued_review");
-    live.live_inbox.lock().unwrap().review.as_mut().unwrap().event.expires = std::time::Instant::now();
+    live.live_inbox.lock().unwrap().reviews.current_mut().unwrap().event.expires = std::time::Instant::now();
     let promoted = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
     assert_eq!(promoted.queued_reviews, 0);
     assert_eq!(promoted.review.as_ref().unwrap().answer, "第二条答复");
@@ -511,7 +511,7 @@ fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
     assert!(!candidate.matches(1, 3, 5, 2, now));
     assert!(!candidate.matches(1, 3, 4, 3, now));
     assert!(!candidate.matches(1, 3, 4, 2, candidate.event.expires));
-    live.live_inbox.lock().unwrap().review = Some(candidate);
+    live.live_inbox.lock().unwrap().reviews.set(candidate);
     live.live_inbox.lock().unwrap().voice_mode = true;
     assert_eq!(
         live_action(&live, |_| panic!("AV callback must not run")),
@@ -543,7 +543,7 @@ fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
     assert_eq!(full.queued_reviews, DirectorPolicy::DEFAULT.spoken_queue_limit);
     let rows = serde_json::to_value(&full.comments).unwrap();
     assert_eq!(rows.as_array().unwrap().last().unwrap()["state"], "pending");
-    live.live_inbox.lock().unwrap().review.as_mut().unwrap().event.expires = std::time::Instant::now();
+    live.live_inbox.lock().unwrap().reviews.current_mut().unwrap().event.expires = std::time::Instant::now();
     let freed = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
     assert!(!freed.review_queue_full);
     assert_eq!(freed.queued_reviews, DirectorPolicy::DEFAULT.spoken_queue_limit - 1);
@@ -713,7 +713,7 @@ fn narration_waits_for_replies_audit_and_device() {
     inbox.smart_inflight = Some(1);
     assert!(!narration_ready(&inbox, false));
     inbox.smart_inflight = None;
-    inbox.queued_reviews.push_back(LiveReview {
+    inbox.reviews.push(LiveReview {
         review_window: None,
         id: 1,
         comment_id: 1,
@@ -847,7 +847,7 @@ fn llm_failure_stages_refusal_candidate_instead_of_needs_human() {
         ..Default::default()
     };
     assert!(stage_llm_fallback(&mut inbox, 9, std::time::Instant::now()));
-    let review = inbox.review.expect("fallback staged");
+    let review = inbox.reviews.take().expect("fallback staged");
     assert_eq!(review.origin, ReplyOrigin::ModelFallback);
     assert_eq!(review.comment_id, 9);
     assert!(review.conversation && review.smart_managed);
@@ -1084,8 +1084,8 @@ fn policy_revision_mode_applies_to_next_decision_without_interrupting_in_flight(
     });
     inbox.enqueue_smart_review(candidate(11, true, false), now);
     inbox.enqueue_smart_review(candidate(12, true, false), now);
-    assert_eq!(inbox.review.as_ref().map(|review| review.id), Some(11));
-    assert_eq!(inbox.queued_reviews.len(), 1);
+    assert_eq!(inbox.reviews.current().map(|review| review.id), Some(11));
+    assert_eq!(inbox.reviews.queued_len(), 1);
     let request = request_director_permit(&mut inbox, DirectorTask::Reply, true).unwrap();
     let permit = inbox.director.commit_grant(director_now(), request).unwrap();
     let epoch = inbox.director.epoch();
@@ -1103,8 +1103,8 @@ fn policy_revision_mode_applies_to_next_decision_without_interrupting_in_flight(
     assert!(inbox.voice_mode && inbox.smart_review && inbox.auto_speak);
     assert!(inbox.auto_gifts && inbox.automatic_voice && inbox.automatic_gift_in_flight);
     assert_eq!(inbox.spoken_event, Some((7, ReplyOrigin::Faq)));
-    assert_eq!(inbox.review.as_ref().map(|review| review.id), Some(11));
-    assert_eq!(inbox.queued_reviews.len(), 1);
+    assert_eq!(inbox.reviews.current().map(|review| review.id), Some(11));
+    assert_eq!(inbox.reviews.queued_len(), 1);
     assert_eq!(inbox.recent_chat.len(), 1);
     assert!(inbox.narration.is_some());
     assert_eq!(inbox.director.epoch(), epoch);
@@ -1139,14 +1139,14 @@ fn policy_revision_mode_applies_to_next_decision_without_interrupting_in_flight(
     assert!(inbox.conversation && inbox.mixed);
     assert_eq!(inbox.spoken_event, Some((7, ReplyOrigin::Faq)));
     assert!(inbox.smart_review && inbox.auto_speak && inbox.automatic_voice);
-    assert_eq!(inbox.review.as_ref().map(|review| review.id), Some(11));
-    assert_eq!(inbox.queued_reviews.len(), 1);
+    assert_eq!(inbox.reviews.current().map(|review| review.id), Some(11));
+    assert_eq!(inbox.reviews.queued_len(), 1);
     assert_eq!(inbox.director.epoch(), epoch);
     assert_eq!(inbox.director.active_permit().map(|active| active.id), Some(permit.id));
 
     // A gift revision clears a pending social preview (stale wording) but
     // never interrupts in-flight playback or the conversation routing.
-    inbox.review = Some(candidate(21, false, true));
+    inbox.reviews.set(candidate(21, false, true));
     let policy = gift_thanks::Policy::default();
     assert_eq!(inbox.apply_gift_policy(&live, policy.clone(), Some(0)), Ok(0));
     let changed: gift_thanks::Policy = serde_json::from_value(serde_json::json!({
@@ -1156,7 +1156,7 @@ fn policy_revision_mode_applies_to_next_decision_without_interrupting_in_flight(
     }))
     .unwrap();
     assert_eq!(inbox.apply_gift_policy(&live, changed.clone(), Some(0)), Ok(1));
-    assert!(inbox.review.is_none(), "pending social preview must be cleared");
+    assert!(!inbox.reviews.is_occupied(), "pending social preview must be cleared");
     assert!(inbox.smart_review && inbox.auto_speak && inbox.automatic_voice);
     assert!(inbox.automatic_gift_in_flight && inbox.auto_gifts);
     assert_eq!(inbox.spoken_event, Some((7, ReplyOrigin::Faq)));
@@ -1171,8 +1171,8 @@ fn policy_revision_mode_applies_to_next_decision_without_interrupting_in_flight(
     // Changing the host style keeps the documented behavior (pauses smart
     // processing, clears recent chat and smart candidates) and keeps the
     // applied routing mode.
-    inbox.review = Some(candidate(31, true, false));
-    inbox.queued_reviews.push_back(candidate(32, true, false));
+    inbox.reviews.set(candidate(31, true, false));
+    inbox.reviews.push(candidate(32, true, false));
     let mut style = mixed.clone();
     style.persona = "更活泼".into();
     assert_eq!(
@@ -1182,7 +1182,7 @@ fn policy_revision_mode_applies_to_next_decision_without_interrupting_in_flight(
     assert!(!inbox.smart_review && !inbox.auto_speak);
     assert!(!inbox.automatic_voice);
     assert!(inbox.recent_chat.is_empty());
-    assert!(inbox.review.is_none() && inbox.queued_reviews.is_empty());
+    assert!(inbox.reviews.is_empty());
     assert!(inbox.conversation && inbox.mixed);
     assert_eq!(
         inbox.load_policy_revisions(&live).unwrap(),

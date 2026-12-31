@@ -40,6 +40,41 @@ pub fn split_narration(text: &str) -> Vec<String> {
     narrative_library::split_sentences(text)
 }
 
+/// 桌面视图的讲稿投影：位置一基、句子总数、失败码、是否故事来源与章节身份。
+#[derive(serde::Serialize)]
+pub struct NarrationView {
+    pub position: Option<usize>,
+    pub total: usize,
+    pub failure: Option<String>,
+    pub story: bool,
+    pub program: Option<ProgramView>,
+}
+
+/// 授权内容库当前播报的章节身份，供操作台展示。
+#[derive(serde::Serialize)]
+pub struct ProgramView {
+    pub content_id: String,
+    pub round: u32,
+}
+
+impl Narration {
+    pub fn view(&self) -> NarrationView {
+        NarrationView {
+            position: self.current.map(|index| index + 1),
+            total: self.sentences.len(),
+            failure: self.failure.clone(),
+            story: matches!(self.source, NarrationSource::Story(_)),
+            program: match &self.source {
+                NarrationSource::Program(program) => Some(ProgramView {
+                    content_id: program.content_id.clone(),
+                    round: program.round,
+                }),
+                _ => None,
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -85,5 +120,62 @@ mod tests {
             source: NarrationSource::Story(story),
         };
         assert!(matches!(narration.source, NarrationSource::Story(_)));
+    }
+
+    #[test]
+    fn narration_view_projects_program_story_and_failure() {
+        let program = Narration {
+            sentences: vec!["一。".into(), "二。".into()],
+            next: 1,
+            current: Some(0),
+            failure: None,
+            source: NarrationSource::Program(ProgramCursor {
+                content_id: "c-9".into(),
+                round: 4,
+            }),
+        };
+        let view = program.view();
+        assert_eq!(view.position, Some(1));
+        assert_eq!(view.total, 2);
+        assert!(!view.story);
+        let chapter = view.program.expect("program chapter");
+        assert_eq!((chapter.content_id.as_str(), chapter.round), ("c-9", 4));
+
+        let story = Narration {
+            sentences: vec!["一段。".into()],
+            next: 0,
+            current: None,
+            failure: Some("TTS_FAILED".into()),
+            source: NarrationSource::Story(StoryCursor {
+                branch_id: "b-1".into(),
+                version: 2,
+                paragraph_index: 1,
+                sentence_index: 0,
+            }),
+        };
+        let view = story.view();
+        assert_eq!(view.position, None);
+        assert_eq!(view.total, 1);
+        assert_eq!(view.failure.as_deref(), Some("TTS_FAILED"));
+        assert!(view.story && view.program.is_none());
+
+        let plain = Narration {
+            sentences: Vec::new(),
+            next: 0,
+            current: None,
+            failure: None,
+            source: NarrationSource::Plain,
+        };
+        let json = serde_json::to_value(plain.view()).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "position": null,
+                "total": 0,
+                "failure": null,
+                "story": false,
+                "program": null
+            })
+        );
     }
 }

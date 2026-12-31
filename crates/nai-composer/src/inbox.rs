@@ -8,6 +8,7 @@ use nai_studio::danmaku_bridge::Comment;
 use std::collections::VecDeque;
 use std::time::Instant;
 
+use crate::conversation::ConversationPreferences;
 use crate::reply::ReplyOrigin;
 
 /// 音画设备视图是否正在播放一条已准备好的回复。
@@ -113,6 +114,119 @@ pub fn stamp_review(
     if inflight_comment == Some(review.comment_id) {
         review.review_window = smart_started.map(|start| (start, now));
     }
+}
+
+/// 审核槽位：同一时刻至多一个当前候选，其余按 FIFO 排队；候选编号单调递增。
+///
+/// 桌面壳只通过这里读写槽位，不能绕过过期清理、智能托管撤销与提升规则。
+#[derive(Default)]
+pub struct ReviewQueue {
+    current: Option<LiveReview>,
+    queued: VecDeque<LiveReview>,
+    sequence: u32,
+}
+
+impl ReviewQueue {
+    pub fn current(&self) -> Option<&LiveReview> {
+        self.current.as_ref()
+    }
+
+    pub fn current_mut(&mut self) -> Option<&mut LiveReview> {
+        self.current.as_mut()
+    }
+
+    pub fn is_occupied(&self) -> bool {
+        self.current.is_some()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.current.is_none() && self.queued.is_empty()
+    }
+
+    pub fn queued_len(&self) -> usize {
+        self.queued.len()
+    }
+
+    /// 为下一条候选分配单调递增编号；耗尽时返回 `None`，不改变序号。
+    pub fn next_id(&mut self) -> Option<u32> {
+        let next = self.sequence.checked_add(1)?;
+        self.sequence = next;
+        Some(next)
+    }
+
+    pub fn set(&mut self, review: LiveReview) {
+        self.current = Some(review);
+    }
+
+    pub fn clear(&mut self) {
+        self.current = None;
+    }
+
+    pub fn take(&mut self) -> Option<LiveReview> {
+        self.current.take()
+    }
+
+    pub fn take_if(&mut self, predicate: impl FnOnce(&LiveReview) -> bool) -> Option<LiveReview> {
+        if self.current.as_ref().is_some_and(predicate) {
+            self.current.take()
+        } else {
+            None
+        }
+    }
+
+    pub fn push(&mut self, review: LiveReview) {
+        self.queued.push_back(review);
+    }
+
+    /// 清理过期候选并提升队首；返回新当前候选的评论 id，供调用方发布 disposition。
+    pub fn promote(&mut self, now: Instant) -> Option<u32> {
+        promote_review(&mut self.current, &mut self.queued, now)
+    }
+
+    /// 关闭智能托管时撤销排队候选与仍受托管的当前候选，返回需要清理 disposition 的项。
+    pub fn retire_smart_managed(&mut self) -> Vec<LiveReview> {
+        let front = if self
+            .current
+            .as_ref()
+            .is_some_and(|review| review.smart_managed)
+        {
+            self.current.take()
+        } else {
+            None
+        };
+        let mut retired: Vec<LiveReview> = self.queued.drain(..).collect();
+        retired.extend(front);
+        retired
+    }
+}
+
+/// 模型不可用或失败时的兜底候选：沿用配置的拒绝话术，可自动播报。
+pub fn fallback_review(
+    preferences: &ConversationPreferences,
+    id: u32,
+    event: Comment,
+) -> Option<LiveReview> {
+    preferences.speak_refusal.then(|| LiveReview {
+        review_window: None,
+        origin: ReplyOrigin::ModelFallback,
+        id,
+        comment_id: event.id,
+        revision: 0,
+        answer: preferences.refusal_text(),
+        event,
+        round: 0,
+        epoch: 0,
+        request_sequence: 0,
+        voice_only: true,
+        semantic_question: None,
+        conversation: true,
+        gift: false,
+        welcome: false,
+        follow: false,
+        like: false,
+        smart_managed: true,
+        social_members: Vec::new(),
+    })
 }
 
 /// 清理已过期候选，并在当前槽位空闲时把队首提升为当前候选。
@@ -288,5 +402,85 @@ mod tests {
         queued.push_back(review(5, 15));
         assert_eq!(promote_review(&mut current, &mut queued, now), Some(15));
         assert_eq!(current.as_ref().map(|r| r.comment_id), Some(15));
+    }
+
+    #[test]
+    fn queue_owns_slot_identity_retirement_and_overflow() {
+        let now = Instant::now();
+        let mut queue = ReviewQueue::default();
+        assert!(queue.is_empty() && !queue.is_occupied() && queue.queued_len() == 0);
+        assert_eq!(queue.next_id(), Some(1));
+        assert_eq!(queue.next_id(), Some(2));
+
+        queue.set(review(2, 22));
+        queue.push(review(3, 23));
+        assert!(queue.is_occupied());
+        assert!(!queue.is_empty());
+        assert_eq!(queue.queued_len(), 1);
+        assert_eq!(queue.current().map(|r| r.id), Some(2));
+        assert_eq!(queue.promote(now), None);
+
+        queue.clear();
+        assert_eq!(queue.promote(now), Some(23));
+        assert_eq!(queue.current().map(|r| r.id), Some(3));
+        assert!(queue.queued_len() == 0);
+
+        let mut manual = review(4, 24);
+        manual.smart_managed = false;
+        queue.set(manual);
+        queue.push(review(5, 25));
+        let retired = queue.retire_smart_managed();
+        assert_eq!(retired.len(), 1);
+        assert_eq!(retired[0].id, 5);
+        assert!(queue.current().is_some() && queue.queued_len() == 0);
+        assert!(queue.take_if(|review| review.smart_managed).is_none());
+        assert_eq!(
+            queue.take_if(|review| review.id == 4).map(|r| r.comment_id),
+            Some(24)
+        );
+        assert!(!queue.is_occupied());
+
+        queue.set(review(6, 26));
+        assert_eq!(queue.retire_smart_managed().len(), 1);
+        assert!(queue.is_empty());
+
+        queue.sequence = u32::MAX;
+        assert_eq!(queue.next_id(), None);
+        assert_eq!(queue.sequence, u32::MAX);
+    }
+
+    #[test]
+    fn fallback_candidate_speaks_configured_refusal_with_model_origin() {
+        let defaults = ConversationPreferences::default();
+        let candidate = fallback_review(&defaults, 5, Comment::pending(9))
+            .expect("default preferences speak the fallback");
+        assert_eq!(candidate.id, 5);
+        assert_eq!(candidate.comment_id, 9);
+        assert_eq!(candidate.revision, 0);
+        assert_eq!(candidate.answer, crate::conversation::DEFAULT_REFUSAL);
+        assert_eq!(candidate.origin, ReplyOrigin::ModelFallback);
+        assert!(candidate.conversation && candidate.smart_managed && candidate.voice_only);
+        assert_eq!(
+            (candidate.round, candidate.epoch, candidate.request_sequence),
+            (0, 0, 0)
+        );
+        assert!(!candidate.is_social());
+
+        let custom = ConversationPreferences {
+            refusal: "稍后请主播解答。".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            fallback_review(&custom, 1, Comment::pending(2))
+                .map(|review| review.answer)
+                .as_deref(),
+            Some("稍后请主播解答。")
+        );
+
+        let silent = ConversationPreferences {
+            speak_refusal: false,
+            ..Default::default()
+        };
+        assert!(fallback_review(&silent, 1, Comment::pending(2)).is_none());
     }
 }
