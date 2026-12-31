@@ -60,8 +60,8 @@ pub fn probe(root: &Path, config: &Value) -> ProbeReport {
         check_config(root, config),
         check_qwen(config),
         check_flashhead(root, config),
-        check_python(config),
-        check_torch(config),
+        check_python(root),
+        check_torch(root),
         check_nvidia(),
         check_ffmpeg(),
         check_obs(config),
@@ -227,12 +227,64 @@ fn check_flashhead(root: &Path, config: &Value) -> ProbeCheck {
     }
 }
 
-fn check_python(config: &Value) -> ProbeCheck {
-    let python = config
-        .pointer("/avatar/worker_python")
-        .and_then(Value::as_str)
-        .unwrap_or("python");
-    match run_capture(python, &["--version"], Duration::from_secs(3)) {
+/// The isolated worker the engine will actually launch. `backend` is the
+/// engine's `BackendSpec`: the probe checks the interpreter named there rather
+/// than naming one of its own, so a missing or stale descriptor fails here
+/// before a session starts instead of at launch.
+#[derive(Debug)]
+struct WorkerBackend {
+    executable: PathBuf,
+    #[allow(dead_code)]
+    entry: PathBuf,
+}
+
+const BACKEND_FIX: &str =
+    "重新执行首次配置，由 scripts/avatar-backend.json 解析出 cache/default-avatar.json 的 backend（可执行文件与入口）";
+
+fn worker_backend(root: &Path) -> Result<WorkerBackend, String> {
+    let path = root.join("cache/default-avatar.json");
+    let raw = match std::fs::read(&path) {
+        Ok(raw) => raw,
+        Err(error) => return Err(format!("缺少 {}: {error}", path.display())),
+    };
+    let config: Value = serde_json::from_slice(&raw)
+        .map_err(|error| format!("{} 不是 JSON: {error}", path.display()))?;
+    backend_from_config(&config, &path.display().to_string())
+}
+
+fn backend_from_config(config: &Value, source: &str) -> Result<WorkerBackend, String> {
+    let backend = config
+        .get("backend")
+        .ok_or_else(|| format!("{source} 缺少 backend"))?;
+    let kind = backend.get("kind").and_then(Value::as_str).unwrap_or("");
+    if kind != "isolated_worker" {
+        return Err(format!(
+            "{source} 的 backend.kind={kind:?}，期望 isolated_worker"
+        ));
+    }
+    let field = |name: &str| -> Result<PathBuf, String> {
+        let value = backend.get(name).and_then(Value::as_str).unwrap_or("");
+        let path = PathBuf::from(value);
+        if value.is_empty() || !path.is_absolute() || !path.is_file() {
+            return Err(format!(
+                "{source} 的 backend.{name}={value:?} 不是已存在的绝对路径文件"
+            ));
+        }
+        Ok(path)
+    };
+    Ok(WorkerBackend {
+        entry: field("entry")?,
+        executable: field("executable")?,
+    })
+}
+
+fn check_python(root: &Path) -> ProbeCheck {
+    let backend = match worker_backend(root) {
+        Ok(backend) => backend,
+        Err(error) => return missing_check("python", "Python worker", true, error, BACKEND_FIX),
+    };
+    let python = backend.executable.to_string_lossy().into_owned();
+    match run_capture(&python, &["--version"], Duration::from_secs(3)) {
         Ok(result) if result.success => ok(
             "python",
             "Python worker",
@@ -248,25 +300,26 @@ fn check_python(config: &Value) -> ProbeCheck {
                 "{python} 退出失败: {}",
                 first_line(&result.stdout, &result.stderr)
             ),
-            "安装 Python 3.11 或配置 avatar.worker_python 指向 bundled venv",
+            "在 backend.executable 指向的环境里安装解释器依赖，或把 backend 改指向具备依赖的隔离环境",
         ),
         Err(error) => missing_check(
             "python",
             "Python worker",
             true,
             format!("{python} 不可执行: {error}"),
-            "安装 Python 3.11 或配置 avatar.worker_python",
+            "修正 backend.executable 或重装该解释器环境（scripts/avatar-backend.json 的候选与探测）",
         ),
     }
 }
 
-fn check_torch(config: &Value) -> ProbeCheck {
-    let python = config
-        .pointer("/avatar/worker_python")
-        .and_then(Value::as_str)
-        .unwrap_or("python");
+fn check_torch(root: &Path) -> ProbeCheck {
+    let backend = match worker_backend(root) {
+        Ok(backend) => backend,
+        Err(error) => return missing_check("torch", "PyTorch/CUDA", true, error, BACKEND_FIX),
+    };
+    let python = backend.executable.to_string_lossy().into_owned();
     let code = "import torch; print(torch.__version__); print(torch.cuda.is_available())";
-    match run_capture(python, &["-c", code], Duration::from_secs(20)) {
+    match run_capture(&python, &["-c", code], Duration::from_secs(20)) {
         Ok(result) if result.success => {
             let lines: Vec<_> = result.stdout.lines().map(str::trim).collect();
             let version = lines.first().copied().unwrap_or("unknown");
@@ -294,14 +347,14 @@ fn check_torch(config: &Value) -> ProbeCheck {
             "PyTorch/CUDA",
             true,
             first_line(&result.stdout, &result.stderr),
-            "在 avatar worker venv 安装匹配 CUDA 的 PyTorch；不要用系统 Python 猜测",
+            "在 backend.executable 指向的环境安装匹配 CUDA 的 PyTorch；不要用系统解释器猜测",
         ),
         Err(error) => missing_check(
             "torch",
             "PyTorch/CUDA",
             true,
             format!("torch 探测失败: {error}"),
-            "检查 worker venv 与超时；导入 torch 不应长期阻塞",
+            "检查 worker 环境与超时；导入 torch 不应长期阻塞",
         ),
     }
 }
@@ -733,6 +786,68 @@ mod tests {
         assert_eq!(check.status, CheckStatus::Missing);
         assert!(check.detail.contains("尚未验证"));
     }
+    #[test]
+    fn worker_backend_follows_the_backend_spec_in_the_avatar_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        // Before the first-run setup writes an avatar config there is nothing
+        // to probe, and no bare interpreter name is invented in its place.
+        let error = worker_backend(&root).unwrap_err();
+        assert!(error.contains("default-avatar.json"), "{error}");
+        let python = check_python(&root);
+        assert_eq!(python.status, CheckStatus::Missing);
+        assert!(python.detail.contains("default-avatar.json"));
+        assert!(python.fix.contains("scripts/avatar-backend.json"));
+        assert_eq!(check_torch(&root).status, CheckStatus::Missing);
+
+        let executable = root.join("worker");
+        std::fs::write(&executable, b"x").unwrap();
+        let entry = root.join("entry");
+        std::fs::write(&entry, b"x").unwrap();
+        std::fs::create_dir_all(root.join("cache")).unwrap();
+        std::fs::write(
+            root.join("cache/default-avatar.json"),
+            json!({"backend": {"kind": "isolated_worker", "executable": executable, "entry": entry}})
+                .to_string(),
+        )
+        .unwrap();
+        let backend = worker_backend(&root).unwrap();
+        assert_eq!(backend.executable, executable);
+        assert_eq!(backend.entry, entry);
+    }
+
+    #[test]
+    fn worker_backend_rejects_legacy_keys_and_non_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let executable = root.join("worker");
+        std::fs::write(&executable, b"x").unwrap();
+        let entry = root.join("entry");
+        std::fs::write(&entry, b"x").unwrap();
+        let cases = [
+            (
+                json!({"avatar": {"worker_python": "python"}}),
+                "缺少 backend",
+            ),
+            (
+                json!({"backend": {"kind": "native_rust", "executable": executable, "entry": entry}}),
+                "backend.kind",
+            ),
+            (
+                json!({"backend": {"kind": "isolated_worker", "executable": root.join("missing"), "entry": entry}}),
+                "backend.executable",
+            ),
+            (
+                json!({"backend": {"kind": "isolated_worker", "executable": executable, "entry": "relative/entry"}}),
+                "backend.entry",
+            ),
+        ];
+        for (config, needle) in cases {
+            let error = backend_from_config(&config, "avatar").unwrap_err();
+            assert!(error.contains(needle), "{error}");
+        }
+    }
+
     #[test]
     fn config_engine_mismatch_is_explicit() {
         let dir = tempfile::tempdir().unwrap();

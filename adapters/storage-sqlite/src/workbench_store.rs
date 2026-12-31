@@ -637,7 +637,6 @@ fn default_config(root: &Path) -> Value {
             "engine": "flashhead",
             "mode": "lite",
             "model_dir": "assets/models/flashhead",
-            "worker_python": "python",
             "output": {"width": 1280, "height": 720, "fps": 25}
         },
         "output": {
@@ -955,6 +954,7 @@ mod tests {
         }
         let config = root.load_config().expect("config");
         assert_eq!(config["avatar"]["engine"], "flashhead");
+        assert!(config["avatar"].get("worker_python").is_none());
         assert_eq!(config["tts"]["model_size"], "1.7B");
         assert_eq!(config["tts"]["model"], "qwen3-tts-1.7b-customvoice");
         assert_eq!(config["tts"]["endpoint"], "http://127.0.0.1:8000/v1");
