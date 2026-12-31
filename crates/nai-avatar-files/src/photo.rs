@@ -1,9 +1,50 @@
-//! Bounded JPEG header inspection. This is not decoding or authorization.
+//! Single photo policy and content-addressed store for avatar portraits.
+//!
+//! Accepted photos are bounded JPEG files (framing and dimensions valid,
+//! `1..=MAX_PHOTO_BYTES` bytes) stored as `avatar-photos/<sha256>.jpg`.
+//! Header inspection is not decoding or an authorization; a decoder must still
+//! validate all pixels in an isolated, resource-limited context.
+//!
+//! Error codes: `PHOTO_PATH_REJECTED` (bad path argument), `PHOTO_IDENTITY_REJECTED`
+//! (bad digest argument), `PHOTO_MISSING` (no stored photo), `PHOTO_INVALID` /
+//! `PHOTO_DIMENSIONS_REJECTED` (bytes rejected by [`inspect_jpeg`]),
+//! `PHOTO_SIZE_REJECTED` (empty or above [`MAX_PHOTO_BYTES`]), `PHOTO_UNREADABLE`,
+//! `PHOTO_STORE_FAILED` and `PHOTO_INTEGRITY_FAILED` (stored bytes differ from
+//! their digest).
 use sha2::{Digest, Sha256};
+use std::{io::Read, path::{Path, PathBuf}};
 
 pub const MAX_PHOTO_BYTES: usize = 8 * 1024 * 1024;
 const MAX_DIMENSION: u32 = 4096;
 const MAX_PIXELS: u64 = 16 * 1024 * 1024;
+
+fn check_digest(digest: &str) -> Result<(), String> {
+    if digest.len() != 64
+        || !digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err("PHOTO_IDENTITY_REJECTED".into());
+    }
+    Ok(())
+}
+
+/// Absolute path of a stored photo. Validates the digest only; the file is not
+/// read here.
+pub fn stored_photo_path(root: &Path, digest: &str) -> Result<PathBuf, String> {
+    check_digest(digest)?;
+    Ok(root.join("avatar-photos").join(format!("{digest}.jpg")))
+}
+
+fn stored_error(code: String) -> String {
+    match code.as_str() {
+        "AVATAR_SIZE_REJECTED" => "PHOTO_SIZE_REJECTED".into(),
+        "AVATAR_READ_FAILED" => "PHOTO_UNREADABLE".into(),
+        "AVATAR_STORE_FAILED" => "PHOTO_STORE_FAILED".into(),
+        // A missing directory or entry is absence, not corruption.
+        _ => "PHOTO_MISSING".into(),
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct PhotoMetadata {
@@ -109,22 +150,46 @@ pub fn inspect_jpeg(data: &[u8]) -> Result<PhotoMetadata, &'static str> {
     })
 }
 
+/// Read a user-selected photo file under the photo policy. The path must be
+/// absolute and name a regular file without following a symlink; bytes are
+/// read bounded and inspected by [`inspect_jpeg`].
+pub fn read_photo_file(path: &Path) -> Result<(Vec<u8>, PhotoMetadata), String> {
+    if !path.is_absolute() {
+        return Err("PHOTO_PATH_REJECTED".into());
+    }
+    let metadata = std::fs::symlink_metadata(path).map_err(|_| "PHOTO_MISSING")?;
+    if !metadata.file_type().is_file() || metadata.file_type().is_symlink() {
+        return Err("PHOTO_INVALID".into());
+    }
+    if metadata.len() == 0 || metadata.len() > MAX_PHOTO_BYTES as u64 {
+        return Err("PHOTO_SIZE_REJECTED".into());
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .map_err(|_| "PHOTO_UNREADABLE")?
+        .take(MAX_PHOTO_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "PHOTO_UNREADABLE")?;
+    if bytes.is_empty() || bytes.len() > MAX_PHOTO_BYTES {
+        return Err("PHOTO_SIZE_REJECTED".into());
+    }
+    let meta = inspect_jpeg(&bytes).map_err(str::to_owned)?;
+    Ok((bytes, meta))
+}
+
 /// Read a content-addressed stored photo under a held root handle.
 /// Header validation is not full image decoding or an authorization.
 pub fn read_stored_photo(
     root: &std::path::Path,
     digest: &str,
 ) -> Result<(Vec<u8>, PhotoMetadata), String> {
-    if digest.len() != 64
-        || !digest
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    {
-        return Err("PHOTO_IDENTITY_REJECTED".into());
-    }
-    let bytes = crate::SelectedDirectory::open(root)?
-        .child("avatar-photos")?
-        .read(&format!("{digest}.jpg"), MAX_PHOTO_BYTES)?;
+    check_digest(digest)?;
+    let directory = crate::SelectedDirectory::open(root)
+        .and_then(|base| base.child("avatar-photos"))
+        .map_err(|_| "PHOTO_MISSING".to_owned())?;
+    let bytes = directory
+        .read(&format!("{digest}.jpg"), MAX_PHOTO_BYTES)
+        .map_err(stored_error)?;
     let meta = inspect_jpeg(&bytes).map_err(str::to_owned)?;
     if meta.sha256 != digest {
         return Err("PHOTO_INTEGRITY_FAILED".into());
@@ -165,7 +230,9 @@ pub fn copy_stored_photos<F: Fn() -> Result<(), String>>(
     if photo_root.starts_with(&dst) || dst.starts_with(&photo_root) {
         return Err("PHOTO_PATH_REJECTED".into());
     }
-    let target = crate::SelectedDirectory::open(destination)?.create_child("avatar-photos")?;
+    let target = crate::SelectedDirectory::open(destination)
+        .and_then(|base| base.create_child("avatar-photos"))
+        .map_err(|_| "PHOTO_STORE_FAILED".to_owned())?;
     for digest in digests {
         check()?;
         let (bytes, _) = read_stored_photo(source, digest)?;
@@ -180,10 +247,12 @@ pub fn copy_stored_photos<F: Fn() -> Result<(), String>>(
 /// overwritten; a failed write can leave a rejected partial file for inspection.
 pub fn store_photo(root: &std::path::Path, bytes: &[u8]) -> Result<PhotoMetadata, String> {
     let meta = inspect_jpeg(bytes).map_err(str::to_owned)?;
-    let base = crate::SelectedDirectory::open(root)?;
+    let base = crate::SelectedDirectory::open(root).map_err(|_| "PHOTO_STORE_FAILED")?;
     let photos = match base.child("avatar-photos") {
         Ok(d) => d,
-        Err(_) => base.create_child("avatar-photos")?,
+        Err(_) => base
+            .create_child("avatar-photos")
+            .map_err(|_| "PHOTO_STORE_FAILED")?,
     };
     let name = format!("{}.jpg", meta.sha256);
     if photos.write_new(&name, bytes).is_err() {
@@ -234,6 +303,55 @@ mod tests {
         let at = scan.windows(2).position(|w| w == [0xff, 0xda]).unwrap();
         scan[at + 2] = 255;
         assert!(inspect_jpeg(&scan).is_err());
+    }
+    #[test]
+    fn picked_photo_file_is_bounded_absolute_jpeg_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let good = dir.path().join("portrait.jpg");
+        let bytes = jpeg(640, 480);
+        std::fs::write(&good, &bytes).unwrap();
+        let (read, meta) = read_photo_file(&good).unwrap();
+        assert_eq!(read, bytes);
+        assert_eq!((meta.width, meta.height), (640, 480));
+        assert_eq!(
+            stored_photo_path(dir.path(), &meta.sha256).unwrap(),
+            dir.path().join("avatar-photos").join(format!("{}.jpg", meta.sha256))
+        );
+        assert_eq!(
+            stored_photo_path(dir.path(), "not-a-digest").unwrap_err(),
+            "PHOTO_IDENTITY_REJECTED"
+        );
+        let relative = std::path::Path::new("portrait.jpg");
+        assert_eq!(read_photo_file(relative).unwrap_err(), "PHOTO_PATH_REJECTED");
+        assert_eq!(
+            read_photo_file(&dir.path().join("absent.jpg")).unwrap_err(),
+            "PHOTO_MISSING"
+        );
+        let png = dir.path().join("portrait.png");
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\nnot a jpeg").unwrap();
+        assert_eq!(read_photo_file(&png).unwrap_err(), "PHOTO_INVALID");
+        let empty = dir.path().join("empty.jpg");
+        std::fs::write(&empty, []).unwrap();
+        assert_eq!(read_photo_file(&empty).unwrap_err(), "PHOTO_SIZE_REJECTED");
+        let oversized = dir.path().join("oversized.jpg");
+        let mut big = bytes.clone();
+        big.resize(MAX_PHOTO_BYTES + 1, 0);
+        std::fs::write(&oversized, &big).unwrap();
+        assert_eq!(read_photo_file(&oversized).unwrap_err(), "PHOTO_SIZE_REJECTED");
+        assert_eq!(
+            read_photo_file(dir.path()).unwrap_err(),
+            "PHOTO_INVALID"
+        );
+        let stored = store_photo(dir.path(), &bytes).unwrap();
+        assert_eq!(stored, meta);
+        assert_eq!(
+            read_stored_photo(dir.path(), &meta.sha256).unwrap().1,
+            meta
+        );
+        assert_eq!(
+            read_stored_photo(dir.path(), &"0".repeat(64)).unwrap_err(),
+            "PHOTO_MISSING"
+        );
     }
     #[test]
     #[ignore = "explicit local user-provided photo only; header probe is not a decoder"]

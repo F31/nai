@@ -83,32 +83,6 @@ pub enum AssetKind {
     Knowledge,
 }
 
-impl AssetKind {
-    fn dir(self) -> &'static str {
-        match self {
-            Self::Portrait => "assets/characters",
-            Self::Voice => "assets/voices",
-            Self::Knowledge => "assets/knowledge",
-        }
-    }
-
-    fn max_bytes(self) -> u64 {
-        match self {
-            Self::Portrait => 20 * 1024 * 1024,
-            Self::Voice => 50 * 1024 * 1024,
-            Self::Knowledge => 10 * 1024 * 1024,
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Portrait => "portrait",
-            Self::Voice => "voice",
-            Self::Knowledge => "knowledge",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct ImportOptions<'a> {
     pub name: Option<&'a str>,
@@ -241,7 +215,6 @@ impl DataRoot {
         let data = Self { root, config };
         for dir in [
             "assets",
-            "assets/characters",
             "assets/voices",
             "assets/knowledge",
             "assets/clips",
@@ -441,83 +414,107 @@ impl DataRoot {
             )?;
             return Err(StoreError::UnsafePath(source.display().to_string()));
         }
-        let metadata = std::fs::symlink_metadata(source)?;
-        if !metadata.file_type().is_file() || metadata.file_type().is_symlink() {
-            return Err(StoreError::InvalidConfig(format!(
-                "asset source must be a regular file: {}",
-                source.display()
-            )));
+        match kind {
+            AssetKind::Portrait => self.import_portrait(source, options),
+            AssetKind::Voice => self.import_voice(source, options),
+            AssetKind::Knowledge => self.import_knowledge(source, options),
         }
-        if metadata.len() == 0 || metadata.len() > kind.max_bytes() {
-            return Err(StoreError::InvalidConfig(format!(
-                "asset size {} out of range for {}",
-                metadata.len(),
-                kind.label()
-            )));
-        }
-        let bytes = std::fs::read(source)?;
-        if bytes.is_empty() || bytes.len() as u64 > kind.max_bytes() {
+    }
+
+    /// Portraits follow the single photo policy in `nai-avatar-files::photo`:
+    /// an absolute, regular, non-symlink JPEG stored content-addressed under
+    /// `avatar-photos/<sha256>.jpg`.
+    fn import_portrait(&self, source: &Path, options: ImportOptions<'_>) -> Result<ImportedAsset> {
+        let (bytes, meta) = nai_avatar_files::photo::read_photo_file(source)
+            .map_err(StoreError::InvalidConfig)?;
+        let stored = nai_avatar_files::photo::store_photo(self.root(), &bytes)
+            .map_err(StoreError::InvalidConfig)?;
+        if stored != meta {
             return Err(StoreError::InvalidConfig(
-                "asset changed while reading".into(),
+                "portrait changed while reading".into(),
             ));
         }
+        let hash = meta.sha256;
+        let relative = format!("avatar-photos/{hash}.jpg");
+        let path = self.resolve(&relative)?;
+        let id = format!("portrait-{}", &hash[..16]);
+        let name = asset_name(source, &id, options.name);
+        let license_note = options.license_note.unwrap_or("user confirmed at import");
+        let now = now_ms()?;
+        self.open_db()?.execute(
+            "INSERT OR REPLACE INTO characters(id,name,source_image,driving_idle,license_note,source_hash,created_at)
+             VALUES(?1,?2,?3,NULL,?4,?5,?6)",
+            params![id, name, relative, license_note, hash, now],
+        )?;
+        Ok(ImportedAsset {
+            id,
+            kind: AssetKind::Portrait,
+            path,
+            hash,
+            bytes: bytes.len() as u64,
+        })
+    }
+
+    fn import_voice(&self, source: &Path, options: ImportOptions<'_>) -> Result<ImportedAsset> {
+        let bytes = read_asset_source(source, 50 * 1024 * 1024, "voice")?;
         let hash = hex_sha256(&bytes);
+        let id = format!("voice-{}", &hash[..16]);
+        let (relative, path) = self.store_asset(source, &bytes, "assets/voices", &id)?;
+        let name = asset_name(source, &id, options.name);
+        let now = now_ms()?;
+        self.open_db()?.execute(
+            "INSERT OR REPLACE INTO voices(id,name,ref_audio,params_json,source_hash,created_at)
+             VALUES(?1,?2,?3,'{}',?4,?5)",
+            params![id, name, relative, hash, now],
+        )?;
+        Ok(ImportedAsset {
+            id,
+            kind: AssetKind::Voice,
+            path,
+            hash,
+            bytes: bytes.len() as u64,
+        })
+    }
+
+    fn import_knowledge(&self, source: &Path, options: ImportOptions<'_>) -> Result<ImportedAsset> {
+        let bytes = read_asset_source(source, 10 * 1024 * 1024, "knowledge")?;
+        let hash = hex_sha256(&bytes);
+        let id = format!("knowledge-{}", &hash[..16]);
+        let (relative, path) = self.store_asset(source, &bytes, "assets/knowledge", &id)?;
+        let name = asset_name(source, &id, options.name);
+        let now = now_ms()?;
+        let size = i64::try_from(bytes.len())
+            .map_err(|_| StoreError::InvalidConfig("knowledge asset too large".into()))?;
+        self.open_db()?.execute(
+            "INSERT OR REPLACE INTO knowledge_docs(id,title,path,hash,bytes,created_at)
+             VALUES(?1,?2,?3,?4,?5,?6)",
+            params![id, name, relative, hash, size, now],
+        )?;
+        Ok(ImportedAsset {
+            id,
+            kind: AssetKind::Knowledge,
+            path,
+            hash,
+            bytes: bytes.len() as u64,
+        })
+    }
+
+    fn store_asset(
+        &self,
+        source: &Path,
+        bytes: &[u8],
+        dir: &str,
+        id: &str,
+    ) -> Result<(String, PathBuf)> {
         let extension = source
             .extension()
             .and_then(|value| value.to_str())
             .map(|value| format!(".{value}"))
             .unwrap_or_default();
-        let id = format!("{}-{}", kind.label(), &hash[..16]);
-        let relative = format!("{}/{}{}", kind.dir(), id, extension);
-        let destination = self.resolve(&relative)?;
-        std::fs::write(&destination, &bytes)?;
-        let name = options
-            .name
-            .filter(|value| !value.is_empty())
-            .map(str::to_string)
-            .or_else(|| {
-                source
-                    .file_stem()
-                    .and_then(|value| value.to_str())
-                    .map(str::to_string)
-            })
-            .unwrap_or_else(|| id.clone());
-        let license_note = options.license_note.unwrap_or("user confirmed at import");
-        let now = now_ms()?;
-        let conn = self.open_db()?;
-        match kind {
-            AssetKind::Portrait => {
-                conn.execute(
-                    "INSERT OR REPLACE INTO characters(id,name,source_image,driving_idle,license_note,source_hash,created_at)
-                     VALUES(?1,?2,?3,NULL,?4,?5,?6)",
-                    params![id, name, relative, license_note, hash, now],
-                )?;
-            }
-            AssetKind::Voice => {
-                conn.execute(
-                    "INSERT OR REPLACE INTO voices(id,name,ref_audio,params_json,source_hash,created_at)
-                     VALUES(?1,?2,?3,'{}',?4,?5)",
-                    params![id, name, relative, hash, now],
-                )?;
-            }
-            AssetKind::Knowledge => {
-                let size = i64::try_from(bytes.len()).map_err(|_| {
-                    StoreError::InvalidConfig("knowledge asset too large".into())
-                })?;
-                conn.execute(
-                    "INSERT OR REPLACE INTO knowledge_docs(id,title,path,hash,bytes,created_at)
-                     VALUES(?1,?2,?3,?4,?5,?6)",
-                    params![id, name, relative, hash, size, now],
-                )?;
-            }
-        }
-        Ok(ImportedAsset {
-            id,
-            kind,
-            path: destination,
-            hash,
-            bytes: bytes.len() as u64,
-        })
+        let relative = format!("{dir}/{id}{extension}");
+        let path = self.resolve(&relative)?;
+        std::fs::write(&path, bytes)?;
+        Ok((relative, path))
     }
 
     pub fn open_db(&self) -> Result<Connection> {
@@ -604,6 +601,43 @@ fn hex_sha256(bytes: &[u8]) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+/// Bounded read for a file asset (voice or knowledge). Portraits do not use
+/// this path; they follow `nai_avatar_files::photo`.
+fn read_asset_source(source: &Path, max_bytes: u64, label: &str) -> Result<Vec<u8>> {
+    let metadata = std::fs::symlink_metadata(source)?;
+    if !metadata.file_type().is_file() || metadata.file_type().is_symlink() {
+        return Err(StoreError::InvalidConfig(format!(
+            "asset source must be a regular file: {}",
+            source.display()
+        )));
+    }
+    if metadata.len() == 0 || metadata.len() > max_bytes {
+        return Err(StoreError::InvalidConfig(format!(
+            "asset size {} out of range for {label}",
+            metadata.len()
+        )));
+    }
+    let bytes = std::fs::read(source)?;
+    if bytes.is_empty() || bytes.len() as u64 > max_bytes {
+        return Err(StoreError::InvalidConfig(
+            "asset changed while reading".into(),
+        ));
+    }
+    Ok(bytes)
+}
+
+fn asset_name(source: &Path, fallback: &str, name: Option<&str>) -> String {
+    name.filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            source
+                .file_stem()
+                .and_then(|value| value.to_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| fallback.to_owned())
 }
 
 fn default_config(root: &Path) -> Value {
@@ -913,6 +947,16 @@ mod tests {
         tempfile::tempdir().expect("temp dir")
     }
 
+    fn jpeg(width: u16, height: u16) -> Vec<u8> {
+        let mut bytes = vec![0xff, 0xd8, 0xff, 0xc0, 0, 11, 8];
+        bytes.extend(height.to_be_bytes());
+        bytes.extend(width.to_be_bytes());
+        bytes.extend([
+            1, 1, 0x11, 0, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 0, 0xff, 0xd9,
+        ]);
+        bytes
+    }
+
     #[test]
     fn model_settings_survive_reopen_and_reject_stale_or_secret_writes() {
         let dir = tempfile::tempdir().unwrap();
@@ -1159,8 +1203,8 @@ mod tests {
     fn imports_user_assets_with_hash_and_no_old_license_import() {
         let dir = temp_root();
         let root = DataRoot::open(dir.path()).expect("root");
-        let source = dir.path().join("portrait.png");
-        std::fs::write(&source, b"not-a-real-png-but-bytes").unwrap();
+        let source = dir.path().join("portrait.jpg");
+        std::fs::write(&source, jpeg(64, 48)).unwrap();
         let imported = root
             .import_asset(
                 AssetKind::Portrait,
@@ -1171,19 +1215,28 @@ mod tests {
                 },
             )
             .expect("import");
-        assert!(imported.path.is_file());
+        let relative = format!("avatar-photos/{}.jpg", imported.hash);
+        assert_eq!(root.resolve(&relative).unwrap(), imported.path);
+        assert_eq!(
+            nai_avatar_files::photo::read_stored_photo(root.root(), &imported.hash)
+                .unwrap()
+                .1
+                .width,
+            64
+        );
         assert!(imported.hash.len() == 64);
         let conn = root.open_db().unwrap();
-        let (name, hash, note): (String, String, String) = conn
+        let (name, hash, note, image): (String, String, String, String) = conn
             .query_row(
-                "SELECT name, source_hash, license_note FROM characters WHERE id=?1",
+                "SELECT name, source_hash, license_note, source_image FROM characters WHERE id=?1",
                 [&imported.id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .unwrap();
         assert_eq!(name, "小雅");
         assert_eq!(hash, imported.hash);
         assert_eq!(note, "user owns it");
+        assert_eq!(image, relative);
     }
 
     #[test]
@@ -1196,10 +1249,24 @@ mod tests {
             root.import_asset(AssetKind::Knowledge, &big, ImportOptions::default())
                 .is_err()
         );
+        let png = dir.path().join("portrait.png");
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\nnot a jpeg").unwrap();
+        assert!(
+            root.import_asset(AssetKind::Portrait, &png, ImportOptions::default())
+                .is_err()
+        );
+        let heavy = dir.path().join("heavy.jpg");
+        let mut bytes = jpeg(32, 32);
+        bytes.resize(nai_avatar_files::photo::MAX_PHOTO_BYTES + 1, 0);
+        std::fs::write(&heavy, bytes).unwrap();
+        assert!(
+            root.import_asset(AssetKind::Portrait, &heavy, ImportOptions::default())
+                .is_err()
+        );
         #[cfg(unix)]
         {
-            let link = dir.path().join("link.png");
-            std::os::unix::fs::symlink(&big, &link).unwrap();
+            let link = dir.path().join("link.jpg");
+            std::os::unix::fs::symlink(&heavy, &link).unwrap();
             assert!(
                 root.import_asset(AssetKind::Portrait, &link, ImportOptions::default())
                     .is_err()
@@ -1217,7 +1284,7 @@ mod tests {
             root.resolve(Path::new("assets").join("..").join(".."))
                 .is_err()
         );
-        assert!(root.resolve("assets/characters/a.png").is_ok());
+        assert!(root.resolve("assets/voices/a.wav").is_ok());
     }
 
     #[test]

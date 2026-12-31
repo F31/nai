@@ -1,16 +1,11 @@
 use super::avatar_stage::{CropSetting, DEFAULT_FACE_RATIO, StageResources};
-use super::{Live, data_path, find_root, load, worker_assets_ready, worker_executable};
+use super::{Live, find_root, load, worker_assets_ready, worker_executable};
 use base64::Engine as _;
 use nai_foundation_sqlite::workbench_store::{
     AssetKind, DataRoot, ImportOptions, WorkbenchSetting,
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use std::{
-    fs,
-    io::Read,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
@@ -47,8 +42,6 @@ struct Check {
 struct Portrait {
     id: String,
     name: String,
-    #[serde(skip_serializing)]
-    relative: String,
     #[serde(skip_serializing)]
     hash: String,
 }
@@ -110,7 +103,7 @@ fn portraits(data: &DataRoot) -> Result<Vec<Portrait>, String> {
     let db = data.open_db().map_err(|_| "PORTRAIT_LIBRARY_IO")?;
     let mut statement = db
         .prepare(
-            "SELECT id,name,source_image,source_hash FROM characters
+            "SELECT id,name,source_hash FROM characters
         WHERE license_note=?1 ORDER BY name,id LIMIT 65",
         )
         .map_err(|_| "PORTRAIT_LIBRARY_IO")?;
@@ -119,8 +112,7 @@ fn portraits(data: &DataRoot) -> Result<Vec<Portrait>, String> {
             Ok(Portrait {
                 id: row.get(0)?,
                 name: row.get(1)?,
-                relative: row.get(2)?,
-                hash: row.get(3)?,
+                hash: row.get(2)?,
             })
         })
         .map_err(|_| "PORTRAIT_LIBRARY_IO")?;
@@ -128,58 +120,21 @@ fn portraits(data: &DataRoot) -> Result<Vec<Portrait>, String> {
         .map_err(|_| "PORTRAIT_LIBRARY_IO".into())
 }
 
-fn validate_source(path: &Path) -> Result<(), &'static str> {
-    let metadata = fs::symlink_metadata(path).map_err(|_| "PORTRAIT_MISSING")?;
-    if !path.is_absolute()
-        || !metadata.is_file()
-        || metadata.len() == 0
-        || metadata.len() > 20 * 1024 * 1024
-    {
-        return Err("PORTRAIT_INVALID");
+/// 照片组件错误码 → 界面肖像阻断码。导入、预检、预览与激活共用这一处映射。
+pub(super) fn portrait_error(code: &str) -> &'static str {
+    match code {
+        "PHOTO_MISSING" | "PHOTO_PATH_REJECTED" => "PORTRAIT_MISSING",
+        "PHOTO_UNREADABLE" => "PORTRAIT_UNREADABLE",
+        "PHOTO_INTEGRITY_FAILED" => "PORTRAIT_CHANGED",
+        _ => "PORTRAIT_INVALID",
     }
-    let mut prefix = [0; 8];
-    fs::File::open(path)
-        .and_then(|mut image| image.read_exact(&mut prefix))
-        .map_err(|_| "PORTRAIT_INVALID")?;
-    let extension = path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    let valid = match extension.as_str() {
-        "png" => prefix == *b"\x89PNG\r\n\x1a\n",
-        "jpg" | "jpeg" => prefix.starts_with(&[0xff, 0xd8, 0xff]),
-        _ => false,
-    };
-    if !valid {
-        return Err("PORTRAIT_INVALID");
-    }
-    Ok(())
 }
 
-fn digest(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
-/// 肖像资源检查：路径、格式/大小与内容哈希必须与导入时一致。
+/// 肖像资源检查：内容寻址存储中该哈希的字节仍须是有效 JPEG 且哈希一致。
 fn portrait_problem(data: &DataRoot, portrait: &Portrait) -> Option<&'static str> {
-    let Ok(path) = data_path(data, &portrait.relative) else {
-        return Some("PORTRAIT_MISSING");
-    };
-    if let Err(code) = validate_source(&path) {
-        return Some(code);
-    }
-    let mut bytes = Vec::new();
-    match fs::File::open(&path).and_then(|file| {
-        file.take(20 * 1024 * 1024 + 1).read_to_end(&mut bytes)
-    }) {
-        Ok(_) if bytes.len() <= 20 * 1024 * 1024 && digest(&bytes) == portrait.hash => None,
-        Ok(_) => Some("PORTRAIT_CHANGED"),
-        Err(_) => Some("PORTRAIT_UNREADABLE"),
-    }
+    nai_avatar_files::photo::read_stored_photo(data.root(), &portrait.hash)
+        .err()
+        .map(|code| portrait_error(&code))
 }
 
 fn runtime_error(root: Option<&Path>) -> Option<&'static str> {
@@ -274,15 +229,10 @@ fn activate(
     model: Option<PathBuf>,
     crop: CropSetting,
 ) -> Result<(), String> {
-    let path = data_path(data, &portrait.relative)?;
-    validate_source(&path)?;
-    let mut bytes = Vec::new();
-    fs::File::open(&path)
-        .and_then(|file| file.take(20 * 1024 * 1024 + 1).read_to_end(&mut bytes))
-        .map_err(|_| "PORTRAIT_UNREADABLE")?;
-    if bytes.len() > 20 * 1024 * 1024 || digest(&bytes) != portrait.hash {
-        return Err("PORTRAIT_CHANGED".into());
-    }
+    nai_avatar_files::photo::read_stored_photo(data.root(), &portrait.hash)
+        .map_err(|code| portrait_error(&code))?;
+    let path = nai_avatar_files::photo::stored_photo_path(data.root(), &portrait.hash)
+        .map_err(|code| portrait_error(&code))?;
     let profile = super::default_config_for_portrait(live, false, Some(path), model, crop)?;
     load(live, profile)
 }
@@ -310,25 +260,14 @@ fn checks(live: &Live, model: Option<&Path>) -> Vec<Check> {
 }
 
 fn preview(data: &DataRoot, portrait: &Portrait) -> Option<String> {
-    let path = data_path(data, &portrait.relative).ok()?;
-    validate_source(&path).ok()?;
-    let file = fs::File::open(&path).ok()?;
+    let (bytes, _) =
+        nai_avatar_files::photo::read_stored_photo(data.root(), &portrait.hash).ok()?;
     let max = 512 * 1024;
-    if file.metadata().ok()?.len() > max {
+    if bytes.len() > max {
         return None;
     }
-    let mut bytes = Vec::new();
-    file.take(max + 1).read_to_end(&mut bytes).ok()?;
-    if bytes.len() as u64 > max || digest(&bytes) != portrait.hash {
-        return None;
-    }
-    let kind = if bytes.starts_with(b"\x89PNG") {
-        "png"
-    } else {
-        "jpeg"
-    };
     Some(format!(
-        "data:image/{kind};base64,{}",
+        "data:image/jpeg;base64,{}",
         base64::engine::general_purpose::STANDARD.encode(bytes)
     ))
 }
@@ -421,7 +360,8 @@ pub(super) fn operation(
                 if candidates.len() >= 64 {
                     return Err("PORTRAIT_LIMIT".into());
                 }
-                validate_source(&path)?;
+                nai_avatar_files::photo::read_photo_file(&path)
+                    .map_err(|code| portrait_error(&code))?;
                 data.import_asset(
                     AssetKind::Portrait,
                     path,
@@ -508,7 +448,10 @@ pub(super) fn operation(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Mutex};
+    use std::{
+        fs,
+        sync::{Arc, Mutex},
+    };
 
     fn test_live(workspace: &Path) -> Live {
         Live {
@@ -524,15 +467,15 @@ mod tests {
         }
     }
 
-    fn write_png(workspace: &Path, name: &str, pixel: u8) -> PathBuf {
+    fn write_jpeg(workspace: &Path, name: &str, width: u16, height: u16) -> PathBuf {
         let path = workspace.join(name);
-        let mut encoder = png::Encoder::new(fs::File::create(&path).unwrap(), 1, 1);
-        encoder.set_color(png::ColorType::Rgb);
-        encoder
-            .write_header()
-            .unwrap()
-            .write_image_data(&[pixel, 0, 0])
-            .unwrap();
+        let mut bytes = vec![0xff, 0xd8, 0xff, 0xc0, 0, 11, 8];
+        bytes.extend(height.to_be_bytes());
+        bytes.extend(width.to_be_bytes());
+        bytes.extend([
+            1, 1, 0x11, 0, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 0, 0xff, 0xd9,
+        ]);
+        fs::write(&path, bytes).unwrap();
         path
     }
 
@@ -561,8 +504,8 @@ mod tests {
     fn authorized_portraits_can_be_saved_and_switched_before_video_is_configured() {
         let workspace = tempfile::tempdir().unwrap();
         let live = test_live(workspace.path());
-        let first = write_png(workspace.path(), "first.png", 32);
-        let second = write_png(workspace.path(), "second.png", 64);
+        let first = write_jpeg(workspace.path(), "first.jpg", 32, 32);
+        let second = write_jpeg(workspace.path(), "second.jpg", 64, 64);
         assert_eq!(
             operation(
                 &live,
@@ -604,7 +547,7 @@ mod tests {
                 selected
                     .preview
                     .unwrap()
-                    .starts_with("data:image/png;base64,")
+                    .starts_with("data:image/jpeg;base64,")
             );
             let reopened_data = DataRoot::open(workspace.path().join("data")).unwrap();
             assert_eq!(
@@ -620,7 +563,7 @@ mod tests {
     fn crop_is_validated_persisted_and_reopened_with_selected_portrait() {
         let workspace = tempfile::tempdir().unwrap();
         let live = test_live(workspace.path());
-        let portrait = write_png(workspace.path(), "portrait.png", 96);
+        let portrait = write_jpeg(workspace.path(), "portrait.jpg", 96, 96);
         operation(
             &live,
             Request::ImportPortrait { authorized: true },
@@ -673,7 +616,7 @@ mod tests {
         let workspace = tempfile::tempdir().unwrap();
         let live = test_live(workspace.path());
         assert_eq!(blocker(&live), Some("MODEL_MISSING"));
-        let portrait = write_png(workspace.path(), "portrait.png", 128);
+        let portrait = write_jpeg(workspace.path(), "portrait.jpg", 128, 128);
         operation(
             &live,
             Request::ImportPortrait { authorized: true },
@@ -681,6 +624,25 @@ mod tests {
         )
         .unwrap();
         assert_eq!(blocker(&live), Some("MODEL_MISSING"));
+    }
+
+    #[test]
+    fn png_portrait_is_rejected_with_the_invalid_code() {
+        let workspace = tempfile::tempdir().unwrap();
+        let live = test_live(workspace.path());
+        let png = workspace.path().join("portrait.png");
+        fs::write(&png, b"\x89PNG\r\n\x1a\nnot a jpeg").unwrap();
+        assert_eq!(
+            operation(
+                &live,
+                Request::ImportPortrait { authorized: true },
+                Some(png)
+            )
+            .err()
+            .as_deref(),
+            Some("PORTRAIT_INVALID")
+        );
+        assert!(operation(&live, Request::Read, None).unwrap().portraits.is_empty());
     }
 
     #[test]

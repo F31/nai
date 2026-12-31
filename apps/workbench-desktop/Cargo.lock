@@ -2677,6 +2677,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "nai-audio-cpal",
+ "nai-avatar-files",
  "nai-composer",
  "nai-contracts",
  "nai-foundation-sqlite",

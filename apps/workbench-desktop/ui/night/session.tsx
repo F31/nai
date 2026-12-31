@@ -29,7 +29,7 @@ export type VisualRequest = { action: 'read' | 'choose_model' }
     | { action: 'set_crop'; face_ratio: number };
 
 const visualErrors: Record<string, string> = {
-    PORTRAIT_INVALID: '请选择不超过 20 MiB 的 PNG 或 JPG 图片。',
+    PORTRAIT_INVALID: '请选择不超过 8 MiB 的 JPG 图片。',
     PORTRAIT_CHANGED: '肖像文件与导入时不一致，请重新导入。',
     PORTRAIT_LIMIT: '肖像库最多保存 64 张。',
     PORTRAIT_LIBRARY_IO: '无法读取或保存本机肖像。',

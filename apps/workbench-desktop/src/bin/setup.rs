@@ -353,7 +353,6 @@ pub(super) fn default_config_for_portrait(
     selected_model: Option<PathBuf>,
     crop: CropSetting,
 ) -> Result<PathBuf, String> {
-    use sha2::{Digest, Sha256};
     // Geometry and sentence length are shared by the avatar config, the TTS
     // limits and the prepared-cache budget; keeping them in one place stops the
     // three from drifting apart (a cache sized for 512² silently caps 768²).
@@ -394,20 +393,10 @@ pub(super) fn default_config_for_portrait(
     let model_vae = model_dir.join("VAE_LTX");
     let wav2vec_dir = root.join("target-windows/models/wav2vec2-base-960h");
     let portrait = selected_portrait.ok_or("PORTRAIT_MISSING")?;
-    if !portrait.is_absolute()
-        || !portrait
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| {
-                ["jpg", "jpeg", "png"]
-                    .iter()
-                    .any(|allowed| ext.eq_ignore_ascii_case(allowed))
-            })
-        || !fs::symlink_metadata(&portrait)
-            .is_ok_and(|info| info.is_file() && info.len() > 0 && info.len() <= 20 * 1024 * 1024)
-    {
-        return Err("PORTRAIT_MISSING".into());
-    }
+    let portrait_hash = nai_avatar_files::photo::read_photo_file(&portrait)
+        .map_err(|code| super::visual_settings::portrait_error(&code).to_owned())?
+        .1
+        .sha256;
     let worker = runtime.entry;
     let scripts = root.join("scripts");
     let contracts = root.join("packages/contracts-python/src/generated");
@@ -430,12 +419,6 @@ pub(super) fn default_config_for_portrait(
             return Err(code.into());
         }
     }
-    let digest = Sha256::digest(fs::read(&portrait).map_err(|_| "PORTRAIT_UNREADABLE")?);
-    let portrait_hash = digest
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-
     let avatar_config = data_path(data, "cache/default-avatar.json")?;
     let tts_config = data_path(data, "cache/default-tts.json")?;
     let temp_dir = data_path(data, "cache/avatar-temp")?;
@@ -530,7 +513,7 @@ pub(super) async fn live_default_config(
             .map(|entry| entry.path().to_owned()),
         Request::ImportPortrait { authorized: true } => rfd::AsyncFileDialog::new()
             .set_title("选择已获授权的数字人肖像")
-            .add_filter("肖像图片", &["png", "jpg", "jpeg"])
+            .add_filter("肖像图片", &["jpg", "jpeg"])
             .pick_file()
             .await
             .map(|entry| entry.path().to_owned()),
