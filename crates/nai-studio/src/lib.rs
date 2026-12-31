@@ -1,6 +1,7 @@
 //! 夜航工作台领域库：纯业务状态机与端口定义，不依赖 Tauri、SQLite 或桌面壳。
 //!
-//! 依赖方向：`apps/workbench-desktop` → `nai-studio` → (`nai-contracts`, `nai-workbench-host`, `nai-runtime-core`)。
+//! 依赖方向：`apps/workbench-desktop` → `nai-studio` → (`nai-contracts`, `nai-runtime-core`)；
+//! 宿主 `nai-workbench-host` 实现本库的试听与许可端口并反向依赖本库。
 //! 具体存储实现位于 `adapters/storage-sqlite`，通过各域 `*Store` 端口注入。
 
 pub mod avatar_stage;

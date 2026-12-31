@@ -1611,21 +1611,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nai-output-keeper"
-version = "0.1.0"
-dependencies = [
- "cpal",
- "minifb",
- "nai-contracts",
- "nai-media-core",
- "nai-plugin-sdk",
- "prost",
- "sha2",
- "tempfile",
- "wasapi",
-]
-
-[[package]]
 name = "nai-plugin-sdk"
 version = "0.1.0"
 dependencies = [
@@ -1677,7 +1662,6 @@ dependencies = [
  "httparse",
  "nai-contracts",
  "nai-runtime-core",
- "nai-workbench-host",
  "serde",
  "serde_json",
  "sha2",
@@ -1717,6 +1701,7 @@ name = "nai-workbench-host"
 version = "0.1.0"
 dependencies = [
  "nai-contracts",
+ "nai-studio",
  "prost",
  "ring",
  "serde_json",

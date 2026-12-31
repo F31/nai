@@ -806,7 +806,7 @@ pub(super) async fn trial_control(
             if let Some(answer) = answer {
                 trial.voice_memory.queued(0, &person, answer, now);
             }
-            trial.audio = Some(audio);
+            trial.audio = Some(Box::new(audio));
         }
         "ask" => {
             return trial

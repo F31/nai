@@ -34,6 +34,10 @@ export const FORBIDDEN_DOMAIN_DEPS = ['tauri', 'rusqlite', 'nai-foundation-sqlit
 /** 域 crate 源码中禁止出现的实现层引用（剥注释后匹配）。 */
 export const FORBIDDEN_DOMAIN_CODE = [/\btauri::/, /\brusqlite\b/, /\bnai_foundation_sqlite\b/];
 
+/** ADR 0213：领域库不得反向依赖进程宿主；由宿主实现领域端口并注入。 */
+export const FORBIDDEN_STUDIO_HOST_DEP = 'nai-workbench-host';
+export const FORBIDDEN_STUDIO_HOST_CODE = /\bnai_workbench_host\b/;
+
 /** 域 crate 路径（阶段 4 之前只有 host 存在；缺失时跳过但记入 summary）。 */
 export const DOMAIN_CRATES = ['crates/nai-workbench-host', 'crates/nai-studio'];
 
@@ -68,6 +72,18 @@ export const RETIRED_PATHS = [
   'scripts/build-v561-voice.mjs',
   'scripts/check-v561-pages.mjs',
   'scripts/check-v561-viewports.mjs',
+  // ADR 0213：零调用诊断 bin 与重复 output-keeper 退役，不得回归。
+  'apps/output-keeper',
+  'apps/workbench-engine/src/bin/task_control.rs',
+  'apps/workbench-engine/src/bin/av_clock_bridge.rs',
+  'apps/workbench-engine/src/bin/cosyvoice_stream.rs',
+  'apps/workbench-engine/src/bin/tts_probe.rs',
+  'apps/workbench-engine/src/bin/avatar_probe.rs',
+  'apps/workbench-engine/src/bin/av_source_probe.rs',
+  'apps/workbench-engine/src/bin/avatar_preview.rs',
+  'apps/workbench-engine/src/bin/external_audio_fault_probe.rs',
+  'apps/workbench-engine/src/bin/stream_av_probe.rs',
+  'crates/nai-media-core/src/bin/nai-shared-receiver.rs',
 ];
 
 /** 旧界面根目录下仅允许保留的条目；其余旧模块视为已删除。 */
@@ -391,14 +407,20 @@ export function parseCargoDependencyNames(toml) {
   return [...names];
 }
 
-/** 域 crate 边界：禁止 Tauri / SQLite / 桌面依赖与实现层引用。 */
+/** 域 crate 边界：禁止 Tauri / SQLite / 桌面依赖与实现层引用；领域库另禁反向依赖宿主。 */
 export function boundaryErrors({ crate, cargoToml, sources }) {
   const errors = [];
-  const deps = parseCargoDependencyNames(cargoToml).filter(name => FORBIDDEN_DOMAIN_DEPS.includes(name));
+  const forbiddenDeps = crate === 'crates/nai-studio'
+    ? [...FORBIDDEN_DOMAIN_DEPS, FORBIDDEN_STUDIO_HOST_DEP]
+    : FORBIDDEN_DOMAIN_DEPS;
+  const forbiddenCode = crate === 'crates/nai-studio'
+    ? [...FORBIDDEN_DOMAIN_CODE, FORBIDDEN_STUDIO_HOST_CODE]
+    : FORBIDDEN_DOMAIN_CODE;
+  const deps = parseCargoDependencyNames(cargoToml).filter(name => forbiddenDeps.includes(name));
   for (const dep of deps) errors.push(`边界：域 crate ${crate} 不得依赖 ${dep}`);
   for (const { path: file, text } of sources) {
     const code = stripComments(text);
-    for (const pattern of FORBIDDEN_DOMAIN_CODE) {
+    for (const pattern of forbiddenCode) {
       if (pattern.test(code)) errors.push(`边界：${file} 出现禁止的实现层引用 ${pattern}`);
     }
   }

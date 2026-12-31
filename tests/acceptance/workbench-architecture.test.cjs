@@ -54,6 +54,19 @@ test('domain crates cannot depend on Tauri or SQLite and comments do not hide or
   });
   assert.ok(dirty.some(e => e.includes('rusqlite')), dirty.join('\n'));
   assert.ok(dirty.some(e => e.includes('tauri::')), dirty.join('\n'));
+  const studioClean = g.boundaryErrors({
+    crate: 'crates/nai-studio',
+    cargoToml: '[dependencies]\nnai-contracts.workspace=true\n',
+    sources: [{ path: 'crates/nai-studio/src/lib.rs', text: 'pub mod live_director;\n' }],
+  });
+  assert.deepEqual(studioClean, []);
+  const studioInverted = g.boundaryErrors({
+    crate: 'crates/nai-studio',
+    cargoToml: '[dependencies]\nnai-workbench-host={path="../nai-workbench-host"}\n',
+    sources: [{ path: 'crates/nai-studio/src/trial/mod.rs', text: 'use nai_workbench_host::audition_supervisor::Controller;\n' }],
+  });
+  assert.ok(studioInverted.some(e => e.includes('nai-workbench-host')), studioInverted.join('\n'));
+  assert.ok(studioInverted.some(e => e.includes('nai_workbench_host')), studioInverted.join('\n'));
 });
 
 test('retired legacy shell, UI and permission files cannot come back', async () => {
@@ -65,6 +78,12 @@ test('retired legacy shell, UI and permission files cannot come back', async () 
   });
   assert.ok(returned.some(e => e.includes('src/main.rs')), returned.join('\n'));
   assert.ok(returned.some(e => e.includes('pages.tsx')), returned.join('\n'));
+  const adr0213 = g.retiredSurfaceErrors({
+    exists: rel => rel === 'apps/output-keeper' || rel === 'apps/workbench-engine/src/bin/tts_probe.rs',
+    uiRootEntries: ['night', 'workbench.tsx', 'workbench.css'],
+  });
+  assert.ok(adr0213.some(e => e.includes('apps/output-keeper')), adr0213.join('\n'));
+  assert.ok(adr0213.some(e => e.includes('tts_probe.rs')), adr0213.join('\n'));
 });
 
 test('historical trees keep version identity while the code surface rejects v561 paths and literals', async () => {

@@ -1,7 +1,11 @@
 use super::Preview;
-use nai_workbench_host::live_supervisor::AutomaticReplyTicket;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
+
+/// 自动回复许可票据端口：由宿主实现并在撤销时失效，领域层只依赖撤销语义。
+pub trait ReplyTicket: Clone {
+    fn revoke(&self);
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", tag = "action", deny_unknown_fields)]
@@ -28,23 +32,34 @@ pub struct Status {
     playback: bool,
 }
 
-struct Candidate {
+struct Candidate<T: ReplyTicket> {
     id: u32,
     until: Instant,
     decision: Preview,
-    ticket: Option<AutomaticReplyTicket>,
+    ticket: Option<T>,
 }
 
-#[derive(Default)]
-pub struct Drill {
+pub struct Drill<T: ReplyTicket> {
     generation: u32,
     expires: Option<Instant>,
     last_event: u32,
-    pending: Option<Candidate>,
+    pending: Option<Candidate<T>>,
     playback_round: Option<u64>,
 }
 
-impl Drill {
+impl<T: ReplyTicket> Default for Drill<T> {
+    fn default() -> Self {
+        Self {
+            generation: 0,
+            expires: None,
+            last_event: 0,
+            pending: None,
+            playback_round: None,
+        }
+    }
+}
+
+impl<T: ReplyTicket> Drill<T> {
     pub fn disable(&mut self) {
         self.expires = None;
         self.playback_round = None;
@@ -115,7 +130,8 @@ impl Drill {
         id: u32,
         now: Instant,
         decide: impl FnOnce() -> Result<Preview, String>,
-        dispatch: impl FnOnce(&str, AutomaticReplyTicket) -> Result<(), String>,
+        make_ticket: impl FnOnce(Instant, u64) -> T,
+        dispatch: impl FnOnce(&str, T) -> Result<(), String>,
     ) -> Result<Status, String> {
         self.prune(now);
         let until = self.expires.ok_or("DRILL_NOT_ENABLED")?;
@@ -130,7 +146,7 @@ impl Drill {
         if let Some(answer) = decision.answer.as_deref() {
             let until = until.min(now + Duration::from_secs(15));
             let ticket = if let Some(round) = self.playback_round {
-                let ticket = AutomaticReplyTicket::new(until, round);
+                let ticket = make_ticket(until, round);
                 dispatch(answer, ticket.clone())?;
                 Some(ticket)
             } else {
@@ -153,6 +169,21 @@ impl Drill {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    #[derive(Clone)]
+    struct TestTicket(Rc<Cell<bool>>);
+
+    impl ReplyTicket for TestTicket {
+        fn revoke(&self) {
+            self.0.set(true);
+        }
+    }
+
+    fn ticket(_: Instant, _: u64) -> TestTicket {
+        TestTicket(Rc::new(Cell::new(false)))
+    }
     #[test]
     fn playback_drill_issues_one_candidate_and_new_round_revokes_authorization() {
         let now = Instant::now();
@@ -171,6 +202,7 @@ mod tests {
                         answer: Some("已确认".into()),
                     })
                 },
+                ticket,
                 |answer, _| {
                     assert_eq!(answer, "已确认");
                     Ok(())
@@ -201,16 +233,16 @@ mod tests {
         let first = drill.enable(now, None).unwrap().generation;
         assert_eq!(
             drill
-                .submit(first, 1, now, decide, no_dispatch)
+                .submit(first, 1, now, decide, ticket, no_dispatch)
                 .unwrap()
                 .pending_event,
             Some(1)
         );
         assert!(
-            matches!(drill.submit(first, 1, now, decide, no_dispatch), Err(error) if error == "DRILL_STALE")
+            matches!(drill.submit(first, 1, now, decide, ticket, no_dispatch), Err(error) if error == "DRILL_STALE")
         );
         assert!(
-            matches!(drill.submit(first, 2, now, decide, no_dispatch), Err(error) if error == "DRILL_BUSY")
+            matches!(drill.submit(first, 2, now, decide, ticket, no_dispatch), Err(error) if error == "DRILL_BUSY")
         );
         assert!(
             drill
@@ -219,22 +251,22 @@ mod tests {
                 .is_none()
         );
         assert!(
-            matches!(drill.submit(first, 1, now + Duration::from_secs(15), decide, no_dispatch), Err(error) if error == "DRILL_STALE")
+            matches!(drill.submit(first, 1, now + Duration::from_secs(15), decide, ticket, no_dispatch), Err(error) if error == "DRILL_STALE")
         );
         drill
-            .submit(first, 2, now + Duration::from_secs(15), decide, no_dispatch)
+            .submit(first, 2, now + Duration::from_secs(15), decide, ticket, no_dispatch)
             .unwrap();
         drill.disable();
         assert!(drill.status(now).pending_event.is_none());
         assert!(
-            matches!(drill.submit(first, 3, now, decide, no_dispatch), Err(error) if error == "DRILL_NOT_ENABLED")
+            matches!(drill.submit(first, 3, now, decide, ticket, no_dispatch), Err(error) if error == "DRILL_NOT_ENABLED")
         );
         let next = drill.enable(now, None).unwrap().generation;
         assert!(
-            matches!(drill.submit(first, 3, now, decide, no_dispatch), Err(error) if error == "DRILL_STALE")
+            matches!(drill.submit(first, 3, now, decide, ticket, no_dispatch), Err(error) if error == "DRILL_STALE")
         );
         assert!(
-            matches!(drill.submit(next, 1, now + Duration::from_secs(60), decide, no_dispatch), Err(error) if error == "DRILL_NOT_ENABLED")
+            matches!(drill.submit(next, 1, now + Duration::from_secs(60), decide, ticket, no_dispatch), Err(error) if error == "DRILL_NOT_ENABLED")
         );
     }
 }

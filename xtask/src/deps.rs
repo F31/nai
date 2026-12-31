@@ -42,7 +42,6 @@ fn expected_layer(path: &str) -> Option<&'static str> {
         | "apps/human-mic-worker"
         | "apps/media-worker"
         | "apps/public-output-keeper"
-        | "apps/output-keeper"
         | "apps/render-worker" => Some("media"),
         path if path.starts_with("plugins/") => Some("plugin"),
         path if path.starts_with("apps/") => Some("app"),
@@ -358,7 +357,6 @@ mod tests {
     #[test]
     fn keeper_and_worker_cannot_disguise_media_layer_or_import_provider() {
         for path in [
-            "apps/output-keeper",
             "apps/render-worker",
             "apps/human-mic-worker",
         ] {

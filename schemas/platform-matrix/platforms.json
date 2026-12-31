@@ -108,13 +108,6 @@
         "apps/audition-worker/src/main.rs",
         "apps/human-mic-worker/Cargo.toml",
         "apps/human-mic-worker/src/main.rs",
-        "apps/output-keeper/src/lib.rs",
-        "apps/output-keeper/src/local_playback.rs",
-        "apps/output-keeper/src/local_wasapi.rs",
-        "apps/output-keeper/src/main.rs",
-        "apps/output-keeper/tests/device_clock.rs",
-        "apps/output-keeper/tests/faults.rs",
-        "apps/output-keeper/tests/local_playback.rs",
         "apps/public-output-keeper/Cargo.toml",
         "apps/public-output-keeper/src/bin/nai-audio-output.rs",
         "apps/public-output-keeper/src/bin/nai-av-diagnostic.rs",
@@ -124,11 +117,7 @@
         "apps/workbench-engine/examples/public_av_acceptance.rs",
         "apps/workbench-engine/examples/capture_probe.rs",
         "apps/workbench-engine/src/audition.rs",
-        "apps/workbench-engine/src/bin/av_clock_bridge.rs",
-        "apps/workbench-engine/src/bin/av_source_probe.rs",
-        "apps/workbench-engine/src/bin/external_audio_fault_probe.rs",
         "apps/workbench-engine/src/bin/live_control.rs",
-        "apps/workbench-engine/src/bin/stream_av_probe.rs",
         "apps/workbench-engine/src/media_pipe.rs",
         "apps/workbench-engine/src/prepared_media.rs",
         "apps/workbench-engine/src/audio/pcm.rs",
@@ -170,37 +159,6 @@
       }
     },
     {
-      "id": "native-device-smoke",
-      "label": "显式 Windows 音频与窗口演练（非生产输出）",
-      "basis": "source",
-      "bound_to": "windows",
-      "source_files": [
-        "apps/output-keeper/Cargo.toml",
-        "apps/output-keeper/src/device_smoke.rs",
-        "apps/output-keeper/tests/native_device.rs"
-      ],
-      "note": "Windows-only CPAL/WASAPI 和 minifb，显式测试音与窗口；设备缺失仍失败。supported 仅指演练后端已实现，不表示生产候选接线、PlaybackAck 或硬件认证通过。",
-      "states": {
-        "windows": {
-          "state": "supported"
-        },
-        "linux": {
-          "state": "explicit-unavailable",
-          "reason": "not_ported_to_target_os"
-        },
-        "macos": {
-          "state": "explicit-unavailable",
-          "reason": "not_ported_to_target_os"
-        },
-        "ios": {
-          "state": "out-of-scope"
-        },
-        "android": {
-          "state": "out-of-scope"
-        }
-      }
-    },
-    {
       "id": "shared-frame-slots",
       "label": "进程间共享内存帧槽",
       "basis": "source",
@@ -214,7 +172,6 @@
         "crates/nai-media-core/src/frame_slots/shared_ram.rs",
         "crates/nai-media-core/src/window_preload.rs",
         "crates/nai-media-core/tests/frame_slots.rs",
-        "apps/workbench-engine/src/bin/avatar_preview.rs",
         "apps/workbench-engine/src/avatar/frames.rs",
         "apps/workbench-engine/src/avatar/preview.rs",
         "apps/workbench-engine/src/avatar/process.rs",

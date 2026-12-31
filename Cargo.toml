@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 exclude = ["apps/workbench-desktop"]
-members = ["crates/nai-avatar-files", "crates/nai-live", "apps/human-mic-worker", "adapters/audio-cpal", "apps/public-output-keeper", "apps/audition-worker", "adapters/llm-openai", "adapters/storage-sqlite", "crates/nai-workbench-host", "apps/workbench-engine", "crates/nai-runtime-core", "plugins/avatar-2d", "apps/output-keeper", "crates/nai-contracts", "crates/nai-kernel", "crates/nai-plugin-sdk", "crates/nai-media-core", "crates/nai-studio", "xtask"]
-default-members = ["plugins/avatar-2d", "apps/workbench-engine", "apps/public-output-keeper", "apps/output-keeper", "apps/audition-worker", "apps/human-mic-worker", "adapters/storage-sqlite", "adapters/llm-openai", "adapters/audio-cpal", "crates/nai-contracts", "crates/nai-runtime-core", "crates/nai-media-core", "crates/nai-avatar-files", "crates/nai-workbench-host", "crates/nai-live", "crates/nai-kernel", "crates/nai-plugin-sdk", "crates/nai-studio", "xtask"]
+members = ["crates/nai-avatar-files", "crates/nai-live", "apps/human-mic-worker", "adapters/audio-cpal", "apps/public-output-keeper", "apps/audition-worker", "adapters/llm-openai", "adapters/storage-sqlite", "crates/nai-workbench-host", "apps/workbench-engine", "crates/nai-runtime-core", "plugins/avatar-2d", "crates/nai-contracts", "crates/nai-kernel", "crates/nai-plugin-sdk", "crates/nai-media-core", "crates/nai-studio", "xtask"]
+default-members = ["plugins/avatar-2d", "apps/workbench-engine", "apps/public-output-keeper", "apps/audition-worker", "apps/human-mic-worker", "adapters/storage-sqlite", "adapters/llm-openai", "adapters/audio-cpal", "crates/nai-contracts", "crates/nai-runtime-core", "crates/nai-media-core", "crates/nai-avatar-files", "crates/nai-workbench-host", "crates/nai-live", "crates/nai-kernel", "crates/nai-plugin-sdk", "crates/nai-studio", "xtask"]
 
 [workspace.package]
 version = "0.1.0"

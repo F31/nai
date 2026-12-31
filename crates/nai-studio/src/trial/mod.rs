@@ -1,12 +1,17 @@
 use nai_contracts::studio_audition::{Event, Kind};
-use nai_workbench_host::audition_supervisor::Controller;
 use std::time::{Duration, Instant};
+
+/// 试听播放控制端口：由宿主进程监督实现并注入，领域层不持有具体控制器。
+pub trait AuditionHandle: Send + Sync {
+    fn status(&self) -> Event;
+    fn stop(&self);
+}
 
 #[derive(Default)]
 pub struct Trial {
     pub epoch: u32,
     pub opened: bool,
-    pub audio: Option<Controller>,
+    pub audio: Option<Box<dyn AuditionHandle>>,
     pub voice_memory: crate::faq::Memory,
     pub semantic: Option<nai_runtime_core::foundation::Operation>,
     pub candidate: Option<Candidate>,
@@ -319,20 +324,19 @@ mod candidate_tests {
 #[cfg(test)]
 mod epoch_tests {
     use super::*;
-    use nai_contracts::identifiers::{AUDITION_CONTROL_STEM, STREAM_AUDIO_OUTPUT_STEM};
 
     #[test]
     fn enter_clears_the_previous_controller() {
-        let dir = tempfile::tempdir().unwrap();
-        let engine = dir.path().join(format!("{AUDITION_CONTROL_STEM}{}", std::env::consts::EXE_SUFFIX));
-        let audio = dir.path().join(format!("{STREAM_AUDIO_OUTPUT_STEM}{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&engine, b"").unwrap();
-        std::fs::write(&audio, b"").unwrap();
+        struct IdleAudition;
+        impl AuditionHandle for IdleAudition {
+            fn status(&self) -> Event {
+                Event::default()
+            }
+            fn stop(&self) {}
+        }
         let mut trial = Trial::default();
         trial.enter().unwrap();
-        trial.audio = Some(
-            nai_workbench_host::audition_supervisor::Controller::new(engine, audio, None).unwrap(),
-        );
+        trial.audio = Some(Box::new(IdleAudition));
         trial.leave();
         assert!(
             trial.audio.is_some(),

@@ -90,6 +90,8 @@ apps/workbench-desktop ──> 14 crates（含 nai-audio-cpal / nai-foundation-s
 | 双 `Cargo.lock` / profile 镜像 | 桌面 exclude | 合并进根 workspace，统一 `default-members` 与 dev profile | 消除重复维护 |
 | 38 命令四清单 | `generate_handler!`、`build.rs` manifest、`permissions/workbench.toml`、TS 字面量 | 由 `schemas/workbench/commands.json` 宏/代码生成其余三面，架构守卫保留判据 | 保持「UI 调用 ⊆ 已注册 = 已授权」单点真源 |
 
+**2026-12-31 实测修正（[ADR 0213](../adr/0213-rust-first-cleanup-and-port-inversion.md)）**：上表将 `nai-plugin-sdk` 列为可退役属误判——其 `connector.rs` 是平台矩阵理由码源码真源，`xtask` `--suite kernel`/`hosts` 执行其单测，`plugins/avatar-2d` 承担 9 份 Rust `include_str!` schema 之一；二者须先迁移承重资产再退役。本轮已按 ADR 0213 完成 9 个零调用诊断 bin、`nai-shared-receiver` 与 `apps/output-keeper` 退役，以及 `nai-studio` 宿主端口倒置。
+
 ---
 
 ## 4. 目标架构

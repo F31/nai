@@ -84,7 +84,9 @@ struct Live {
     recording: Mutex<Option<nai_audio_cpal::recorder::Recorder>>,
     live_inbox: Mutex<LiveInbox>,
     error: Mutex<String>,
-    drill: Mutex<confirmed_faq::drill::Drill>,
+    drill: Mutex<
+        confirmed_faq::drill::Drill<nai_workbench_host::live_supervisor::AutomaticReplyTicket>,
+    >,
 }
 fn live_action(
     live: &Live,
@@ -401,6 +403,7 @@ fn faq_drill(
             id,
             now,
             || preview_faq(&live, &question, participant.as_deref()),
+            nai_workbench_host::live_supervisor::AutomaticReplyTicket::new,
             |answer, ticket| {
                 live_action(&live, |controller| {
                     controller.automatic_reply(question.clone(), answer.to_owned(), ticket)

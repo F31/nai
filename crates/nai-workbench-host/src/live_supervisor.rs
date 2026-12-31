@@ -681,6 +681,12 @@ fn supervise(
     }
     inner.terminated.store(true, Ordering::Release);
 }
+
+impl nai_studio::faq::drill::ReplyTicket for AutomaticReplyTicket {
+    fn revoke(&self) {
+        self.revoked.store(true, Ordering::Release);
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

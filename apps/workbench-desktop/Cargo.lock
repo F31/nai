@@ -2681,7 +2681,6 @@ dependencies = [
  "httparse",
  "nai-contracts",
  "nai-runtime-core",
- "nai-workbench-host",
  "serde",
  "serde_json",
  "sha2 0.11.0",
@@ -2749,6 +2748,7 @@ name = "nai-workbench-host"
 version = "0.1.0"
 dependencies = [
  "nai-contracts",
+ "nai-studio",
  "prost",
  "ring",
  "serde_json",

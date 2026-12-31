@@ -10,7 +10,6 @@ layer = "domain"
 
 [dependencies]
 nai-contracts.workspace = true
-nai-workbench-host = { path = "../nai-workbench-host" }
 nai-runtime-core = { path = "../nai-runtime-core" }
 serde.workspace = true
 serde_json.workspace = true

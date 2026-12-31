@@ -557,6 +557,14 @@ fn supervise(inner: Arc<Inner>, config: PathBuf, text: String, nonce: u64, id: u
     }
 }
 
+impl nai_studio::trial::AuditionHandle for Controller {
+    fn status(&self) -> Event {
+        Controller::status(self)
+    }
+    fn stop(&self) {
+        Controller::stop(self)
+    }
+}
 #[cfg(test)]
 mod timing_tests {
     use super::*;
