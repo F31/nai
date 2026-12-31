@@ -322,3 +322,69 @@ test('api.ts COMMANDS constant mirrors the command catalog exactly', async () =>
   const extra = g.apiCommandErrors(source.replace("} as const;", "  ghost: 'ghost',\n} as const;"), catalog);
   assert.ok(extra.some(e => e.includes('多出目录外命令 ghost')), extra.join('\n'));
 });
+
+test('unsafe is confined to the shared-memory leaf adapter', async () => {
+  const g = await guard();
+  assert.deepEqual(g.unsafeErrors([
+    { path: 'adapters/shared-memory/src/lib.rs', text: 'pub fn read() { unsafe { core::ptr::null::<u8>(); } }' },
+    { path: 'apps/workbench-engine/src/a.rs', text: '// unsafe is only a comment\nfn ok() -> &\'static str { "unsafe" }\n/* /* nested */ unsafe */\n' },
+  ]), []);
+  const keyword = g.unsafeErrors([
+    { path: 'apps/workbench-engine/src/a.rs', text: 'fn f() { unsafe { core::ptr::null::<u8>(); } }' },
+  ]);
+  assert.equal(keyword.length, 1);
+  assert.match(keyword[0], /apps\/workbench-engine\/src\/a\.rs/);
+  assert.match(keyword[0], /adapters\/shared-memory\//);
+  const lint = g.unsafeErrors([
+    { path: 'crates/nai-studio/src/lib.rs', text: '#![allow(unsafe_code)]\npub fn ok() {}\n' },
+  ]);
+  assert.ok(lint.some(e => e.includes('unsafe_code')), lint.join('\n'));
+  const manifest = g.unsafeManifestErrors([
+    { path: 'adapters/shared-memory/Cargo.toml', text: '[lints.clippy]\nall="warn"\n' },
+    { path: 'crates/nai-studio/Cargo.toml', text: '[lints]\nworkspace=false\n[lints.rust]\nunsafe_code="allow"\n' },
+  ]);
+  assert.equal(manifest.length, 2, manifest.join('\n'));
+  assert.deepEqual(g.unsafeErrors([
+    { path: 'adapters/shared-memory/src/lib.rs', text: 'unsafe { }' },
+  ]), []);
+});
+
+test('production engine and desktop code cannot name an interpreter', async () => {
+  const g = await guard();
+  assert.deepEqual(g.interpreterErrors([
+    { path: 'apps/workbench-engine/src/ok.rs', text: [
+      'fn configure(cmd: &mut std::process::Command, path: &std::path::Path) {',
+      '    cmd.env("PYTHONPATH", path).env("PYTHONUTF8", "1");',
+      '    // "python.exe" in a comment is not a code reference',
+      '}',
+      '#[cfg(test)]',
+      'mod tests {',
+      '    use super::*;',
+      '    #[test]',
+      '    fn fixture() { let _ = std::process::Command::new("python"); let _ = "x.py"; }',
+      '}',
+    ].join('\n') },
+    { path: 'apps/workbench-desktop/src/ok.rs', text: 'const CONTRACTS: &str = "packages/contracts-python/src/generated";' },
+    { path: 'crates/nai-contracts/src/ok.rs', text: 'pub const ENV: &str = "NAI_AVATAR_PYTHON";' },
+  ]), []);
+  const named = g.interpreterErrors([
+    { path: 'apps/workbench-engine/src/bad.rs', text: 'fn f() { let _ = std::process::Command::new("python.exe"); }' },
+  ]);
+  assert.equal(named.length, 1, named.join('\n'));
+  assert.match(named[0], /bad\.rs/);
+  assert.match(named[0], /python\.exe/);
+  const literal = g.interpreterErrors([
+    { path: 'apps/workbench-desktop/src/bad.rs', text: 'const WORKER: &str = "scripts/flashhead_stream_worker.py";' },
+  ]);
+  assert.ok(literal.some(e => e.includes('.py')), literal.join('\n'));
+  const testOnly = g.interpreterErrors([
+    { path: 'crates/nai-studio/src/bad.rs', text: 'pub fn ok() {}\n#[cfg(test)]\nmod tests {\n    fn t() { let _ = "python3"; }\n}\n' },
+  ]);
+  assert.deepEqual(testOnly, []);
+  // 原始字符串与字符字面量不得让掩码错位（掩码后仍能识别 `#[cfg(test)]` 边界）。
+  const raw = g.interpreterErrors([
+    { path: 'crates/nai-workbench-host/src/raw.rs', text: 'const S: &str = r#"python"#;\n#[cfg(test)]\nmod tests { fn t() { let _ = "python.exe"; } }\n' },
+  ]);
+  assert.equal(raw.length, 1, raw.join('\n'));
+  assert.match(raw[0], /raw\.rs/);
+});

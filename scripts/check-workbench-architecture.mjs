@@ -6,14 +6,18 @@
 // 判据，「UI 调用 ⊆ 已注册 = 已授权」才可能有一条可复核的答案；此前三处各有手工清单，
 // 已经漂移出 23 条不存在的旧命令和 5 条没有命令的授权。
 //
-// 判据分五组：
+// 判据分七组：
 // 1. command surface：`invoke_handler`、`build.rs` manifest、权限授予、前端命令字面量；
 // 2. naming：阶段 3 起所有命令不得带 `v561_` 等版本前缀；
 // 3. boundary：域 crate（`nai-workbench-host`，以及阶段 4 的 `nai-studio`）不得出现
 //    Tauri / rusqlite / 桌面依赖；
 // 4. retired：阶段 1 删除的旧壳、旧界面、旧权限与旧测试不得回归；
 // 5. preserved：ADR 0212 历史面之外的路径与代码内容不得出现 `v561`——锚点不得误删、
-//    稳定契约面不得出现历史标识；过渡期以保留清单逐项清空（只减不增）。
+//    稳定契约面不得出现历史标识；过渡期以保留清单逐项清空（只减不增）；
+// 6. unsafe：ADR 0214 的唯一 `unsafe` 叶子适配器之外，任何 Rust 源码与清单不得出现
+//    `unsafe` 或放宽 `unsafe_code`；
+// 7. interpreter：引擎、桌面与领域库的生产代码不得命名解释器（`python`/`.py`），
+//    后端入口只能经 `BackendSpec` 与描述符声明；测试项与 worker 环境变量除外。
 //
 // 所有解析函数都是纯函数（输入源码文本），可被 `tests/v561/workbench-architecture.test.cjs`
 // 以合成夹具单独验证；`checkRepository` 只负责读取真实仓库并汇总错误。
@@ -502,6 +506,206 @@ export function harnessCallErrors(sources) {
   return errors;
 }
 
+/** ADR 0214：全仓唯一允许 `unsafe` 的叶子适配器路径前缀。 */
+export const UNSAFE_ALLOWED_PREFIXES = ['adapters/shared-memory/'];
+
+/** 生产代码不得命名解释器的路径前缀（测试项由 `withoutRustTestItems` 剔除）。 */
+export const INTERPRETER_FREE_PREFIXES = [
+  'apps/workbench-engine/src/',
+  'apps/workbench-desktop/src/',
+  'crates/nai-studio/src/',
+  'crates/nai-workbench-host/src/',
+];
+
+/** 隔离 worker 仍是 Python 进程期间的显式保留记号：契约包目录名（R2 去 Python 后移除）。 */
+export const INTERPRETER_ALLOWANCES = ['packages/contracts-python/src/generated'];
+
+/** 独立解释器记号与 Python 脚本路径字面量；worker 环境变量（PYTHONPATH 等）不匹配。 */
+export const INTERPRETER_NAME = /\bpython(?:3)?(?:\.exe)?\b/i;
+export const PYTHON_PATH_LITERAL = /\.py\b/;
+
+/**
+ * 同长度 Rust 掩码：注释（含嵌套块注释）恒被抹空；字符串/字符字面量与原始字符串在
+ * `blankStrings` 为真时一并抹空，否则保留内容——前者用于词法判据（只看代码 token），
+ * 后者用于内容判据（要抓到 `"python.exe"` 这类字符串字面量）。
+ */
+export function rustMask(text, blankStrings = true) {
+  const out = text.split('');
+  const n = text.length;
+  const blank = (from, to) => {
+    for (let k = from; k < to && k < n; k += 1) if (out[k] !== '\n') out[k] = ' ';
+  };
+  const isIdent = ch => /[A-Za-z0-9_]/.test(ch ?? '');
+  let i = 0;
+  while (i < n) {
+    const c = text[i];
+    if (c === '/' && text[i + 1] === '/') {
+      let j = i + 2;
+      while (j < n && text[j] !== '\n') j += 1;
+      blank(i, j);
+      i = j;
+      continue;
+    }
+    if (c === '/' && text[i + 1] === '*') {
+      let depth = 1;
+      let j = i + 2;
+      while (j < n && depth > 0) {
+        if (text[j] === '/' && text[j + 1] === '*') {
+          depth += 1;
+          j += 2;
+        } else if (text[j] === '*' && text[j + 1] === '/') {
+          depth -= 1;
+          j += 2;
+        } else {
+          j += 1;
+        }
+      }
+      blank(i, j);
+      i = j;
+      continue;
+    }
+    if ((c === 'r' || (c === 'b' && text[i + 1] === 'r')) && !isIdent(text[i - 1])) {
+      const raw = /^(?:br|r)(#*)"/.exec(text.slice(i, i + 64));
+      if (raw) {
+        const closing = '"' + raw[1];
+        const body = i + raw[0].length;
+        const found = text.indexOf(closing, body);
+        const end = found === -1 ? n : found + closing.length;
+        if (blankStrings) blank(i, end);
+        i = end;
+        continue;
+      }
+    }
+    if (c === '"') {
+      let j = i + 1;
+      while (j < n) {
+        if (text[j] === '\\') {
+          j += 2;
+          continue;
+        }
+        if (text[j] === '"') {
+          j += 1;
+          break;
+        }
+        j += 1;
+      }
+      if (blankStrings) blank(i, j);
+      i = j;
+      continue;
+    }
+    if (c === "'") {
+      // 字符字面量（'\n'、'a'）抹空；生命周期（'a）原样保留。
+      if (text[i + 1] === '\\') {
+        let j = i + 2;
+        while (j < n && text[j] !== "'") j += 1;
+        if (blankStrings) blank(i, j + 1);
+        i = j + 1;
+        continue;
+      }
+      if (text[i + 2] === "'") {
+        if (blankStrings) blank(i, i + 3);
+        i += 3;
+        continue;
+      }
+    }
+    i += 1;
+  }
+  return out.join('');
+}
+
+/** 删除 `#[cfg(test)]` 修饰的项（测试模块/函数），保留生产代码。 */
+export function withoutRustTestItems(text) {
+  const mask = rustMask(text, true);
+  let out = '';
+  let cursor = 0;
+  let search = 0;
+  for (;;) {
+    const at = mask.indexOf('#[cfg(test)]', search);
+    if (at === -1) break;
+    let k = at + '#[cfg(test)]'.length;
+    while (k < mask.length && /\s/.test(mask[k])) k += 1;
+    while (mask.startsWith('#[', k)) {
+      const close = mask.indexOf(']', k);
+      if (close === -1) break;
+      k = close + 1;
+      while (k < mask.length && /\s/.test(mask[k])) k += 1;
+    }
+    let end;
+    if (mask[k] === ';') {
+      end = k + 1;
+    } else {
+      let depth = 0;
+      end = -1;
+      for (let j = k; j < mask.length; j += 1) {
+        if (mask[j] === '{') depth += 1;
+        else if (mask[j] === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            end = j + 1;
+            break;
+          }
+        }
+      }
+      if (end === -1) break;
+    }
+    out += text.slice(cursor, at);
+    cursor = end;
+    search = end;
+  }
+  return out + text.slice(cursor);
+}
+
+/** ADR 0214：`unsafe` 关键字与 `unsafe_code` 放宽只允许出现在叶子适配器。 */
+export function unsafeErrors(sources) {
+  const errors = [];
+  const allowed = UNSAFE_ALLOWED_PREFIXES.join('、');
+  for (const { path: file, text } of sources) {
+    if (UNSAFE_ALLOWED_PREFIXES.some(prefix => file.startsWith(prefix))) continue;
+    const code = rustMask(text, true);
+    if (/\bunsafe\b/.test(code)) {
+      errors.push(`unsafe：${file} 出现 unsafe 关键字，仅 ${allowed} 允许（ADR 0214）`);
+    } else if (/\bunsafe_code\b/.test(code)) {
+      errors.push(`unsafe：${file} 放宽 unsafe_code lint，仅 ${allowed} 允许（ADR 0214）`);
+    }
+  }
+  return errors;
+}
+
+/** Cargo 清单侧：只有叶子适配器可把 `unsafe_code` 设为 allow/warn 或脱离 workspace lints。 */
+export function unsafeManifestErrors(sources) {
+  const errors = [];
+  const allowed = UNSAFE_ALLOWED_PREFIXES.join('、');
+  for (const { path: file, text } of sources) {
+    if (UNSAFE_ALLOWED_PREFIXES.some(prefix => file.startsWith(prefix))) continue;
+    if (/unsafe_code\s*=\s*"(?:allow|warn)"/.test(text)) {
+      errors.push(`unsafe：${file} 把 unsafe_code 设为 allow/warn，仅 ${allowed} 允许（ADR 0214）`);
+    }
+    if (/\[lints\]\s*\n\s*workspace\s*=\s*false/.test(text)) {
+      errors.push(`unsafe：${file} 脱离 workspace lints，仅 ${allowed} 允许（ADR 0214）`);
+    }
+  }
+  return errors;
+}
+
+/** 解释器判据：生产代码不得命名 `python`/`.py` 启动后端；测试项与显式保留记号除外。 */
+export function interpreterErrors(sources) {
+  const errors = [];
+  for (const { path: file, text } of sources) {
+    if (!INTERPRETER_FREE_PREFIXES.some(prefix => file.startsWith(prefix))) continue;
+    let scan = rustMask(withoutRustTestItems(text), false);
+    for (const allowed of INTERPRETER_ALLOWANCES) {
+      scan = scan.split(allowed).join(' '.repeat(allowed.length));
+    }
+    const hit = INTERPRETER_NAME.exec(scan) ?? PYTHON_PATH_LITERAL.exec(scan);
+    if (hit) {
+      errors.push(
+        `解释器：${file} 生产代码出现解释器记号 ${hit[0]}，后端只能经 BackendSpec 与描述符声明（R1）`,
+      );
+    }
+  }
+  return errors;
+}
+
 function trackedFilePaths(root) {
   return execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
     .split('\0')
@@ -617,6 +821,19 @@ export function checkRepository(root) {
       if (text !== null) contents.push({ path: file, text });
     }
     errors.push(...codeSurfaceErrors({ trackedPaths, exists, contents }));
+    const rustSources = trackedPaths
+      .map(file => String(file).replaceAll('\\', '/'))
+      .filter(file => file.endsWith('.rs'))
+      .map(file => ({ path: file, text: readIfExists(root, file) ?? '' }))
+      .filter(source => source.text !== '');
+    errors.push(...unsafeErrors(rustSources));
+    errors.push(...interpreterErrors(rustSources));
+    const manifestSources = trackedPaths
+      .map(file => String(file).replaceAll('\\', '/'))
+      .filter(file => file.endsWith('Cargo.toml'))
+      .map(file => ({ path: file, text: readIfExists(root, file) ?? '' }))
+      .filter(source => source.text !== '');
+    errors.push(...unsafeManifestErrors(manifestSources));
   } catch (error) {
     errors.push(`代码面：无法读取 git 跟踪文件清单（${error.message}）`);
   }
@@ -632,7 +849,8 @@ export function checkRepository(root) {
     },
     summary:
       `命令目录 ${manifest.length} 条（注册 ${registered.length} / manifest ${manifest.length} / 授权 ${granted.length} / 前端字面量 ${ui.length}）；` +
-      `域 crate 边界、旧壳退役与代码面零 v561/V5.6.1 自称检查完成（历史面保留 ${legacyCount} 个历史路径）`,
+      `域 crate 边界、旧壳退役与代码面零 v561/V5.6.1 自称检查完成（历史面保留 ${legacyCount} 个历史路径）；` +
+      `unsafe 仅限 ${UNSAFE_ALLOWED_PREFIXES.join('、')}，引擎/桌面/领域库生产代码不得命名解释器`,
   };
 }
 
