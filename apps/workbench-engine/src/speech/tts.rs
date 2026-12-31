@@ -8,6 +8,7 @@
 use nai_contracts::workbench::WorkbenchError as Error;
 use nai_llm_openai::cosyvoice::{self, Config, Summary};
 use nai_runtime_core::foundation::Operation;
+use nai_runtime_core::tts::DeliveryMode;
 
 /// Retry ceiling for transient synthesis collapses. The original 3/10 single-attempt
 /// measurement described an earlier provider; on the current local CosyVoice3 the
@@ -61,14 +62,28 @@ pub fn stream_observed(
     text: &str,
     operation: Operation,
     accept: &mut dyn FnMut(&[u8]) -> Result<(), Error>,
+    issue: impl FnMut(&'static str),
+) -> Result<Summary, Error> {
+    match config.delivery_mode()? {
+        DeliveryMode::Sentence => sentence_release(config, text, operation, accept, issue),
+        DeliveryMode::Streaming => direct_release(config, text, operation, accept, issue),
+    }
+}
+
+/// Sentence release: hold until the clip proves it can hold the sentence and
+/// retry collapses. The floor is monotone - samples only accumulate - so once a
+/// clip holds enough of them the verdict can no longer turn out short, and the
+/// rest can go straight to the sink. Only the part before that point has to be
+/// held, which is a fraction of a sentence rather than all of it, and a
+/// rejected attempt still never reaches the sink, so a retry keeps starting
+/// from silence instead of after a half-spoken sentence.
+fn sentence_release(
+    config: &Config,
+    text: &str,
+    operation: Operation,
+    accept: &mut dyn FnMut(&[u8]) -> Result<(), Error>,
     mut issue: impl FnMut(&'static str),
 ) -> Result<Summary, Error> {
-    // The floor is monotone - samples only accumulate - so once a clip holds
-    // enough of them the verdict can no longer turn out short, and the rest can
-    // go straight to the sink. Only the part before that point has to be held,
-    // which is a fraction of a sentence rather than all of it, and a rejected
-    // attempt still never reaches the sink, so a retry keeps starting from
-    // silence instead of after a half-spoken sentence.
     let floor = nai_runtime_core::tts::minimum_samples(text).max(1);
     let (summary, _) = verified(text, &operation, |operation| {
         let mut held: Vec<u8> = Vec::new();
@@ -103,4 +118,109 @@ pub fn stream_observed(
         Ok((summary, forwarded))
     })?;
     Ok(summary)
+}
+
+/// Streaming release: hand every block to the sink as it arrives. Nothing can
+/// be taken back once released, so a clip that ends short fails explicitly and
+/// is never retried; only the bytes that actually reached the sink count.
+fn direct_release(
+    config: &Config,
+    text: &str,
+    operation: Operation,
+    accept: &mut dyn FnMut(&[u8]) -> Result<(), Error>,
+    mut issue: impl FnMut(&'static str),
+) -> Result<Summary, Error> {
+    direct(
+        text,
+        |sink| cosyvoice::stream_observed(config, text, operation, |part| sink(part), &mut issue),
+        accept,
+    )
+}
+
+/// Forward each block unchanged, then judge the sentence by the bytes that
+/// actually reached the sink. The producer is injected so the release rule is
+/// testable without a real streaming provider.
+fn direct<S>(
+    text: &str,
+    produce: impl FnOnce(&mut dyn FnMut(&[u8]) -> Result<(), Error>) -> Result<S, Error>,
+    accept: &mut dyn FnMut(&[u8]) -> Result<(), Error>,
+) -> Result<S, Error> {
+    let mut forwarded = 0u64;
+    let summary = produce(&mut |part| {
+        forwarded += (part.len() / 2) as u64;
+        accept(part)
+    })?;
+    nai_runtime_core::tts::verify_duration(text, forwarded)?;
+    Ok(summary)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two CJK characters: the speech floor is 2 * 6 * 240 = 2,880 samples.
+    const SENTENCE: &str = "你好";
+
+    fn summary(samples: u64) -> Summary {
+        Summary {
+            samples,
+            first_pcm_ms: 1,
+            complete_ms: 2,
+            transport_eof_ms: 2,
+        }
+    }
+
+    #[test]
+    fn direct_release_forwards_every_block_and_accepts_a_full_sentence() {
+        let mut played = Vec::new();
+        let outcome = direct(
+            SENTENCE,
+            |sink| {
+                sink(&vec![1u8; 3000])?;
+                sink(&vec![2u8; 3000])?;
+                Ok(summary(3000))
+            },
+            &mut |part| {
+                played.extend_from_slice(part);
+                Ok(())
+            },
+        );
+        assert_eq!(outcome.unwrap().samples, 3000);
+        assert_eq!(played.len(), 6000);
+        assert_eq!(played[..3000], vec![1u8; 3000][..]);
+        assert_eq!(played[3000..], vec![2u8; 3000][..]);
+    }
+
+    #[test]
+    fn direct_release_rejects_a_short_tail_after_audio_is_already_released() {
+        let mut played = Vec::new();
+        let outcome = direct(
+            SENTENCE,
+            |sink| {
+                sink(&vec![7u8; 100])?;
+                // The provider claims a long clip; only what was forwarded counts.
+                Ok(summary(1_000_000))
+            },
+            &mut |part| {
+                played.extend_from_slice(part);
+                Ok(())
+            },
+        );
+        assert!(matches!(outcome, Err(Error::Truncated)));
+        // The block already reached the sink; a streaming failure cannot roll it back.
+        assert_eq!(played.len(), 100);
+    }
+
+    #[test]
+    fn direct_release_propagates_a_sink_failure_without_judging_the_sentence() {
+        let outcome = direct(
+            SENTENCE,
+            |sink| {
+                sink(&vec![1u8; 3000])?;
+                sink(&vec![1u8; 3000])
+            },
+            &mut |_| Err(Error::ResourceExhausted),
+        );
+        assert!(matches!(outcome, Err(Error::ResourceExhausted)));
+    }
 }

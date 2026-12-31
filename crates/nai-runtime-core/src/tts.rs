@@ -1,5 +1,6 @@
 //! Short speech policy only; estimates never assert provider billing or playback.
 use nai_contracts::workbench::WorkbenchError as Error;
+use serde::{Deserialize, Serialize};
 pub const SAMPLE_RATE: u32 = 24_000;
 pub const MODEL_TEST_DEADLINE_MS: u32 = 45_000;
 pub const PREVIEW_DEADLINE_MS: u32 = 15_000;
@@ -16,6 +17,42 @@ pub const QWEN_LANGUAGES: &[&str] = &[
     "russian",
     "spanish",
 ];
+/// How the speech entry point releases synthesized samples to its sink.
+/// Configuration selects the preference; the provider's real incrementality
+/// decides what can actually be honoured.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Delivery {
+    /// Streaming only for a provider that delivers samples incrementally,
+    /// sentence mode otherwise.
+    #[default]
+    Auto,
+    /// Hold until the clip proves it can hold the sentence, retrying collapses.
+    Sentence,
+    /// Release every sample as it arrives; a short final clip fails explicitly.
+    Streaming,
+}
+
+/// The resolved release policy for one synthesis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeliveryMode {
+    Sentence,
+    Streaming,
+}
+
+impl Delivery {
+    /// Never downgrades an explicit `Streaming` request: a provider without
+    /// real incrementality fails instead of pretending to stream.
+    pub fn resolve(self, streaming_supported: bool) -> Result<DeliveryMode, Error> {
+        match self {
+            Delivery::Auto if streaming_supported => Ok(DeliveryMode::Streaming),
+            Delivery::Auto | Delivery::Sentence => Ok(DeliveryMode::Sentence),
+            Delivery::Streaming if streaming_supported => Ok(DeliveryMode::Streaming),
+            Delivery::Streaming => Err(Error::InvalidArgument),
+        }
+    }
+}
+
 pub fn protocol(value: &str) -> Result<&'static str, Error> {
     match value {
         "" | "openai_speech" => Ok("openai_speech"),
@@ -211,6 +248,35 @@ mod tests {
         assert!(characters(" ").is_err());
         assert!(characters("bad\0text").is_err());
         assert!(estimate("x", Some(u64::MAX)).is_err());
+    }
+}
+
+#[cfg(test)]
+mod delivery_tests {
+    use super::*;
+    #[test]
+    fn delivery_resolves_from_provider_capability() {
+        assert_eq!(Delivery::Auto.resolve(false), Ok(DeliveryMode::Sentence));
+        assert_eq!(Delivery::Auto.resolve(true), Ok(DeliveryMode::Streaming));
+        assert_eq!(
+            Delivery::Sentence.resolve(false),
+            Ok(DeliveryMode::Sentence)
+        );
+        assert_eq!(Delivery::Sentence.resolve(true), Ok(DeliveryMode::Sentence));
+        assert_eq!(
+            Delivery::Streaming.resolve(false),
+            Err(Error::InvalidArgument)
+        );
+        assert_eq!(
+            Delivery::Streaming.resolve(true),
+            Ok(DeliveryMode::Streaming)
+        );
+        assert_eq!(Delivery::default(), Delivery::Auto);
+        assert_eq!(
+            serde_json::from_str::<Delivery>("\"streaming\"").ok(),
+            Some(Delivery::Streaming)
+        );
+        assert!(serde_json::from_str::<Delivery>("\"block\"").is_err());
     }
 }
 

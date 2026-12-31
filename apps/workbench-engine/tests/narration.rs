@@ -120,6 +120,7 @@ impl Provider {
                 deadline_ms: 4000,
                 max_samples: 480000,
                 lookahead: Policy::default(),
+                delivery: Default::default(),
                 provider: ProviderSpec::Audiocpp(AudiocppVoice {
                     model: "cosyvoice3".into(),
                     voice: "".into(),
@@ -234,6 +235,7 @@ fn the_full_clip_reaches_the_sink_as_bounded_chunks() {
         deadline_ms: 4000,
         max_samples: 480000,
         lookahead: Policy::default(),
+        delivery: Default::default(),
         provider: ProviderSpec::Audiocpp(AudiocppVoice {
             model: "cosyvoice3".into(),
             voice: "".into(),

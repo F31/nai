@@ -12,6 +12,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The deployed HTTP API returns one complete WAV; no incremental PCM.
+pub const STREAMING: bool = false;
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub endpoint: String,

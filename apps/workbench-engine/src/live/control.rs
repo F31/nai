@@ -277,6 +277,8 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
     let avatar: Config = serde_json::from_slice(&read(&p.avatar_config, 65536)?).map_err(|_| ())?;
     let tts: nai_llm_openai::cosyvoice::Config =
         serde_json::from_slice(&read(&p.tts_config, 32768)?).map_err(|_| ())?;
+    // Reject an unhonourable delivery request before the session starts.
+    tts.delivery_mode().map_err(|_| ())?;
     if tts.max_samples > 144000
         || p.prefill_samples > tts.max_samples
         || !prefill_covers_first_block(p.prefill_samples, avatar.frame_num)

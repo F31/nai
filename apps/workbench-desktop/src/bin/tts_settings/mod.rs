@@ -7,6 +7,8 @@ pub struct Draft {
     endpoint: String,
     #[serde(default)]
     provider: Option<nai_llm_openai::cosyvoice::ProviderSpec>,
+    #[serde(default)]
+    delivery: nai_runtime_core::tts::Delivery,
 }
 
 #[derive(Deserialize)]
@@ -120,6 +122,7 @@ impl Draft {
         };
         Ok(serde_json::json!({
             "endpoint": self.endpoint, "provider": provider,
+            "delivery": self.delivery,
             "deadline_ms": 30000, "max_samples": 144000
         }))
     }
@@ -223,6 +226,30 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(qwen.list_voices().unwrap_err(), "TTS_QWEN_CHECK_FAILED");
+    }
+
+    #[test]
+    fn delivery_defaults_to_auto_and_is_preserved_from_stored_config() {
+        let default: Draft = serde_json::from_value(serde_json::json!({
+            "endpoint": "http://127.0.0.1:50000/v1",
+            "provider": {"audiocpp": {"model": "cosyvoice3", "voice": "", "language": "chinese"}}
+        }))
+        .unwrap();
+        assert_eq!(default.config().unwrap()["delivery"], "auto");
+        let streaming: Draft = serde_json::from_value(serde_json::json!({
+            "endpoint": "http://127.0.0.1:50000/v1",
+            "provider": {"audiocpp": {"model": "cosyvoice3", "voice": "", "language": "chinese"}},
+            "delivery": "streaming"
+        }))
+        .unwrap();
+        assert_eq!(streaming.config().unwrap()["delivery"], "streaming");
+        assert!(
+            serde_json::from_value::<Draft>(serde_json::json!({
+                "endpoint": "http://127.0.0.1:50000/v1",
+                "delivery": "block"
+            }))
+            .is_err()
+        );
     }
 
     #[test]

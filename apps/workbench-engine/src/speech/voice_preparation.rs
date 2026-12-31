@@ -89,6 +89,7 @@ mod tests {
             deadline_ms: 1000,
             max_samples: 480000,
             lookahead: Default::default(),
+            delivery: Default::default(),
             provider: nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(
                 nai_llm_openai::audiocpp::AudiocppVoice {
                     model: "cosyvoice3".into(),

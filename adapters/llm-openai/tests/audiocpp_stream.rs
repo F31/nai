@@ -30,6 +30,7 @@ fn config(url: String, voice: &str) -> Config {
         deadline_ms: 2000,
         max_samples: 480000,
         lookahead: Default::default(),
+        delivery: Default::default(),
         provider: ProviderSpec::Audiocpp(AudiocppVoice {
             model: "cosyvoice3".into(),
             voice: voice.into(),

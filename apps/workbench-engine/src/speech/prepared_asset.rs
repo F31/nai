@@ -86,6 +86,11 @@ pub fn identity(
 ) -> Result<[u8; 32], Error> {
     avatar.validate()?;
     op.check()?;
+    // Prepared assets are per-sentence by construction; a streaming delivery
+    // request cannot share their cache key.
+    if tts.delivery_mode()? == nai_runtime_core::tts::DeliveryMode::Streaming {
+        return Err(Error::InvalidArgument);
+    }
     if tts.lookahead.split(text)?.len() != 1 {
         return Err(Error::InvalidArgument);
     }
@@ -917,6 +922,7 @@ pub(crate) mod tests {
             deadline_ms: 45000,
             max_samples: 144000,
             lookahead: Default::default(),
+            delivery: Default::default(),
             provider: nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(
                 nai_llm_openai::audiocpp::AudiocppVoice {
                     model: "cosyvoice3".into(),

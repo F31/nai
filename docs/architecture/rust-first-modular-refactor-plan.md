@@ -185,6 +185,9 @@ R2 完成后删除 `packages/contracts-python/` 9 个 `_pb2.py`、`@nai/contract
 | **S5 轻量化退役** | 退役 `output-keeper`、插件 SDK、`avatar-2d`；诊断 bin 收敛；命令面代码生成 | 二进制与 crate 数下降；CI 时长下降；凭据扫描、clippy `-D warnings`、架构守卫全绿 | 不触碰 342 归档变更、816 报告、`tests/legacy` 与生成契约 |
 | **S6 证据放行** | 以无 UI Composer 驱动 30 分钟混合场、2 小时干预、4–8 小时长稳 | 7 个活动实施包未勾项与 30 项 ACC 按 T/E/U 落证；7 条硬性否决项零发生 | 不以单测或合成链升级 ACC |
 
+**过渡期能力项（不属 S0–S6，单独记账）**
+- **TTS 投递策略 P0+P1（2026-12-31）**：`Delivery{Auto,Sentence,Streaming}` 与 `DeliveryMode` 纯策略落在 `nai-runtime-core::tts`，provider 以 `STREAMING` 常量声明增量能力（当前 Qwen/audiocpp 均 `false`，`auto`/`sentence` 行为零变化，强制 `streaming` 失败关闭）；`speech/tts.rs` 拆句级 floor 重试与流式直通释放（短尾显式失败、不可回滚）；预准备 `prepared_asset::identity` 拒绝流式；桌面 `tts_settings` 增 `delivery` 字段。P2 调度统一（`ScriptSchedule`）与 P3 入口收口未做，真实流式 provider 尚未接入。见 [TTS 投递策略报告](../reports/2026-12-31-v61-tts-delivery-mode.md) 与 [ADR 0216](../adr/0216-tts-delivery-mode-and-streaming-capability.md)。
+
 ---
 
 ## 8. 风险、裁定项与不变量

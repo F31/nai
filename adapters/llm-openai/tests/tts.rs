@@ -390,6 +390,7 @@ fn qwen_profile_delivers_canonical_pcm_after_wav() {
         deadline_ms: 2000,
         max_samples: 10,
         lookahead: Default::default(),
+        delivery: Default::default(),
         provider: ProviderSpec::Qwen(QwenVoice {
             model: "qwen".into(),
             voice: "vivian".into(),

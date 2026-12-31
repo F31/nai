@@ -88,6 +88,7 @@ fn fixture(truncated: bool) -> (Config, std::thread::JoinHandle<()>, tempfile::T
             deadline_ms: 10000,
             max_samples: 480000,
             lookahead: Default::default(),
+            delivery: Default::default(),
             provider: ProviderSpec::Audiocpp(AudiocppVoice {
                 model: "cosyvoice3".into(),
                 voice: "".into(),

@@ -4,6 +4,8 @@
 //! never be configured at once and old-shape configs fail to parse.
 use nai_contracts::workbench::WorkbenchError as Error;
 use nai_runtime_core::foundation::Operation;
+pub use nai_runtime_core::tts::Delivery;
+use nai_runtime_core::tts::DeliveryMode;
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
 
@@ -16,6 +18,27 @@ pub struct Config {
     #[serde(default)]
     pub lookahead: nai_runtime_core::script_preparation::Policy,
     pub provider: ProviderSpec,
+    /// Preferences only; the provider's real incrementality decides whether
+    /// `streaming` can be honoured.
+    #[serde(default)]
+    pub delivery: Delivery,
+}
+
+impl ProviderSpec {
+    /// True only for a provider that yields PCM before finishing the whole
+    /// sentence. Declaring it for a complete-clip provider would fake streaming.
+    pub fn supports_streaming(&self) -> bool {
+        match self {
+            ProviderSpec::Qwen(_) => crate::qwen::STREAMING,
+            ProviderSpec::Audiocpp(_) => crate::audiocpp::STREAMING,
+        }
+    }
+}
+
+impl Config {
+    pub fn delivery_mode(&self) -> Result<DeliveryMode, Error> {
+        self.delivery.resolve(self.provider.supports_streaming())
+    }
 }
 
 /// Exactly one provider per config. External tagging rejects two variants in
@@ -95,6 +118,8 @@ pub fn stream_observed(
     mut accept: impl FnMut(&[u8]) -> Result<(), Error>,
     issue: impl FnMut(&'static str),
 ) -> Result<Summary, Error> {
+    // Reject an unhonourable delivery request before any provider work starts.
+    config.delivery_mode()?;
     match &config.provider {
         ProviderSpec::Audiocpp(_) => {
             crate::audiocpp::stream_observed(config, text, operation, accept, issue)
@@ -134,5 +159,51 @@ pub fn stream_observed(
                 transport_eof_ms: complete_ms,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(delivery: &str) -> Config {
+        serde_json::from_str(&format!(
+            r#"{{"endpoint":"http://127.0.0.1:50000/v1","deadline_ms":30000,"max_samples":144000,
+                "provider":{{"audiocpp":{{"model":"cosyvoice3","voice":"","language":"chinese"}}}},
+                "delivery":"{delivery}"}}"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn current_providers_never_claim_streaming_and_reject_forced_streaming() {
+        let auto = config("auto");
+        assert!(!auto.provider.supports_streaming());
+        assert_eq!(auto.delivery_mode(), Ok(DeliveryMode::Sentence));
+        assert_eq!(
+            config("sentence").delivery_mode(),
+            Ok(DeliveryMode::Sentence)
+        );
+        assert_eq!(
+            config("streaming").delivery_mode(),
+            Err(Error::InvalidArgument)
+        );
+        assert!(serde_json::from_str::<Config>(&format!(
+            r#"{{"endpoint":"http://127.0.0.1:50000/v1","deadline_ms":30000,"max_samples":144000,
+                "provider":{{"audiocpp":{{"model":"cosyvoice3","voice":"","language":"chinese"}}}},
+                "delivery":"block"}}"#
+        ))
+        .is_err());
+    }
+
+    #[test]
+    fn legacy_config_without_delivery_still_resolves_to_sentence() {
+        let legacy: Config = serde_json::from_str(
+            r#"{"endpoint":"http://127.0.0.1:50000/v1","deadline_ms":30000,"max_samples":144000,
+                "provider":{"audiocpp":{"model":"cosyvoice3","voice":"","language":"chinese"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.delivery, Delivery::Auto);
+        assert_eq!(legacy.delivery_mode(), Ok(DeliveryMode::Sentence));
     }
 }
