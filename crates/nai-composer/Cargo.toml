@@ -15,6 +15,7 @@ serde.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+nai-studio = { path = "../nai-studio", features = ["test-support"] }
 
 [lints]
 workspace = true

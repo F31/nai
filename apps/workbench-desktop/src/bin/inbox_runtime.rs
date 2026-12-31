@@ -1,27 +1,5 @@
 use super::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) struct AvatarBinding {
-    pub(super) round: u64,
-    pub(super) epoch: u64,
-    pub(super) sequence: u64,
-}
-
-impl AvatarBinding {
-    pub(super) fn capture(round: u64, view: &Event) -> Option<Self> {
-        (round != 0 && view.content_prepared && faq_playing(view)).then_some(Self {
-            round, epoch: view.epoch, sequence: view.request_sequence,
-        })
-    }
-}
-
-pub(super) struct AvatarReply {
-    pub(super) id: u32,
-    pub(super) origin: ReplyOrigin,
-    pub(super) answer: Option<String>,
-    pub(super) expires: std::time::Instant,
-}
-
 #[derive(Default)]
 pub(super) struct LiveInbox {
     pub(super) narration: Option<Narration>,
@@ -87,29 +65,6 @@ pub(super) fn narration_ready(inbox: &LiveInbox, trial_opened: bool) -> bool {
         && inbox.smart_inflight.is_none()
         && !inbox.director.main_protection_active(now)
         && !inbox.director.unknown_position()
-}
-
-/// Single director gate for every spoken task. Business cooldowns stay in the bridge;
-/// the director owns permit arbitration, protection windows and revocation only.
-pub(super) fn director_request(
-    director: &mut LiveDirector,
-    sequence: &mut u64,
-    task: DirectorTask,
-    has_mainline: bool,
-) -> Result<DirectorRequest, String> {
-    let now = director_now();
-    *sequence = sequence.wrapping_add(1);
-    let request = DirectorRequest {
-        request_id: *sequence,
-        epoch: director.epoch(),
-        task,
-        has_mainline,
-        deadline: now + director.policy().candidate_deadline,
-    };
-    director
-        .can_grant(now, request)
-        .map(|()| request)
-        .map_err(|_| "BUSY".into())
 }
 
 pub(super) fn request_director_permit(
@@ -543,15 +498,13 @@ impl LiveInbox {
     }
 
     pub(super) fn enqueue_smart_review(&mut self, mut review: LiveReview, now: std::time::Instant) {
-        if let Some(binding) = self.avatar_binding {
-            review.voice_only = false;
-            review.epoch = binding.epoch;
-            review.round = binding.round;
-            review.request_sequence = binding.sequence;
-        }
-        if self.smart_inflight == Some(review.comment_id) {
-            review.review_window = self.last_smart_review.map(|start| (start, now));
-        }
+        nai_composer::inbox::stamp_review(
+            &mut review,
+            self.avatar_binding,
+            self.smart_inflight,
+            self.last_smart_review,
+            now,
+        );
         if let Some(bridge) = &self.bridge {
             bridge.disposition(review.comment_id, "queued_review");
         }
@@ -560,15 +513,11 @@ impl LiveInbox {
     }
 
     pub(super) fn promote_review(&mut self, now: std::time::Instant) {
-        self.queued_reviews.retain(|review| review.event.expires > now);
-        if self.review.as_ref().is_some_and(|review| review.event.expires <= now) {
-            self.review = None;
-        }
-        if self.review.is_none() && let Some(review) = self.queued_reviews.pop_front() {
-            if let Some(bridge) = &self.bridge {
-                bridge.disposition(review.comment_id, "candidate");
-            }
-            self.review = Some(review);
+        if let Some(id) =
+            nai_composer::inbox::promote_review(&mut self.review, &mut self.queued_reviews, now)
+            && let Some(bridge) = &self.bridge
+        {
+            bridge.disposition(id, "candidate");
         }
     }
 
@@ -636,27 +585,25 @@ impl LiveInbox {
     /// 独立安全动作：静音与接管各自只置对应标志，均立即撤权并停止当前出声；
     /// 恢复只解除两道安全闭锁，不伪造在途许可、不改动自动播报设置、不重启已停声音。
     pub(super) fn apply_safety(&mut self, action: LiveSafetyAction) -> LiveSafetyReceipt {
-        let stop_voice = match action {
-            LiveSafetyAction::Mute => {
-                self.director.set_muted(true);
-                self.cancel_semantic();
-                self.automatic_voice = false;
-                true
-            }
-            LiveSafetyAction::Takeover => {
-                self.director.set_takeover(true);
-                self.auto_speak = false;
-                self.cancel_semantic();
-                self.automatic_voice = false;
-                true
-            }
-            LiveSafetyAction::Resume => {
-                self.director.set_muted(false);
-                self.director.set_takeover(false);
-                false
-            }
-        };
-        if stop_voice && let Some(voice) = self.voice.as_ref().filter(|voice| voice.status().busy) {
+        let plan = action.plan();
+        if let Some(muted) = plan.muted {
+            self.director.set_muted(muted);
+        }
+        if let Some(takeover) = plan.takeover {
+            self.director.set_takeover(takeover);
+        }
+        if let Some(auto_speak) = plan.auto_speak {
+            self.auto_speak = auto_speak;
+        }
+        if plan.cancel_semantic {
+            self.cancel_semantic();
+        }
+        if let Some(automatic_voice) = plan.automatic_voice {
+            self.automatic_voice = automatic_voice;
+        }
+        if plan.stop_voice
+            && let Some(voice) = self.voice.as_ref().filter(|voice| voice.status().busy)
+        {
             voice.stop();
         }
         self.safety_receipt()
@@ -824,11 +771,7 @@ impl LiveInbox {
         let played = event.played_samples.unwrap_or(0);
         let expected = event.samples.unwrap_or(0);
         if view.busy {
-            let state = if played > 0 {
-                PlaybackState::Playing
-            } else {
-                PlaybackState::Submitted
-            };
+            let state = active_playback_state(played);
             let _ = self.director.settle(PlaybackReceipt {
                 permit_id: permit.id,
                 epoch: permit.epoch,
@@ -887,13 +830,7 @@ impl LiveInbox {
             #[cfg(debug_assertions)]
             trace_voice("event", id, format_args!("completed={} samples={:?} played={:?} code={}", receipt.completed, status.samples, status.played_samples, receipt.code));
             if let Some(bridge) = &self.bridge {
-                let disposition = if complete {
-                    origin.result(&receipt)
-                } else if matches!(receipt.code.as_str(), "SOFTWARE_STOPPED" | "CANCELLED") {
-                    "playback_stopped"
-                } else {
-                    "playback_failed"
-                };
+                let disposition = playback_disposition(origin, &receipt, director_state);
                 for id in std::iter::once(id).chain(self.spoken_social_members.iter().copied()) {
                     bridge.disposition(id, disposition);
                 }
@@ -921,70 +858,6 @@ impl LiveInbox {
             }
         }
     }
-}
-
-#[derive(Clone, serde::Serialize)]
-pub(super) struct LiveReview {
-    #[serde(skip)]
-    pub(super) review_window: Option<(std::time::Instant, std::time::Instant)>,
-    #[serde(skip)]
-    pub(super) origin: ReplyOrigin,
-    pub(super) id: u32,
-    pub(super) comment_id: u32,
-    pub(super) revision: u32,
-    pub(super) answer: String,
-    #[serde(skip)]
-    pub(super) event: danmaku_bridge::Comment,
-    #[serde(skip)]
-    pub(super) round: u64,
-    #[serde(skip)]
-    pub(super) epoch: u64,
-    #[serde(skip)]
-    pub(super) request_sequence: u64,
-    #[serde(skip)]
-    pub(super) voice_only: bool,
-    pub(super) semantic_question: Option<String>,
-    pub(super) conversation: bool,
-    pub(super) gift: bool,
-    pub(super) welcome: bool,
-    pub(super) follow: bool,
-    pub(super) like: bool,
-    #[serde(skip)]
-    pub(super) smart_managed: bool,
-    #[serde(skip)]
-    pub(super) social_members: Vec<u32>,
-}
-
-impl LiveReview {
-    pub(super) fn matches(
-        &self,
-        id: u32,
-        epoch: u64,
-        sequence: u64,
-        round: u64,
-        now: std::time::Instant,
-    ) -> bool {
-        self.id == id
-            && self.event.expires > now
-            && self.epoch == epoch
-            && self.request_sequence == sequence
-            && self.round == round
-    }
-}
-
-#[derive(Clone, Copy, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(super) enum LiveSafetyAction {
-    Mute,
-    Takeover,
-    Resume,
-}
-
-#[derive(Clone, Copy, Debug, serde::Serialize)]
-pub(super) struct LiveSafetyReceipt {
-    pub(super) muted: bool,
-    pub(super) takeover: bool,
-    pub(super) epoch: u64,
 }
 
 #[derive(Clone, Copy, Debug, serde::Deserialize)]

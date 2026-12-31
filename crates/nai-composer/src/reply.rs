@@ -115,6 +115,31 @@ pub fn settled_playback_state(
     }
 }
 
+/// 设备回执与导演结算共同决定审核 disposition：只有设备确认播完且导演回执
+/// 为 `Complete` 才记完成标签；被停止记 `playback_stopped`，其余记失败。
+pub fn playback_disposition(
+    origin: ReplyOrigin,
+    receipt: &LiveVoiceView,
+    director: Option<PlaybackState>,
+) -> &'static str {
+    if receipt.completed && director == Some(PlaybackState::Complete) {
+        origin.completed_label()
+    } else if matches!(receipt.code.as_str(), "SOFTWARE_STOPPED" | "CANCELLED") {
+        "playback_stopped"
+    } else {
+        "playback_failed"
+    }
+}
+
+/// 设备仍报告播放中时，导演许可要么在播（已有正样本）要么只是已提交。
+pub fn active_playback_state(played: u64) -> PlaybackState {
+    if played > 0 {
+        PlaybackState::Playing
+    } else {
+        PlaybackState::Submitted
+    }
+}
+
 /// 审核轮询间隔：仅空闲突发时加速，播放中与排队时保持退避。
 pub fn review_spacing(pending: usize, waiting: usize, speaking: bool) -> std::time::Duration {
     std::time::Duration::from_secs(match waiting {
@@ -170,6 +195,64 @@ mod tests {
                 assert_eq!(origin.result(&receipt), "playback_stopped");
             }
         }
+    }
+
+    #[test]
+    fn playback_disposition_requires_both_receipts_and_keeps_stop_codes_distinct() {
+        let completed = LiveVoiceView {
+            busy: false,
+            completed: true,
+            code: "COMPLETED".into(),
+        };
+        assert_eq!(
+            playback_disposition(
+                ReplyOrigin::Model,
+                &completed,
+                Some(PlaybackState::Complete)
+            ),
+            "model_answered"
+        );
+        // 设备说播完但导演没有拿到 Complete 回执：不得记成完成。
+        for director in [
+            None,
+            Some(PlaybackState::Partial),
+            Some(PlaybackState::Unknown),
+        ] {
+            assert_eq!(
+                playback_disposition(ReplyOrigin::Model, &completed, director),
+                "playback_failed"
+            );
+        }
+        for code in ["SOFTWARE_STOPPED", "CANCELLED"] {
+            let stopped = LiveVoiceView {
+                busy: false,
+                completed: false,
+                code: code.into(),
+            };
+            assert_eq!(
+                playback_disposition(ReplyOrigin::Faq, &stopped, Some(PlaybackState::Complete)),
+                "playback_stopped"
+            );
+            assert_eq!(
+                playback_disposition(ReplyOrigin::Faq, &stopped, None),
+                "playback_stopped"
+            );
+        }
+        let failed = LiveVoiceView {
+            busy: false,
+            completed: false,
+            code: "TTS_FAILED".into(),
+        };
+        assert_eq!(
+            playback_disposition(ReplyOrigin::Faq, &failed, Some(PlaybackState::Complete)),
+            "playback_failed"
+        );
+        assert_eq!(
+            playback_disposition(ReplyOrigin::Thanks, &failed, None),
+            "playback_failed"
+        );
+        assert_eq!(active_playback_state(0), PlaybackState::Submitted);
+        assert_eq!(active_playback_state(1), PlaybackState::Playing);
     }
 
     #[test]

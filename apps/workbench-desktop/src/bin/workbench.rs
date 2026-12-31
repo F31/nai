@@ -56,11 +56,14 @@ use nai_studio::{
 };
 use nai_composer::{
     conversation::{ConversationMode, ConversationPreferences, PolicyRevisions},
+    director_driver::director_request,
+    inbox::{AvatarBinding, AvatarReply, LiveReview, faq_playing},
     narration::{Narration, NarrationSource, ProgramCursor, StoryCursor, split_narration},
     reply::{
-        LiveVoiceView, ReplyOrigin, ReplyTiming, review_failure_state, review_spacing,
-        settled_playback_state,
+        LiveVoiceView, ReplyOrigin, ReplyTiming, active_playback_state, playback_disposition,
+        review_failure_state, review_spacing, settled_playback_state,
     },
+    safety::{LiveSafetyAction, LiveSafetyReceipt},
 };
 #[cfg(test)]
 use nai_composer::conversation::DEFAULT_REFUSAL;
@@ -434,14 +437,6 @@ fn faq_input<'a>(question: &str, participant: Option<&'a str>) -> Result<&'a str
         return Err("FAQ_PARTICIPANT_INVALID".into());
     }
     Ok(person)
-}
-
-fn faq_playing(view: &Event) -> bool {
-    view.busy
-        && matches!(
-            view.code.as_str(),
-            "PLAYING_PREPARED" | "REPLY_ANSWER_PLAYED"
-        )
 }
 
 #[tauri::command]
