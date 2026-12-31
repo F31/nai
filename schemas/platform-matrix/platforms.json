@@ -201,7 +201,6 @@
         "crates/nai-media-core/src/window_preload.rs",
         "crates/nai-media-core/tests/frame_slots.rs",
         "apps/workbench-engine/src/avatar/frames.rs",
-        "apps/workbench-engine/src/avatar/preview.rs",
         "apps/workbench-engine/src/avatar/process.rs",
         "apps/workbench-engine/src/avatar/worker.rs"
       ],

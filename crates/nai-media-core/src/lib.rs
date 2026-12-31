@@ -1,8 +1,5 @@
 //! Portable media authorization, callback PCM boundary and media timeline.
 //! No device backend or hardware ACK synthesis.
-pub mod character_host;
-pub mod character_license;
-pub mod character_workbench;
 pub mod device_callback;
 pub mod device_clock;
 pub mod frame_slots;
@@ -19,7 +16,6 @@ pub mod stream_pcm;
 pub mod timeline;
 pub mod frame_scheduler;
 pub mod shared_receiver;
-pub mod video_clock;
 pub use lineage::{
     FacetKind, LineageError, LineageId, LineageNode, LineageRef, LineageRegistry, LineageReport,
     NodeState, RECYCLE_GRACE_MS,

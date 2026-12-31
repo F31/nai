@@ -91,6 +91,17 @@ export const RETIRED_PATHS = [
   'apps/workbench-engine/src/bin/external_audio_fault_probe.rs',
   'apps/workbench-engine/src/bin/stream_av_probe.rs',
   'crates/nai-media-core/src/bin/nai-shared-receiver.rs',
+  // 旧 clip 预览栈、character 2D 资产链与视频时钟已无消费者，不得回归。
+  'apps/workbench-engine/src/avatar/preview.rs',
+  'apps/workbench-engine/src/avatar/batch.rs',
+  'apps/workbench-engine/src/avatar/frame_feed.rs',
+  'apps/workbench-engine/src/avatar/input.rs',
+  'apps/workbench-engine/src/live/task_control.rs',
+  'crates/nai-media-core/src/character_host.rs',
+  'crates/nai-media-core/src/character_license.rs',
+  'crates/nai-media-core/src/character_workbench.rs',
+  'crates/nai-media-core/src/video_clock.rs',
+  'crates/nai-contracts/src/character.rs',
 ];
 
 /** 旧界面根目录下仅允许保留的条目；其余旧模块视为已删除。 */

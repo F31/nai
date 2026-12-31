@@ -14,7 +14,6 @@ nai-runtime-core = { path = "../nai-runtime-core" }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-zeroize.workspace = true
 socket2 = "=0.6.5"
 httparse = "=1.10.1"
 tempfile.workspace = true

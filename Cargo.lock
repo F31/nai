@@ -1601,7 +1601,6 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
  "tiny_http",
  "tokio",
@@ -1647,7 +1646,6 @@ dependencies = [
  "prost",
  "ring",
  "sha2",
- "tempfile",
  "tokio",
  "zeroize",
 ]
@@ -1681,7 +1679,6 @@ dependencies = [
  "sha2",
  "socket2",
  "tempfile",
- "zeroize",
 ]
 
 [[package]]

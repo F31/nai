@@ -217,15 +217,6 @@ pub fn live_speech_plan_hash(plan: &workbench::LiveSpeechPlan) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-mod character;
-pub use character::{
-    CHARACTER_PUBLIC_CHANNELS, CHARACTER_PUBLIC_HEIGHT, CHARACTER_PUBLIC_MAX_SAMPLES,
-    CHARACTER_PUBLIC_PCM_FORMAT, CHARACTER_PUBLIC_PIXEL_FORMAT, CHARACTER_PUBLIC_SAMPLE_RATE,
-    CHARACTER_PUBLIC_SAMPLES_PER_FRAME, CHARACTER_PUBLIC_WIDTH, character_action_bound,
-    character_action_request_bound, character_bounded_media_bound, character_identity_bound,
-    character_runtime_view_bound,
-};
-
 /// Structural bound for one device-clock observation.
 /// `authorized_epoch` is the lease epoch that approved this sentence.
 /// `cue_samples` is the source-sample count this sentence has already submitted.

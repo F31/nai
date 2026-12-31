@@ -2535,20 +2535,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nai-avatar-2d"
-version = "0.1.0"
-dependencies = [
- "jsonschema",
- "nai-contracts",
- "nai-media-core",
- "nai-plugin-sdk",
- "prost",
- "serde",
- "serde_json",
- "sha2 0.11.0",
-]
-
-[[package]]
 name = "nai-avatar-files"
 version = "0.1.0"
 dependencies = [
@@ -2624,7 +2610,6 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
- "sha2 0.11.0",
  "tokio",
  "zeroize",
 ]
@@ -2641,18 +2626,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nai-plugin-sdk"
-version = "0.1.0"
-dependencies = [
- "jsonschema",
- "nai-contracts",
- "prost",
- "semver",
- "serde_json",
- "sha2 0.11.0",
-]
-
-[[package]]
 name = "nai-public-output-keeper"
 version = "0.1.0"
 dependencies = [
@@ -2666,7 +2639,6 @@ dependencies = [
  "prost",
  "ring",
  "sha2 0.11.0",
- "tempfile",
  "tokio",
  "zeroize",
 ]
@@ -2699,7 +2671,6 @@ dependencies = [
  "sha2 0.11.0",
  "socket2",
  "tempfile",
- "zeroize",
 ]
 
 [[package]]
@@ -2707,17 +2678,11 @@ name = "nai-workbench-desktop"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "httparse",
  "nai-audio-cpal",
- "nai-avatar-2d",
- "nai-avatar-files",
  "nai-composer",
  "nai-contracts",
  "nai-foundation-sqlite",
- "nai-kernel",
  "nai-llm-openai",
- "nai-media-core",
- "nai-plugin-sdk",
  "nai-public-output-keeper",
  "nai-runtime-core",
  "nai-studio",
@@ -2729,7 +2694,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.0",
- "socket2",
  "tauri",
  "tauri-build",
  "tempfile",

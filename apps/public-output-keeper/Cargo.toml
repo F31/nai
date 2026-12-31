@@ -13,7 +13,6 @@ nai-contracts.workspace=true
 nai-kernel.workspace=true
 prost.workspace=true
 ring="=0.17.14"
-tempfile.workspace=true
 zeroize.workspace=true
 sha2.workspace=true
 nai-runtime-core={path="../../crates/nai-runtime-core"}
