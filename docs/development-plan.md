@@ -1,6 +1,6 @@
 ## 2026-12-31 V6.1 订阅桥 socket 测试串口隔离（消除并行端口串扰假失败）
 
-承接 [CR-006 归因报告](reports/2026-12-31-v61-p3-cr006-bridge-reopen-attribution.md) §3 记录的既有并行偶发失败。诊断快照（`lines=1, connects=2`）证明 `subscription_reconnect_revokes_stale_candidates` 的 `accept()` 被并行测试的 `PORT_WINDOW=11` 端口扫描与永不退出的 impostor 线程截获；新增 `#[cfg(test)] SOCKET_TEST_LOCK` 串口化 9 个 loopback 桥测试、有界化并 join impostor 线程，生产重连逻辑零改动。修复后默认并行复跑 **12/12 全绿**（每次 112/0），clippy 0 警告；CI `fa0b7bf` / `52893463754` **Success**（33m 17s，`d020e1d` Windows 单点失败未复现）。见 [测试隔离报告](reports/2026-12-31-v61-bridge-socket-test-isolation.md)。
+承接 [CR-006 归因报告](reports/2026-12-31-v61-p3-cr006-bridge-reopen-attribution.md) §3 记录的既有并行偶发失败。诊断快照（`lines=1, connects=2`）证明 `subscription_reconnect_revokes_stale_candidates` 的 `accept()` 被并行测试的 `PORT_WINDOW=11` 端口扫描与永不退出的 impostor 线程截获；新增 `#[cfg(test)] SOCKET_TEST_LOCK` 串口化 9 个 loopback 桥测试、有界化并 join impostor 线程，生产重连逻辑零改动。修复后默认并行复跑 **12/12 全绿**（每次 112/0），clippy 0 警告；CI `fa0b7bf` / `52893463754` **Success**（33m 17s，`d020e1d` Windows 单点失败未复现），本轮提交 `c5fe31e` / `52914382063` **Success**（22m 51s）；本机 xtask 仅因未改动符号链接测试缺 `SeCreateSymbolicLinkPrivilege`（Os 1314）中止，已在报告如实标注。见 [测试隔离报告](reports/2026-12-31-v61-bridge-socket-test-isolation.md)。
 
 ## 2026-12-31 V6.1 P3 CR-006「stop 后桥重开」代码级归因与命令来源日志
 

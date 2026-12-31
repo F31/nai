@@ -40,6 +40,8 @@
 | `cargo clippy -p nai-studio --lib --tests -- -D warnings` | 0 警告 |
 | `rustfmt --edition 2021 --check` | 通过（CRLF 行尾保持一致） |
 | CI `fa0b7bf` / run `52893463754` | **Success**（总时长 33m 17s）；`d020e1d` 的 Windows 单点失败未复现 |
+| CI `c5fe31e` / run `52914382063` | **Success**（总时长 22m 51s，双平台完整门控通过） |
+| 本机 `cargo xtask check --profile workbench` | 止于未改动的 `adapters/storage-sqlite/src/workbench_store.rs::rejects_symlink_escape_when_parent_exists`：`Os { code: 1314, kind: Uncategorized, message: "客户端没有所需的特权。" }`（本机账户无 `SeCreateSymbolicLinkPrivilege`）；CI Windows runner 同测试通过，按环境权限限制如实记录，不归因于本轮改动 |
 
 ## 5. 边界与后续
 
