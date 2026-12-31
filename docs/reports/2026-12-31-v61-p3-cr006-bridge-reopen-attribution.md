@@ -35,6 +35,8 @@
 | `nai-studio` 与桌面 clippy `-D warnings` / 改动文件 rustfmt | 0 警告 / 通过 |
 | 真机 `scripts/check-p3-bridge-real.mjs`（`cr006-bridge-attribution1`） | **177/177**；`danmaku-bridge.log` 首行 `command: live_inbox StartVoice`，紧随 `start: base_port=8796 …` |
 | 真机 `scripts/check-p3-llm-real.mjs`（`cr006-llm-attribution1`，旧根只读播种） | **30/30**（56,891 ms）；`bridge.log`：`command: live_inbox StartVoice` → `start:` → `connected port 55387` → `command: live_inbox Stop` → `disconnected port 55387`，全程无二次 `start:` |
+| 真机 `scripts/check-p3-trial-real.mjs`（`cr006-trial-attribution1`） | **128/128**（54,545 ms）；同一 `bridge.log` 中 `command: trial_control bridge_start` ×2 与 `command: live_inbox StartVoice` ×1 均精确归因 |
+| 真机 `scripts/check-p3-permission-real.mjs`（`cr006-perm-attribution1`） | **51/51**（48,079 ms） |
 
 **既有偶发不稳定的如实记录**：并行运行 `nai-studio --lib` 时，既有测试 `danmaku_bridge::subscription_reconnect_revokes_stale_candidates` 约 1/5 次命中 5 s deadline（`--skip stop_does_not_reopen_subscription_bridge` 时同样复现，串行 `--test-threads=1` 112/112 全过）。该测试本轮未改动，按既有超时抖动记录，不宣称已根治。
 
