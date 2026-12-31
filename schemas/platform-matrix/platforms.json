@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "note": "平台与能力状态登记。记录的是**本仓库当前事实**，不是「某平台能不能做」的裁决。explicit-unavailable 是如实披露，不是缺陷；只有不实声明才是缺陷。理由码取自 nai-plugin-sdk 的 UnavailableReason（校验从源码派生，不在此另立常量表）。",
+  "note": "平台与能力状态登记。记录的是**本仓库当前事实**，不是「某平台能不能做」的裁决。explicit-unavailable 是如实披露，不是缺陷；只有不实声明才是缺陷。理由码取自 nai-contracts 的 UnavailableReason（校验从源码派生，不在此另立常量表）。",
   "platforms": [
     {
       "id": "windows",
@@ -340,36 +340,6 @@
         },
         "macos": {
           "state": "supported"
-        },
-        "ios": {
-          "state": "out-of-scope"
-        },
-        "android": {
-          "state": "out-of-scope"
-        }
-      }
-    },
-    {
-      "id": "render-drill-backend",
-      "label": "2D 渲染演练后端",
-      "basis": "source",
-      "bound_to": "linux",
-      "source_files": [
-        "plugins/avatar-2d/Cargo.toml",
-        "plugins/avatar-2d/tests/render.rs"
-      ],
-      "note": "与帧槽演练配套的 2D 渲染验证只在 Linux 上执行（tempfile 依赖与用例均为 linux 条件）。这不表示 2D 形象本身是平台限定的——限定的是该演练路径。",
-      "states": {
-        "windows": {
-          "state": "explicit-unavailable",
-          "reason": "not_ported_to_target_os"
-        },
-        "linux": {
-          "state": "supported"
-        },
-        "macos": {
-          "state": "explicit-unavailable",
-          "reason": "not_ported_to_target_os"
         },
         "ios": {
           "state": "out-of-scope"

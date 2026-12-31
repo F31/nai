@@ -61,8 +61,6 @@ fn workbench_checks(root: &Path) -> Result<(), String> {
             "tests/contracts/gate-coverage.test.mjs",
             "tests/contracts/npm-scripts.test.mjs",
             "tests/contracts/pending-registration.test.mjs",
-            "tests/contracts/personal-live-policy.test.mjs",
-            "tests/contracts/personal-policy-migration-journal.test.mjs",
             "tests/contracts/preparation.test.mjs",
             "tests/contracts/publication.test.mjs",
             "tests/contracts/schema.test.mjs",
@@ -203,7 +201,7 @@ pub fn execute(args: &[String], root: &Path) -> Result<(), String> {
                 "--package",
                 "nai-kernel",
                 "--package",
-                "nai-plugin-sdk",
+                "nai-contracts",
             ],
         ),
         ["test", "--suite", "hosts"] => run(
@@ -213,8 +211,6 @@ pub fn execute(args: &[String], root: &Path) -> Result<(), String> {
                 "--locked",
                 "--package",
                 "nai-workbench-host",
-                "--package",
-                "nai-plugin-sdk",
             ],
         ),
         ["check", "--profile", "portable" | "windows-local" | "full"] => Err(

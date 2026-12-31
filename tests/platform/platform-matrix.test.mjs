@@ -50,7 +50,7 @@ test('the committed matrix is internally consistent', () => {
   assert.deepEqual(errors, [], `matrix has errors:\n${errors.join('\n')}`);
 });
 
-test('reason codes are derived from the SDK enum, not copied here', () => {
+test('reason codes are derived from the contracts enum, not copied here', () => {
   const { reasons, error } = deriveUnavailableReasons(ROOT);
   assert.equal(error, null, `derivation failed: ${error}`);
   assert.ok(reasons.length >= 5, `expected the full enum, derived only: ${reasons.join(', ')}`);
@@ -203,7 +203,7 @@ test('guard: a source-based capability with no evidence is rejected', () => {
 test('guard: a baseline capability registering files is rejected', () => {
   const bad = mutate((copy) => {
     const sdk = copy.capabilities.find((capability) => capability.id === 'platform-sdk');
-    sdk.source_files = ['crates/nai-plugin-sdk/src/connector.rs'];
+    sdk.source_files = ['crates/nai-contracts/src/platform_unavailable.rs'];
   });
   assert.ok(hasError(validateMatrix(ROOT, bad), 'must not register source files'));
 });

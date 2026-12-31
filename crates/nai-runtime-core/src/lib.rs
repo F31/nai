@@ -1,7 +1,6 @@
 //! RF01 bootstrap inspection. No sessions, storage, provider, device or output grants.
 pub mod credential_rewrap;
 pub mod migration_backup;
-pub mod personal_policy_migration;
 pub mod public_guard;
 pub mod public_media;
 pub mod public_output_binding;

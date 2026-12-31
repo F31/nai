@@ -4,6 +4,8 @@
 //! structural only; authorization, factual validity and playback are runtime work.
 
 pub mod identifiers;
+pub mod platform_unavailable;
+pub use platform_unavailable::UnavailableReason;
 
 pub mod v1 {
     include!("generated/nai.v1.rs");

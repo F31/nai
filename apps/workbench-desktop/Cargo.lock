@@ -2592,9 +2592,7 @@ dependencies = [
 name = "nai-live"
 version = "0.1.0"
 dependencies = [
- "jsonschema",
  "nai-contracts",
- "serde",
  "serde_json",
 ]
 

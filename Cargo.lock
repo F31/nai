@@ -1494,21 +1494,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nai-avatar-2d"
-version = "0.1.0"
-dependencies = [
- "jsonschema",
- "nai-contracts",
- "nai-media-core",
- "nai-plugin-sdk",
- "prost",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
-]
-
-[[package]]
 name = "nai-avatar-files"
 version = "0.1.0"
 dependencies = [
@@ -1582,9 +1567,7 @@ dependencies = [
 name = "nai-live"
 version = "0.1.0"
 dependencies = [
- "jsonschema",
  "nai-contracts",
- "serde",
  "serde_json",
 ]
 
@@ -1617,18 +1600,6 @@ dependencies = [
  "sha2",
  "tempfile",
  "zeroize",
-]
-
-[[package]]
-name = "nai-plugin-sdk"
-version = "0.1.0"
-dependencies = [
- "jsonschema",
- "nai-contracts",
- "prost",
- "semver",
- "serde_json",
- "sha2",
 ]
 
 [[package]]

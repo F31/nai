@@ -73,11 +73,11 @@ cargo xtask check --profile portable
 partial 卡读按期关闭、keeper 重启须更高 epoch floor（`MediaGate::with_epoch_floor` 提供无授权 floor）。
 这些仅证明演练软件边界，不表示真实 engine/worker 或设备故障处理，正式窗口/音轨/媒体协调仍待后续。
 
-## 2D 像素生产核心（W06 前置）
+## 2D 像素生产核心（W06 前置，已退役）
 
-`plugins/avatar-2d` / `nai-avatar-2d` 已实现分层RGBA8素材准入、样本时轴RMS嘴型与有界逐帧合成。
-`cargo test -p nai-avatar-2d --offline` 可执行；参考 [2D指南](avatar-2d.md) 与 [实测报告](reports/2026-10-09-w06-avatar-2d-core.md)。
-返回owned像素与FrameMetadata，不授权输出或标实际播放完成；当前没有render-worker/共享内存/keeper消费生产接线，Windows窗口/设备与实时帧率未执行。
+`plugins/avatar-2d` / `nai-avatar-2d` 曾是分层RGBA8素材准入、样本时轴RMS嘴型与有界逐帧合成的演练包；
+它不从照片生成素材、也没有生产调用方，已随清理第二批与 `nai-plugin-sdk` 一并退役（ADR 0218），
+实测记录见 [W06 报告](reports/2026-10-09-w06-avatar-2d-core.md)。
 
 ## 帧槽位所有权与Linux tmpfs-file演练（W05/W06 前置）
 
@@ -90,7 +90,6 @@ partial 卡读按期关闭、keeper 重启须更高 epoch floor（`MediaGate::wi
 
 ```bash
 cargo test -p nai-media-core --offline
-cargo test -p nai-avatar-2d --offline
 ```
 
 实测见 [报告](reports/2026-10-09-w05-w06-frame-slots.md)：真实继承FD生产者提交、readerowned副本、部分写入强杀整池退休、新池绕过旧FD。独立render-worker/keeper生产装配、protected handle broker、命名管道身份与Windows映射仍未实现；本后端不替代正式共享内存或设备验收。

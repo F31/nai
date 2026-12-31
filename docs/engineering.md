@@ -40,7 +40,7 @@ Windows 原生环境使用 `cargo xtask check --profile windows-local`。
 声明、路径层级和 workspace 可达关系。库/插件新增时登记 workspace member 与
 `[package.metadata.nai] layer`；新增路径职责必须增加规则与必要测试。
 **平台连接器**（路径 `plugins/platform-*`）**不得依赖 `kernel` 层**——A03「新增连接器不改内核」的另一半：
-接缝 `nai-plugin-sdk::connector` 充分则无需内核类型，依赖内核即意味着接缝有缺（W53 新增）。
+原接缝 `nai-plugin-sdk::connector` 已随插件 SDK 退役（ADR 0218），`UnavailableReason` 现居 `nai-contracts`；规则仍保留，依赖内核即意味着接缝有缺（W53 新增）。
 反方向「内核不得依赖连接器」由普通分层规则强制（kernel 只能依赖 contracts）。
 
 `check --profile` 的测试步不会让 harness 测到自己身上：`cargo test --workspace` 会重新链接
@@ -117,9 +117,9 @@ CycloneDX 1.5 物料清单（**零新增依赖、离线、逐字节确定**；�
 其单测在 `cargo test -p nai-xtask --lib` 内运行。见 [报告](reports/2026-10-11-w47-sbom-supply-chain.md) 与 [ADR 0043](adr/0043-sbom-generation-and-scope.md)。
 D10 新增 `nai-kernel::evaluate` 纯逻辑智能体/守门评估（decision 路由、四阶段 guard、skill/memory/show），详见 [内核指南](kernel.md)；实际守门插件由插件层实现。
 D11 新增 `nai-media-core::timeline` 可移植媒体时序内核（audio/clock/ring/resample/record/ack 与双水位 commit），`cargo test -p nai-media-core` 覆盖，详见 [媒体指南](media.md)；Windows 窗口/音轨设备仍 Blocked。
-W06 前置新增 plugin 层 `nai-avatar-2d`：素材许可/hash/闭包准入、样本时轴RMS平滑嘴型和实际RGBA帧合成；`cargo test -p nai-avatar-2d --offline` 可执行。详见 [2D指南](avatar-2d.md)；独立worker/共享内存/root接线未实现，软件测试不替代Windows帧率/设备认证。
+W06 前置曾新增 plugin 层 `nai-avatar-2d`（素材许可/hash/闭包准入、样本时轴RMS平滑嘴型和实际RGBA帧合成）；该包与 `nai-plugin-sdk` 已随清理第二批退役（ADR 0218）。
 W05/W06 前置新增 `nai-media-core::frame_slots` 与 Linux 显式 `nai-shared-frame-drill`：有界单owner槽位、代次隔离、SHA256完整性、超时/断连退休整池与真实继承FD跨进程传输；`cargo test -p nai-media-core --offline` 覆盖。详见 [媒体指南](media.md) 与 [ADR 0017](adr/0017-frame-slot-drill-boundary.md)；tmpfs-file是有复制的工程后端，非mmap/正式共享内存，独立worker/keeper生产装配与Windows映射未实现。
-D12 前置新增 SDK 模型声明/内容完整性检查，使用 `cargo test -p nai-plugin-sdk --offline` 验证；见 [模型指南](models.md)。真实写实推理/导出尚未实现，G0–G3 未执行。
+D12 前置曾新增 SDK 模型声明/内容完整性检查（`nai-plugin-sdk`，已随清理第二批退役，ADR 0218）；见 [模型指南](models.md)。真实写实推理/导出尚未实现，G0–G3 未执行。
 D13 新增 `nai-kernel::platform` 官方事件准入与消费复检，`cargo test -p nai-kernel --offline` 覆盖，见 [平台指南](platform.md)。真实 SDK/生产宿主接线与网关服务尚未实现，逻辑实测不等于官方准入。
 D14 首轮新增 `nai-control-api` 显式 loopback 控制服务和桌面客户端，`cargo test -p nai-control-api --offline`、`pnpm --filter @nai/desktop test` 与 `pnpm test:control-smoke` 可执行；见 [控制指南](control.md)。W09 新增真实 Store 注入的 list/approve/reject API、候选入库上限及原子决策日志；正式 Tauri/受保护 IPC、完整预检/审批 GUI 与生产 root 接线尚待实施。
 其他 suite、`certify` 和 `package` 尚未实现，调用会非零退出。

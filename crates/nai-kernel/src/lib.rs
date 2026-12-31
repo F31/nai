@@ -9,8 +9,9 @@
 //!   `guard.check`, `knowledge.retrieve`, `live.program`, …
 //! * `registry` — plugin admission/binding bound to `guard.check`,
 //!   `avatar.profile`, platform supervision and budget admission references.
-//!   Capability-name validation now has one home: `nai-plugin-sdk` against
-//!   `CAPABILITY_IDS`.
+//!   Capability-name validation now has one home: `nai-contracts` generated
+//!   `CAPABILITY_IDS` (the plugin SDK that used to check it was retired in
+//!   ADR 0218).
 //! * `assemble`, `demo`, `device`, `bridge`, `platform`, `realistic`,
 //!   `multiplex`, `scheduler`, `monitoring` — only reachable from the plane above.
 //!

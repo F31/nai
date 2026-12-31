@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use tempfile::{TempDir, tempdir};
 mod migration_backup_tests;
 mod model_catalog_tests;
-mod personal_policy_migration_tests;
 mod publication_tests;
 mod shared_catalog_tests;
 mod shared_model_preview_tests;

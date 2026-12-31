@@ -48,8 +48,6 @@ test('product fact validity is an optional paired bounded integer contract',()=>
 const runtime = await readJson('tests/fixtures/contracts/runtime.json');
 const catalog = await readJson('schemas/catalog/capabilities.json');
 const provider = {schema_version:1,id:'tts-test',protocol:'http_stream',endpoint:'https://example.invalid/tts',model:'test',credential_ref:'credential:test',region:'test',data_policy_ref:'test',timeout_ms:1000,max_retries:1,max_concurrency:1,price_revision:'test'};
-const plugin = {manifest_schema:1,plugin_id:'test-only',plugin_version:'0.1.0',kernel_range:'>=0.1.0,<1.0.0',protocol_major:1,contracts:['avatar.render@1'],supported_hosts:['subprocess'],activation:'on_session_start',idle_policy:'keep_warm_during_session',requires:['audio.timeline@1'],os:['windows'],architectures:['x86_64'],artifact_hash:'a'.repeat(64),license_ref:'fixture-not-a-license',install_bytes:'100',config_schema_ref:'test',data_schema_ref:'test',health_operation:'health',migration_ref:'none',rollback_range:'0.1.x',price_policy_ref:'test',resources:{profile_id:'test',certification_ref:'candidate-not-certified'},permissions:{network:false,media_output:true,secrets:[]}};
-const model = {schema_version:1,model_id:'test-only',version:'1',license_ref:'fixture-not-a-license',graphs:[{id:'full-pipeline',file:{path:'pipeline.onnx',sha256:'b'.repeat(64),license_ref:'fixture'},external_weights:[],inputs:[{name:'audio',dtype:'float32',shape:[1,'samples']}],outputs:[{name:'frame',dtype:'float32',shape:[1,3,64,64]}],opset:17}],required_graph_ids:['full-pipeline'],preprocess_revision:'test',postprocess_revision:'test',sample_rate:16000,window_samples:640,hop_samples:640,lookahead_samples:0,padding:'zero',normalization:'test',frame_mapping:'test',fps_num:25,fps_den:1,runtime_matrix:[{os:'windows',arch:'x86_64',ort:'test',ort_crate:'test',ep:'cuda',precision:'fp32',driver:'test',cuda:'test',cudnn:'test',certification_ref:'candidate-not-certified'}],bom_ref:'test',golden_ref:'test'};
 const platforms = await readJson('schemas/platform-matrix/platforms.json');
 
 function valid(kind, value) {
@@ -58,14 +56,7 @@ function valid(kind, value) {
 }
 
 test('all config/manifest/catalog schemas accept complete test-only structures', () => {
-  for (const [kind, value] of Object.entries({runtime,provider,plugin,model,catalog})) valid(kind, value);
-});
-test('2D config requires bounded explicit layers, PCM and RMS parameters', () => {
-  const value = {schema_version:1,pixel_format:'rgba8',sample_rate:16000,max_buffer_samples:16000,noise_gate:0.02,full_open_rms:0.5,attack_ms:10,release_ms:100,layers:['base','mouth_closed','mouth_open'].map(role=>({asset_id:role,role,width:2,height:2,x:0,y:0}))};
-  assert.equal(check.avatar2d(value),true);
-  for (const mutate of [v=>{v.max_buffer_samples=96001;},v=>{v.attack_ms=0;},v=>{v.layers[0].width=1921;},v=>{v.layers.pop();},v=>{v.pixel_format='rgb';},v=>{v.unknown=true;}]) {
-    const bad=structuredClone(value);mutate(bad);assert.equal(check.avatar2d(bad),false);
-  }
+  for (const [kind, value] of Object.entries({runtime,provider,catalog})) valid(kind, value);
 });
 test('runtime rejects unknown fields, unsafe permissions and nonpositive deadlines', () => {
   for (const change of [value=>{value.api_key='secret';},value=>{value.scheduler.qa_ttl_ms=0;},value=>{value.session_defaults.allow_auto_without_platform_grant=true;},value=>{value.knowledge.semantic_enabled=true;}]) {
@@ -90,16 +81,6 @@ test('scheduler and budget extensions are bounded and use exact integer strings'
   bad.budgets.global_limit_minor='10';bad.scheduler.max_state_slots=0;assert.equal(check.runtime(bad),false);
   valid('provider',{...provider,quota:{currency:'CNY',limit_minor:'10',usage_limits:{tokens:'1000'},concurrent_limits:{provider_slots:'1'}}});
   assert.equal(check.provider({...provider,quota:{currency:'CNY',limit_minor:'10.5',usage_limits:{},concurrent_limits:{}}}),false);
-});
-test('plugin and model do not acquire ready status from incomplete or malformed manifests', () => {
-  const badPlugin = structuredClone(plugin); delete badPlugin.resources.certification_ref;
-  assert.equal(check.plugin(badPlugin), false);
-  const bad = structuredClone(model); bad.graphs[0].inputs=[];
-  assert.equal(check.model(bad), false);
-  const escaped = structuredClone(model); escaped.graphs[0].file.path='../outside.onnx';
-  assert.equal(check.model(escaped), false);
-  const missing = structuredClone(model); missing.required_graph_ids.push('missing-audio-encoder');
-  assert.throws(()=>validateSemantic('model',missing),/incomplete/);
 });
 test('capability catalog declares a stage for every entry and no duplicate IDs', () => {
   const ids = new Set(catalog.capabilities.map(capability=>capability.id));
@@ -174,17 +155,6 @@ test('platform matrix states every capability on every platform under a closed s
   // string must pass here and be judged against the SDK enum elsewhere.
   const plausible = structuredClone(platforms); plausible.capabilities[0].states.macos={state:'explicit-unavailable',reason:'not_a_real_reason'};
   assert.equal(check.platforms(plausible),true);
-});
-test('avatar and UI schemas reject missing license fields or arbitrary HTML/script declarations', () => {
-  const avatar = {schema_version:1,avatar_id:'test',version:'test',kind:'2d',license_ref:'fixture-only',assets:[{id:'body',path:'body.png',sha256:'a'.repeat(64),license_ref:'fixture-only'}],model_binding:'none-for-2d',resource_profile_ref:'candidate',supported_actions:['idle'],supported_emotions:['neutral'],voice_binding:'test',native_width:64,native_height:64,output_width:64,output_height:64,fps_num:25,fps_den:1,base_duration_samples:'48000',switch_points:['0'],personalization_refs:{}};
-  valid('avatar',avatar);
-  const bad = structuredClone(avatar); delete bad.assets[0].license_ref;
-  assert.equal(check.avatar(bad),false);
-  const ui = {schema_version:1,plugin_id:'test',config_schema_ref:'test',navigation:[{id:'test',label:'测试',component_ref:'approved:test',required_permission:'runtime.read'}]};
-  valid('ui',ui);
-  assert.equal(check.ui({...ui,html:'<script>test</script>'}),false);
-  ui.navigation[0].component_ref='https://example.invalid/arbitrary.html';
-  assert.equal(check.ui(ui),false);
 });
 test('backup schema requires bounded hashes/versions and rejects escaping content paths', () => {
   const backup = {schema_version:1,db_schema_version:13,created_at_utc_ms:'1',runtime_version:'0.1.0',contract_catalog_sha256:'a'.repeat(64),sensitive_scope:'configuration-facts-audit-registered-content;credential-references-only',database:{path:'state.sqlite3',sha256:'b'.repeat(64),bytes:1024},artifacts:[{path:`knowledge/${'c'.repeat(64)}`,sha256:'c'.repeat(64),bytes:5}]};
@@ -869,17 +839,11 @@ test('every schema under schemas/ is enforced by an execution path or named with
   assert.deepEqual(
     rustEmbedded,
     [
-      'schemas/config/avatar-2d.schema.json',
       'schemas/config/model-migration-backup.schema.json',
-      'schemas/config/personal-live-policy.schema.json',
-      'schemas/config/personal-policy-migration-journal.schema.json',
       'schemas/content/preparation.schema.json',
       'schemas/content/publication.schema.json',
-      'schemas/plugin/avatar.schema.json',
-      'schemas/plugin/manifest.schema.json',
-      'schemas/plugin/model.schema.json',
     ],
-    'the Rust-side include_str! must embed exactly these nine schemas',
+    'the Rust-side include_str! must embed exactly these three schemas',
   );
   // 脚本侧来源**自负其责**：恰为两份 V5.6.1 验收 schema（由脚本加载，而非 Ajv 清单 / Rust 嵌入）。
   assert.deepEqual(
@@ -956,9 +920,9 @@ test('every schema under schemas/ is enforced by an execution path or named with
   );
   // 注入六：把 Rust 来源整条抽掉 ⇒ 「只由 Rust 找到」的 schema 立刻变成孤儿。
   // 真实仓库里 Rust 集是 Ajv 集的子集（所以抽掉 Rust 不会立刻产生孤儿），因此用一格
-  // 合成世界证明 Rust 来源本身仍承重：把 avatar-2d 的消费理由改成**只剩** Rust 嵌入。
+  // 合成世界证明 Rust 来源本身仍承重：把 model-migration-backup 的消费理由改成**只剩** Rust 嵌入。
   const rustOnly = new Map(consumed);
-  rustOnly.set('schemas/config/avatar-2d.schema.json', [RUST_SOURCE_LABEL]);
+  rustOnly.set('schemas/config/model-migration-backup.schema.json', [RUST_SOURCE_LABEL]);
   const noRust = new Map(
     [...rustOnly]
       .map(([schema, reasons]) => [schema, reasons.filter(reason => reason !== RUST_SOURCE_LABEL)])
@@ -966,14 +930,14 @@ test('every schema under schemas/ is enforced by an execution path or named with
   );
   assert.ok(
     coverageErrors(all, noRust, NAMED_EXCEPTIONS).some(
-      error => error.includes('schemas/config/avatar-2d.schema.json') && error.includes('nobody reads'),
+      error => error.includes('schemas/config/model-migration-backup.schema.json') && error.includes('nobody reads'),
     ),
     'dropping the Rust source must leave a Rust-only schema an orphan',
   );
-  // 反向：真实世界里删掉 Ajv 清单后，只有 Rust 嵌入的那 9 份仍然有主（Rust 来源真的承重）。
+  // 反向：真实世界里删掉 Ajv 清单后，只有 Rust 嵌入的那几份仍然有主（Rust 来源真的承重）。
   assert.ok(
     coverageErrors(all, noAjv, NAMED_EXCEPTIONS).every(
-      error => !error.includes('schemas/plugin/manifest.schema.json'),
+      error => !error.includes('schemas/content/preparation.schema.json'),
     ),
     'the Rust include_str! source must still vouch for the schemas it embeds when the Ajv list is dropped',
   );
@@ -1211,7 +1175,7 @@ test('the tracked-path reader agrees with the repository it is asked about', asy
 ///
 /// **W91 把受判面从一份 schema 扩到 `schemas/config/` 全部**（6 份 / 96 键）。裸键名形状
 /// 一旦跨对象就污染（`schema_version`/`mode`/`currency` 三键在不同 schema 里重名，实测
-/// `["path"]` 命中 `crates/nai-plugin-sdk` 的是**另一个对象**的 path）⇒ 判定单元改成
+/// 裸键名 `path` 会命中另一个对象的同名字段）⇒ 判定单元改成
 /// `(schema, keyPath)`，且读取点 MUST 落在**归因文件集**内（`include_str!` 该 schema 的文件
 /// ∪ 具名外部读者）。`runtime` 的 37 键在扩面后 MUST 逐项不变（10 / 4 / 23）——旧口径不许被顺手改写。
 

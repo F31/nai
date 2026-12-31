@@ -128,20 +128,6 @@ export const TEST_REGISTRATION_SITES = [
     tier: 'workbench',
   },
   {
-    id: 'workbench-suite-personal-live-policy',
-    host: 'xtask/src/lib.rs',
-    marker: 'tests/contracts/personal-live-policy.test.mjs',
-    base: '.',
-    tier: 'workbench',
-  },
-  {
-    id: 'workbench-suite-personal-policy-migration-journal',
-    host: 'xtask/src/lib.rs',
-    marker: 'tests/contracts/personal-policy-migration-journal.test.mjs',
-    base: '.',
-    tier: 'workbench',
-  },
-  {
     id: 'workbench-suite-schema',
     host: 'xtask/src/lib.rs',
     marker: 'tests/contracts/schema.test.mjs',

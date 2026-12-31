@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://nai.dev/schemas/platform-matrix/platforms.schema.json",
   "title": "Platform and capability matrix",
-  "description": "平台集合与能力 × 平台状态矩阵。登记「本仓库当前事实」，不裁决某平台能否被支持。**reason 刻意不在此写 enum**：合法理由码由校验从 crates/nai-plugin-sdk/src/connector.rs 的 UnavailableReason 源码派生，此处只约束为非空字符串，避免出现第二处定义。",
+  "description": "平台集合与能力 × 平台状态矩阵。登记「本仓库当前事实」，不裁决某平台能否被支持。**reason 刻意不在此写 enum**：合法理由码由校验从 crates/nai-contracts/src/platform_unavailable.rs 的 UnavailableReason 源码派生，此处只约束为非空字符串，避免出现第二处定义。",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "note", "platforms", "capabilities"],

@@ -229,7 +229,7 @@ test('a step whose suite cannot be resolved is named, not silently empty', async
 test('the suite coverage of a shipped suite is its own package set', async () => {
   const inputs = await load();
   const hosts = suiteCoverageOf(inputs.harnessText, 'hosts', inputs.packages, inputs.identifiers);
-  assert.deepEqual([...hosts].sort(), ['nai-plugin-sdk', 'nai-workbench-host']);
+  assert.deepEqual([...hosts].sort(), ['nai-workbench-host']);
   // 限定词的作用域：`hosts` 的包集不在 `workbench_checks` 覆盖里——它们由 Windows 专属步执行，
   // 与 `gate` 互补而非重复。
   const gate = gateCoverageOf(inputs.harnessText, inputs.packages, inputs.identifiers);

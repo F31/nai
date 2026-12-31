@@ -61,8 +61,8 @@
 | `explicit-unavailable` | 本仓库**明知**该能力在此平台不可用，并以显式失败关闭返回。**必带**理由码。 |
 | `out-of-scope` | 该平台不在此项目当前范围。 |
 
-理由码取自 `nai-plugin-sdk` 的 `UnavailableReason`：`no_official_interface`、`platform_admission_pending`、
-`not_ported_to_target_os`、`credential_absent`、`debug_build_only`。**校验从 `connector.rs` 的
+理由码取自 `nai-contracts` 的 `UnavailableReason`：`no_official_interface`、`platform_admission_pending`、
+`not_ported_to_target_os`、`credential_absent`、`debug_build_only`。**校验从 `crates/nai-contracts/src/platform_unavailable.rs` 的
 `UnavailableReason::label()` 源码派生该集合**，不在校验脚本里另立一份常量表——否则改一侧忘另一侧时，
 校验会变成假的保证。Rust 侧新增一个变体不需要改脚本；用了不存在的码立即失败。
 

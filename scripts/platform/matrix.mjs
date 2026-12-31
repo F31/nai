@@ -3,7 +3,7 @@
 //
 // 三件事互相约束：
 //   1. 矩阵内部自洽（平台唯一、每项能力在每个平台上都有状态、状态与理由码配合正确）；
-//   2. 理由码取自 nai-plugin-sdk 的 UnavailableReason —— **从源码派生**，不在这里另立一份常量表，
+//   2. 理由码取自 nai-contracts 的 UnavailableReason —— **从源码派生**，不在这里另立一份常量表，
 //      否则改一侧忘另一侧时校验会变成假的保证；
 //   3. 源码里的平台条件编译文件 MUST 是登记路径的子集 —— 平台假设从此只增不减会被门控挡住。
 //
@@ -18,7 +18,7 @@ export const BOUND_TO = ['windows', 'linux'];
 
 export const MATRIX_PATH = 'schemas/platform-matrix/platforms.json';
 export const SCHEMA_PATH = 'schemas/platform-matrix/platforms.schema.json';
-export const CONNECTOR_PATH = 'crates/nai-plugin-sdk/src/connector.rs';
+export const CONNECTOR_PATH = 'crates/nai-contracts/src/platform_unavailable.rs';
 
 /** macOS 的发布线归属：用户拍板覆盖 R2（Standard）与 R3（Pro），写成数据断言。 */
 export const MACOS_REQUIRED_RELEASE_LINES = ['r2', 'r3'];

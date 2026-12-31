@@ -198,7 +198,7 @@ test('a suite the local gate already covers in full is named as a duplicate', as
   const anchor = '    schema::node(root, &["scripts/workbench-frontend.mjs"])?;';
   const injected = inputs.harnessText.replace(
     anchor,
-    `    run(root, &["test", "-p", "nai-kernel", "-p", "nai-plugin-sdk", "--locked"])?;\n${anchor}`,
+    `    run(root, &["test", "-p", "nai-kernel", "-p", "nai-contracts", "--locked"])?;\n${anchor}`,
   );
   assert.notEqual(injected, inputs.harnessText, 'the injection must really change the harness');
   const errors = coverageErrors(withInputs(inputs, {harnessText: injected}));
@@ -214,7 +214,7 @@ test('a suite covered only across two gate commands is not a duplicate', async (
   // 两条门控命令各覆盖 `kernel` 的一半：并集覆盖但没有任何**单条**命令覆盖全部 ⇒ 不是重复。
   const split = inputs.harnessText.replace(
     anchor,
-    `    run(root, &["test", "-p", "nai-kernel", "--locked"])?;\n    run(root, &["test", "-p", "nai-plugin-sdk", "--locked"])?;\n${anchor}`,
+    `    run(root, &["test", "-p", "nai-kernel", "--locked"])?;\n    run(root, &["test", "-p", "nai-media-core", "--locked"])?;\n${anchor}`,
   );
   assert.notEqual(split, inputs.harnessText, 'the injection must really change the harness');
   assert.deepEqual(
