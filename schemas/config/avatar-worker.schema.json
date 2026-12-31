@@ -1,11 +1,12 @@
 {
  "$schema":"https://json-schema.org/draft/2020-12/schema","$id":"nai:avatar-worker:v1","title":"AvatarWorkerConfig",
  "type":"object","additionalProperties":false,
- "required":["python","upstream_dir","dependency_dirs","model_dir","wav2vec_dir","portrait","portrait_sha256","portrait_authorized","temp_dir","width","height","frame_num","seed","face_ratio","timeout_ms","maintenance_timeout_ms","warmup_samples"],
+ "required":["backend","upstream_dir","dependency_dirs","model_dir","wav2vec_dir","portrait","portrait_sha256","portrait_authorized","temp_dir","width","height","frame_num","seed","face_ratio","timeout_ms","maintenance_timeout_ms","warmup_samples"],
  "properties":{
   "sample_steps":{"type":"integer","enum":[2,3,4]},
   "safetensors_backend":{"type":"string","enum":["mmap","pread"],"default":"mmap"},
-  "python":{"type":"string","minLength":1,"maxLength":4096},"upstream_dir":{"type":"string","minLength":1,"maxLength":4096},
+  "backend":{"type":"object","additionalProperties":false,"required":["kind","executable","entry"],"properties":{"kind":{"const":"isolated_worker"},"executable":{"type":"string","minLength":1,"maxLength":4096},"entry":{"type":"string","minLength":1,"maxLength":4096}}},
+  "upstream_dir":{"type":"string","minLength":1,"maxLength":4096},
   "dependency_dirs":{"type":"array","minItems":1,"maxItems":8,"items":{"type":"string","minLength":1,"maxLength":4096}},
   "model_dir":{"type":"string","minLength":1,"maxLength":4096},"wav2vec_dir":{"type":"string","minLength":1,"maxLength":4096},
   "portrait":{"type":"string","minLength":1,"maxLength":4096},"portrait_sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},"portrait_authorized":{"const":true},

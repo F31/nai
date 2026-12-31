@@ -1,5 +1,5 @@
 use super::avatar_stage::{CropSetting, DEFAULT_FACE_RATIO, StageResources};
-use super::{Live, data_path, find_root, load, python_executable};
+use super::{Live, data_path, find_root, load, worker_assets_ready, worker_executable};
 use base64::Engine as _;
 use nai_foundation_sqlite::workbench_store::{
     AssetKind, DataRoot, ImportOptions, WorkbenchSetting,
@@ -184,24 +184,19 @@ fn portrait_problem(data: &DataRoot, portrait: &Portrait) -> Option<&'static str
 
 fn runtime_error(root: Option<&Path>) -> Option<&'static str> {
     let root = root?;
-    match python_executable(root) {
+    match worker_executable(root) {
         Ok(_) => None,
         Err(error) => Some(match error.as_str() {
             "PYTHON_MISSING" => "PYTHON_MISSING",
             "PYTHON_DEPS_MISSING" => "PYTHON_DEPS_MISSING",
+            "WORKER_MISSING" => "WORKER_MISSING",
             _ => "PYTHON_CUDA_UNAVAILABLE",
         }),
     }
 }
 
 fn workers_ready(root: Option<&Path>) -> bool {
-    root.is_some_and(|root| {
-        root.join("scripts/flashhead_stream_worker.py").is_file()
-            && root
-                .join("packages/contracts-python/src/generated")
-                .is_dir()
-            && root.join("target-windows/flashhead-upstream").is_dir()
-    })
+    root.is_some_and(worker_assets_ready)
 }
 
 fn base_resources(live: &Live, model: Option<&Path>) -> StageResources {

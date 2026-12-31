@@ -348,24 +348,19 @@ impl PreparedSession {
         window.set_target_fps(100);
         Ok(window)
     }
-    pub fn prepare(
-        config: Config,
-        worker: &Path,
-        dir: &Path,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn prepare(config: Config, dir: &Path) -> Result<Self, Box<dyn std::error::Error>> {
         let operation =
             Operation::maintenance(config.maintenance_timeout_ms).map_err(|e| e.as_str_name())?;
-        Self::prepare_in(config, worker, dir, &operation)
+        Self::prepare_in(config, dir, &operation)
     }
     pub fn prepare_in(
         config: Config,
-        worker: &Path,
         dir: &Path,
         operation: &Operation,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         std::fs::create_dir_all(dir)?;
         let began = Instant::now();
-        let owner = Resident::start(&config, worker, operation, &dir.join("worker.log"))
+        let owner = Resident::start(&config, operation, &dir.join("worker.log"))
             .map_err(|e| e.as_str_name())?;
         let ready_ms = owner.ready.elapsed_ms;
         let preparation_ms = began.elapsed().as_millis();

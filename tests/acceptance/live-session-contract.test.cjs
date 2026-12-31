@@ -15,9 +15,9 @@ test('live control TS/Python codecs preserve uint64 and completion fields',{skip
 });
 test('session assembly rejects extra fields and invalid buffer limits',()=>{
  const validate=new Ajv({strict:true}).compile(JSON.parse(fs.readFileSync('schemas/config/live-session.schema.json','utf8')));
- const config={avatar_config:'E:/data/avatar.json',tts_config:'E:/data/tts.json',worker:'E:/runtime/worker.py',prefill_samples:48000,tts_warmup_text:'语音准备测试。',prepared_cache:{max_bytes:268435456,ttl_ms:1800000,max_entries:4,max_total_bytes:1073741824,prefetch_max_bytes:268435456}};
+ const config={avatar_config:'E:/data/avatar.json',tts_config:'E:/data/tts.json',prefill_samples:48000,tts_warmup_text:'语音准备测试。',prepared_cache:{max_bytes:268435456,ttl_ms:1800000,max_entries:4,max_total_bytes:1073741824,prefetch_max_bytes:268435456}};
  assert.equal(validate(config),true);
- for(const change of [{prefill_samples:0},{prefill_samples:96001},{apiKey:'unsupported'},{worker:''},{prepared_cache:{max_bytes:536870913,ttl_ms:1000}},{prepared_cache:{max_bytes:4194304,ttl_ms:0}},{tts_warmup_text:''},{tts_warmup_text:'  '},{tts_warmup_text:'字'.repeat(65)},{tts_warmup_text:null}])assert.equal(validate({...config,...change}),false);
+ for(const change of [{prefill_samples:0},{prefill_samples:96001},{apiKey:'unsupported'},{worker:'E:/runtime/worker.py'},{backend:{kind:'isolated_worker'}},{prepared_cache:{max_bytes:536870913,ttl_ms:1000}},{prepared_cache:{max_bytes:4194304,ttl_ms:0}},{tts_warmup_text:''},{tts_warmup_text:'  '},{tts_warmup_text:'字'.repeat(65)},{tts_warmup_text:null}])assert.equal(validate({...config,...change}),false);
  for(const prefetch_max_bytes of [0,536870913])assert.equal(validate({...config,prepared_cache:{...config.prepared_cache,prefetch_max_bytes}}),false);
  const llm={base_url:"https://example.invalid/v1",model:"model",api_key_ref:"keyring:nai/llm",deadline_ms:15000,max_answer_chars:32}; assert.equal(validate({...config,llm}),true);  assert.equal(validate({...config,llm:{...llm,max_output_tokens:4096}}),true);
 for(const change of [{api_key:"secret"},{base_url:"http://example.invalid"},{deadline_ms:15001},{max_answer_chars:0},{max_output_tokens:4097},{max_output_tokens:0}])assert.equal(validate({...config,llm:{...llm,...change}}),false);

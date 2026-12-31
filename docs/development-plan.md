@@ -5698,3 +5698,4 @@ LLM 和 TTS 配置进入同一 SQLite 数据库，LLM 支持多模型和默认�
 
 - 2026-12-31 R1 第一刀：数字人帧池改由 Rust 直接读取，删除 `scripts/avatar_mapping_reader.py` 复制子进程与 `mapping_reader` 配置，新增唯一 `unsafe` 叶子适配器 `adapters/shared-memory`，平台矩阵登记 `worker-frame-mapping`；端到端数字人场次未验证。见 docs/reports/2026-12-31-v61-r1-inprocess-frame-mapping.md。
 - 2026-12-31 R1 第二刀：数字人 `worker`/`stream` 两条控制信道的长度前缀帧、HMAC-SHA256 签名与写入泵合并为 `avatar::envelope` 单份组件（含 Python 参考实现生成的逐字节黄金向量），线上格式与 Python worker 零改动；`BackendSpec` 取代 `python` 字段仍未做。见 docs/reports/2026-12-31-v61-r1-signed-envelope.md。
+- 2026-12-31 R1 第三刀：`BackendSpec` 取代 `Config.python` 与桌面 `python_executable`/`.py` 字面量，新增 `scripts/avatar-backend.json` 描述符声明隔离 worker 的可执行文件候选、探测与入口；删除 live-session `worker` 字段并简化 `Resident::start`/`PreparedSession::prepare_in`；端到端数字人场次未验证。见 docs/reports/2026-12-31-v61-r1-backend-spec.md。

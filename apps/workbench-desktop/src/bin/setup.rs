@@ -1,4 +1,5 @@
 use super::*;
+use serde::Deserialize;
 
 pub(super) fn load(live: &Live, profile: PathBuf) -> Result<(), String> {
     let trial = live.trial.try_lock().map_err(|_| "BUSY")?;
@@ -190,55 +191,93 @@ pub(super) async fn live_setup_checks(live: tauri::State<'_, Live>) -> Result<Ve
         .await
         .map_err(|_| "STATE_FAILED".into())
 }
-pub(super) fn find_root(start: &Path) -> Option<PathBuf> {
-    let mut dir = start.to_path_buf();
-    for _ in 0..8 {
-        if dir.join("scripts/flashhead_stream_worker.py").is_file()
-            && dir.join("docs/jjf.jpg").is_file()
-        {
-            return Some(dir);
-        }
-        if !dir.pop() {
-            break;
-        }
-    }
-    None
+const BACKEND_DESCRIPTOR: &str = "scripts/avatar-backend.json";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BackendDescriptor {
+    schema: String,
+    isolated_worker: IsolatedWorkerDescriptor,
 }
-/// Pick the first Python that can actually run the whole avatar worker. Two
-/// dependency layers are checked separately because they fail differently:
-/// the wire layer (`google.protobuf`, `numpy`, `soxr`) kills the worker before
-/// it can write a startup-failure record, while a missing CUDA torch only
-/// shows up as MODEL_PREPARATION_FAILED with the worker log as the sole clue.
-/// The repo-local FlashHead venv carries both layers; the worker venv carries
-/// only the wire layer, so it must not win just because it is found first.
-pub(super) fn python_imports(python: &Path, code: &str) -> bool {
-    std::process::Command::new(python)
-        .arg("-c")
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IsolatedWorkerDescriptor {
+    entry: String,
+    executable: ExecutableDescriptor,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExecutableDescriptor {
+    env: Option<String>,
+    candidates: Vec<String>,
+    path_names: Vec<String>,
+    probe_args: Vec<String>,
+    wire_probe: String,
+    runtime_probe: String,
+    accelerator_probe: String,
+}
+pub(super) struct WorkerRuntime {
+    pub executable: PathBuf,
+    pub entry: PathBuf,
+}
+fn read_backend_descriptor(root: &Path) -> Option<BackendDescriptor> {
+    let bytes = fs::read(root.join(BACKEND_DESCRIPTOR)).ok()?;
+    if bytes.len() > 8192 {
+        return None;
+    }
+    let descriptor: BackendDescriptor = serde_json::from_slice(&bytes).ok()?;
+    (descriptor.schema == "nai.avatar-backend.v1").then_some(descriptor)
+}
+fn relative_path(root: &Path, value: &str) -> Option<PathBuf> {
+    let path = Path::new(value);
+    if path.as_os_str().is_empty()
+        || path.is_absolute()
+        || path
+            .components()
+            .any(|part| !matches!(part, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
+    Some(root.join(path))
+}
+/// Probe the declared isolated runtime in two layers because they fail
+/// differently: the wire layer (`google.protobuf`, `numpy`, `soxr`) kills the
+/// worker before it can write a startup-failure record, while a missing CUDA
+/// torch only shows up as MODEL_PREPARATION_FAILED with the worker log as the
+/// sole clue. The repo-local FlashHead venv carries both layers; the worker
+/// venv carries only the wire layer, so it must not win because it is found
+/// first.
+fn probe(executable: &Path, args: &[String], code: &str) -> bool {
+    std::process::Command::new(executable)
+        .args(args)
         .arg(code)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
         .is_ok_and(|status| status.success())
 }
-pub(super) fn python_executable(root: &Path) -> Result<PathBuf, String> {
+fn resolve_executable(root: &Path, spec: &ExecutableDescriptor) -> Result<PathBuf, String> {
     let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Some(value) = std::env::var_os("NAI_AVATAR_PYTHON") {
+    if let Some(name) = &spec.env
+        && let Some(value) = std::env::var_os(name)
+    {
         candidates.push(PathBuf::from(value));
     }
-    for relative in [
-        "target-windows/flashhead-venv/Scripts/python.exe",
-        "target-windows/worker-python/Scripts/python.exe",
-    ] {
-        let candidate = root.join(relative);
+    for relative in &spec.candidates {
+        let Some(candidate) = relative_path(root, relative) else {
+            continue;
+        };
         if !candidates.contains(&candidate) {
             candidates.push(candidate);
         }
     }
     if let Some(paths) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&paths) {
-            let candidate = dir.join("python.exe");
-            if !candidates.contains(&candidate) {
-                candidates.push(candidate);
+            for name in &spec.path_names {
+                let candidate = dir.join(name);
+                if !candidates.contains(&candidate) {
+                    candidates.push(candidate);
+                }
             }
         }
     }
@@ -249,17 +288,14 @@ pub(super) fn python_executable(root: &Path) -> Result<PathBuf, String> {
             continue;
         }
         found_any = true;
-        if !python_imports(
-            &candidate,
-            "import google.protobuf.internal.builder, numpy, soxr",
-        ) {
+        if !probe(&candidate, &spec.probe_args, &spec.wire_probe) {
             continue;
         }
         found_wire = true;
-        if !python_imports(&candidate, "import torch") {
+        if !probe(&candidate, &spec.probe_args, &spec.runtime_probe) {
             continue;
         }
-        if python_imports(&candidate, "import torch; assert torch.cuda.is_available()") {
+        if probe(&candidate, &spec.probe_args, &spec.accelerator_probe) {
             return Ok(candidate);
         }
     }
@@ -269,6 +305,38 @@ pub(super) fn python_executable(root: &Path) -> Result<PathBuf, String> {
         _ => "PYTHON_MISSING",
     };
     Err(code.into())
+}
+pub(super) fn worker_runtime(root: &Path) -> Result<WorkerRuntime, String> {
+    let descriptor = read_backend_descriptor(root).ok_or("WORKER_MISSING")?;
+    let isolated = &descriptor.isolated_worker;
+    let entry = relative_path(root, &isolated.entry).ok_or("WORKER_MISSING")?;
+    Ok(WorkerRuntime {
+        executable: resolve_executable(root, &isolated.executable)?,
+        entry,
+    })
+}
+pub(super) fn worker_executable(root: &Path) -> Result<PathBuf, String> {
+    worker_runtime(root).map(|runtime| runtime.executable)
+}
+pub(super) fn worker_assets_ready(root: &Path) -> bool {
+    let Some(descriptor) = read_backend_descriptor(root) else {
+        return false;
+    };
+    relative_path(root, &descriptor.isolated_worker.entry).is_some_and(|path| path.is_file())
+        && root.join("packages/contracts-python/src/generated").is_dir()
+        && root.join("target-windows/flashhead-upstream").is_dir()
+}
+pub(super) fn find_root(start: &Path) -> Option<PathBuf> {
+    let mut dir = start.to_path_buf();
+    for _ in 0..8 {
+        if dir.join(BACKEND_DESCRIPTOR).is_file() && dir.join("docs/jjf.jpg").is_file() {
+            return Some(dir);
+        }
+        if !dir.pop() {
+            break;
+        }
+    }
+    None
 }
 pub(super) fn write_json(path: &Path, value: &serde_json::Value) -> Result<(), String> {
     let bytes = serde_json::to_vec_pretty(value).map_err(|_| "DEFAULT_SERIALIZE_FAILED")?;
@@ -316,7 +384,7 @@ pub(super) fn default_config_for_portrait(
         return Ok(profile);
     }
     let root = find_root(&live.runtime).ok_or("DEFAULT_ASSETS_MISSING")?;
-    let python = python_executable(&root)?;
+    let runtime = worker_runtime(&root)?;
 
     // FlashHeadPipeline joins `Model_Lite` and `VAE_LTX` onto checkpoint_dir,
     // so this must be the model family root rather than the Lite subfolder.
@@ -340,8 +408,7 @@ pub(super) fn default_config_for_portrait(
     {
         return Err("PORTRAIT_MISSING".into());
     }
-    // Resident::start requires this exact file name (avatar_stream wire protocol).
-    let worker = root.join("scripts/flashhead_stream_worker.py");
+    let worker = runtime.entry;
     let scripts = root.join("scripts");
     let contracts = root.join("packages/contracts-python/src/generated");
     // FlashHead resolves `flash_head/configs/*.yaml` relative to the worker's
@@ -378,7 +445,11 @@ pub(super) fn default_config_for_portrait(
         &avatar_config,
         &serde_json::json!({
             "safetensors_backend": "mmap",
-            "python": python,
+            "backend": {
+                "kind": "isolated_worker",
+                "executable": runtime.executable,
+                "entry": worker,
+            },
             "upstream_dir": upstream,
             "dependency_dirs": [scripts, contracts],
             "model_dir": model_dir,
@@ -423,7 +494,6 @@ pub(super) fn default_config_for_portrait(
         &serde_json::json!({
             "avatar_config": avatar_config,
             "tts_config": tts_config,
-            "worker": worker,
             // The device keeps PCM and video on one gate, so the first block's
             // compute time is what the prefill must absorb: measured 2.1s for
             // the first 1.6s block at 768² on this machine, with later blocks

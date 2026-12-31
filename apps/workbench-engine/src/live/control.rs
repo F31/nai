@@ -53,7 +53,6 @@ pub struct Profile {
     pub llm: Option<crate::speech::reply_llm::Config>,
     pub avatar_config: PathBuf,
     pub tts_config: PathBuf,
-    pub worker: PathBuf,
     pub prefill_samples: u64,
     pub tts_warmup_text: String,
     pub prepared_cache: crate::speech::prepared_asset::Policy,
@@ -268,9 +267,7 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
     if let Some(llm) = &p.llm {
         llm.validate().map_err(|_| ())?;
     }
-    if !p.worker.is_absolute()
-        || !p.worker.is_file()
-        || !(1..=96000).contains(&p.prefill_samples)
+    if !(1..=96000).contains(&p.prefill_samples)
         || !artifacts.is_absolute()
         || crate::speech::voice_preparation::validate_text(&p.tts_warmup_text).is_err()
         || p.prepared_cache.validate().is_err()
@@ -646,7 +643,7 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                 content = None;
                 content_ready.store(false, Ordering::Release);
                 let outcome =
-                    PreparedSession::prepare_in(avatar.clone(), &p.worker, &prepare_dir, &op);
+                    PreparedSession::prepare_in(avatar.clone(), &prepare_dir, &op);
                 if let Ok(value) = outcome
                     && op.check().is_ok()
                 {

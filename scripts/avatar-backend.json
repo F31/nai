@@ -1,0 +1,18 @@
+{
+  "schema": "nai.avatar-backend.v1",
+  "isolated_worker": {
+    "entry": "scripts/flashhead_stream_worker.py",
+    "executable": {
+      "env": "NAI_AVATAR_PYTHON",
+      "candidates": [
+        "target-windows/flashhead-venv/Scripts/python.exe",
+        "target-windows/worker-python/Scripts/python.exe"
+      ],
+      "path_names": ["python.exe"],
+      "probe_args": ["-c"],
+      "wire_probe": "import google.protobuf.internal.builder, numpy, soxr",
+      "runtime_probe": "import torch",
+      "accelerator_probe": "import torch; assert torch.cuda.is_available()"
+    }
+  }
+}

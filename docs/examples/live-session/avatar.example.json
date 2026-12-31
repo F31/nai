@@ -1,6 +1,10 @@
 {
   "safetensors_backend": "mmap",
-  "python": "E:/projects/nai/target-windows/flashhead-venv/Scripts/python.exe",
+  "backend": {
+    "kind": "isolated_worker",
+    "executable": "E:/projects/nai/target-windows/flashhead-venv/Scripts/python.exe",
+    "entry": "E:/projects/nai/scripts/flashhead_stream_worker.py"
+  },
   "upstream_dir": "E:/projects/nai/target-windows/flashhead-upstream",
   "dependency_dirs": [
     "E:/projects/nai/scripts",

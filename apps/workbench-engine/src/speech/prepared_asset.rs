@@ -889,7 +889,10 @@ pub(crate) mod tests {
             std::fs::write(path.join(name), b"original").unwrap();
         }
         let mut avatar = Avatar {
-            python: path.join("python.exe"),
+            backend: crate::avatar::worker::BackendSpec::IsolatedWorker {
+                executable: path.join("python.exe"),
+                entry: path.join("reader.exe"),
+            },
             upstream_dir: path.into(),
             dependency_dirs: vec![path.into()],
             model_dir: path.into(),

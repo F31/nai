@@ -1,7 +1,6 @@
 {
   "avatar_config": "E:/NAI/config/avatar.json",
   "tts_config": "E:/NAI/config/tts.json",
-  "worker": "E:/projects/nai/scripts/flashhead_stream_worker.py",
   "prefill_samples": 48000,
   "tts_warmup_text": "你好，这是数字人直播。",
   "prepared_cache": {

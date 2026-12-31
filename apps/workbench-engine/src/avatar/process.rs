@@ -7,7 +7,6 @@ use std::{
 };
 pub(crate) fn command(
     config: &Config,
-    script: &Path,
     config_path: &Path,
     token: &[u8],
     log: &Path,
@@ -17,7 +16,8 @@ pub(crate) fn command(
     for directory in [&home, &matplotlib] {
         std::fs::create_dir_all(directory).map_err(|_| Error::IoFailed)?;
     }
-    let mut command = Command::new(&config.python);
+    let (executable, entry) = config.backend.isolated_worker();
+    let mut command = Command::new(executable);
     command.env_clear();
     // Explicit native compiler environment for the Windows maintenance
     // profile. Credentials/proxy/user variables remain absent.
@@ -66,7 +66,7 @@ pub(crate) fn command(
             "NAI_AVATAR_TOKEN",
             token.iter().map(|b| format!("{b:02x}")).collect::<String>(),
         )
-        .arg(script)
+        .arg(entry)
         .arg("--config")
         .arg(config_path)
         .current_dir(&config.upstream_dir)

@@ -15,12 +15,31 @@ use std::{
     time::Duration,
 };
 
+/// Owner of the avatar rendering backend. The engine never names or locates an
+/// interpreter; it launches exactly the declared executable with its entry file.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BackendSpec {
+    IsolatedWorker { executable: PathBuf, entry: PathBuf },
+}
+impl BackendSpec {
+    pub fn isolated_worker(&self) -> (&Path, &Path) {
+        let BackendSpec::IsolatedWorker { executable, entry } = self;
+        (executable, entry)
+    }
+    fn validate(&self) -> bool {
+        let (executable, entry) = self.isolated_worker();
+        [executable, entry]
+            .iter()
+            .all(|p| p.is_absolute() && p.is_file())
+    }
+}
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     #[serde(default)]
     pub safetensors_backend: SafetensorsBackend,
-    pub python: PathBuf,
+    pub backend: BackendSpec,
     pub upstream_dir: PathBuf,
     pub dependency_dirs: Vec<PathBuf>,
     pub model_dir: PathBuf,
@@ -49,8 +68,9 @@ pub enum SafetensorsBackend {
 }
 impl Config {
     pub fn validate(&self) -> Result<(), Error> {
-        let files = [&self.python, &self.portrait];
-        if files.iter().any(|p| !p.is_absolute() || !p.is_file())
+        if !self.backend.validate()
+            || !self.portrait.is_absolute()
+            || !self.portrait.is_file()
             || [
                 &self.upstream_dir,
                 &self.model_dir,
@@ -185,20 +205,10 @@ impl Resident {
             "generated_kernels":self.warmup.generated_kernels,"elapsed_ms":self.warmup.elapsed_ms,
             "block_frames":self.warmup.block_frames,"motion_frames":self.warmup.motion_frames})
     }
-    pub fn start(
-        config: &Config,
-        script: &Path,
-        operation: &Operation,
-        log: &Path,
-    ) -> Result<Self, Error> {
+    pub fn start(config: &Config, operation: &Operation, log: &Path) -> Result<Self, Error> {
         config.validate()?;
         operation.check()?;
         let startup = operation.maintenance_child(config.maintenance_timeout_ms)?;
-        if !script.is_absolute()
-            || script.file_name().and_then(|v| v.to_str()) != Some("flashhead_resident_worker.py")
-        {
-            return Err(Error::InvalidArgument);
-        }
         let mut file =
             tempfile::NamedTempFile::new_in(&config.temp_dir).map_err(|_| Error::IoFailed)?;
         serde_json::to_writer(&mut file, config).map_err(|_| Error::IoFailed)?;
@@ -208,8 +218,7 @@ impl Resident {
             .fill(&mut *token)
             .map_err(|_| Error::IoFailed)?;
         let key = envelope::Key::new(&*token);
-        let mut command =
-            crate::avatar::process::command(config, script, file.path(), &*token, log)?;
+        let mut command = crate::avatar::process::command(config, file.path(), &*token, log)?;
         let mut child = command.spawn().map_err(|_| Error::IoFailed)?;
         let input = child.stdin.take().ok_or(Error::IoFailed)?;
         let mut output = child.stdout.take().ok_or(Error::IoFailed)?;
@@ -551,11 +560,13 @@ mod tests {
     fn base_config(root: &Path) -> Config {
         let portrait = root.join("portrait");
         std::fs::write(&portrait, b"x").unwrap();
-        let python = root.join("python");
-        std::fs::write(&python, b"x").unwrap();
+        let executable = root.join("worker");
+        std::fs::write(&executable, b"x").unwrap();
+        let entry = root.join("entry");
+        std::fs::write(&entry, b"x").unwrap();
         Config {
             safetensors_backend: Default::default(),
-            python,
+            backend: BackendSpec::IsolatedWorker { executable, entry },
             upstream_dir: root.to_path_buf(),
             dependency_dirs: vec![root.to_path_buf()],
             model_dir: root.to_path_buf(),
@@ -603,6 +614,40 @@ mod tests {
             assert_eq!(config.validate(), Err(Error::InvalidArgument));
         }
     }
+    #[test]
+    fn backend_descriptor_rejects_the_legacy_interpreter_field_and_non_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(directory.path()).unwrap();
+        let base = base_config(&root);
+        assert!(base.validate().is_ok());
+        let json = serde_json::to_string(&base).unwrap();
+        assert!(json.contains(r#""backend":{"kind":"isolated_worker""#));
+        assert!(!json.contains(r#""python""#));
+        let backend = json.find(r#""backend":"#).unwrap();
+        let upstream = json.find(r#","upstream_dir""#).unwrap();
+        for bad in [
+            r#"{"python":"E:/python.exe"}"#,
+            r#"{"kind":"native_rust","executable":"E:/w","entry":"E:/e"}"#,
+            r#"{"kind":"isolated_worker","executable":"E:/w"}"#,
+            r#"{"kind":"isolated_worker","executable":"E:/w","entry":"E:/e","args":[]}"#,
+        ] {
+            let replaced = format!("{}{}{}", &json[..backend], bad, &json[upstream..]);
+            assert!(
+                serde_json::from_str::<Config>(&replaced).is_err(),
+                "{bad} must not parse"
+            );
+        }
+        for mutate in 0..3 {
+            let mut config = base.clone();
+            let BackendSpec::IsolatedWorker { executable, entry } = &mut config.backend;
+            match mutate {
+                0 => *executable = "relative/worker".into(),
+                1 => *entry = root.join("missing-entry"),
+                _ => *executable = root.join("missing-executable"),
+            }
+            assert_eq!(config.validate(), Err(Error::InvalidArgument));
+        }
+    }
     #[cfg(windows)]
     #[test]
     #[ignore = "explicit Windows process-owner maintenance fault test; no GPU or media"]
@@ -612,13 +657,16 @@ mod tests {
         for cancel in [false, true] {
             let directory = tempfile::tempdir().unwrap();
             let root = std::fs::canonicalize(directory.path()).unwrap();
-            let fixture = root.join("flashhead_resident_worker.py");
+            let fixture = root.join("fixture-entry");
             std::fs::write(&fixture, "import pathlib,time\np=pathlib.Path(__file__).with_name('heartbeat')\nn=0\nwhile True:\n p.write_text(str(n));n+=1;time.sleep(.01)\n").unwrap();
             let portrait = root.join("portrait");
             std::fs::write(&portrait, b"test-only-never-ready").unwrap();
             let config = Config {
                 safetensors_backend: Default::default(),
-                python: python.clone().into(),
+                backend: BackendSpec::IsolatedWorker {
+                    executable: python.clone().into(),
+                    entry: fixture.clone(),
+                },
                 upstream_dir: root.clone(),
                 dependency_dirs: vec![root.clone()],
                 model_dir: root.clone(),
@@ -653,7 +701,7 @@ mod tests {
                 }
             });
             let started = Instant::now();
-            let result = Resident::start(&config, &fixture, &parent, &root.join("worker.log"));
+            let result = Resident::start(&config, &parent, &root.join("worker.log"));
             thread.join().unwrap();
             assert_eq!(
                 result.err(),

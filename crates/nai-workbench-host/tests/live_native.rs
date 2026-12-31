@@ -74,13 +74,19 @@ fn actual_private_host_classified_prepare_failure() {
     std::fs::create_dir_all(&artifacts).unwrap();
     let mut value: serde_json::Value =
         serde_json::from_slice(&std::fs::read(profile).unwrap()).unwrap();
-    value["worker"] = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    let avatar_path = PathBuf::from(value["avatar_config"].as_str().expect("avatar config"));
+    let mut avatar: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(avatar_path).unwrap()).unwrap();
+    avatar["backend"]["entry"] = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/prepare_failure/flashhead_stream_worker.py")
         .canonicalize()
         .unwrap()
         .to_string_lossy()
         .as_ref()
         .into();
+    let injected_avatar = artifacts.join("test-only-avatar.json");
+    std::fs::write(&injected_avatar, serde_json::to_vec(&avatar).unwrap()).unwrap();
+    value["avatar_config"] = injected_avatar.to_string_lossy().as_ref().into();
     let injected = artifacts.join("test-only-profile.json");
     std::fs::write(&injected, serde_json::to_vec(&value).unwrap()).unwrap();
     let c = Controller::new(

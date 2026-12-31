@@ -131,18 +131,8 @@ impl Drop for Resident {
     }
 }
 impl Resident {
-    pub fn start(
-        config: &Config,
-        script: &Path,
-        parent: &Operation,
-        log: &Path,
-    ) -> Result<Self, Error> {
+    pub fn start(config: &Config, parent: &Operation, log: &Path) -> Result<Self, Error> {
         config.validate()?;
-        if !script.is_absolute()
-            || script.file_name().and_then(|n| n.to_str()) != Some("flashhead_stream_worker.py")
-        {
-            return Err(Error::InvalidArgument);
-        }
         let startup = parent.maintenance_child(config.maintenance_timeout_ms)?;
         let raw = Sender::bind(&startup)?;
         let key = envelope::Key::new(raw.key());
@@ -150,8 +140,7 @@ impl Resident {
             tempfile::NamedTempFile::new_in(&config.temp_dir).map_err(|_| Error::IoFailed)?;
         serde_json::to_writer(&mut file, config).map_err(|_| Error::IoFailed)?;
         file.flush().map_err(|_| Error::IoFailed)?;
-        let mut command =
-            crate::avatar::process::command(config, script, file.path(), raw.key(), log)?;
+        let mut command = crate::avatar::process::command(config, file.path(), raw.key(), log)?;
         command.arg("--raw-port").arg(raw.port().to_string());
         let mut child = command.spawn().map_err(|_| Error::IoFailed)?;
         let Some(input) = child.stdin.take() else {
@@ -649,9 +638,13 @@ mod tests {
         }
     }
     fn config() -> Config {
+        use crate::avatar::worker::BackendSpec;
         Config {
             safetensors_backend: Default::default(),
-            python: "unused".into(),
+            backend: BackendSpec::IsolatedWorker {
+                executable: "unused".into(),
+                entry: "unused".into(),
+            },
             upstream_dir: "unused".into(),
             dependency_dirs: vec![],
             model_dir: "unused".into(),
