@@ -264,7 +264,7 @@ pub struct InboxRow {
     display: Option<StreamDisplay>,
 }
 
-#[derive(Clone, Copy, Default, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Serialize)]
 pub struct StreamStats {
     pub lines: u64,
     pub parsed: u64,
@@ -1830,9 +1830,23 @@ fn read_event_stream(
     }
 }
 
+/// Serializes tests that bind ephemeral loopback listeners and start bridge
+/// stream threads: `PORT_WINDOW` probes can otherwise connect to another
+/// test's listener and consume its `accept()`, producing a cross-test flake.
+#[cfg(test)]
+static SOCKET_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+fn socket_test_guard() -> std::sync::MutexGuard<'static, ()> {
+    SOCKET_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 #[cfg(test)]
 #[test]
 fn subscription_accepts_fragmented_douyin_comments_only() {
+    let _socket_guard = socket_test_guard();
     let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let bridge = Bridge::connect_subscription(server.local_addr().unwrap(), true).unwrap();
     let (mut sender, _) = server.accept().unwrap();
@@ -1889,6 +1903,7 @@ fn subscription_accepts_fragmented_douyin_comments_only() {
 #[cfg(test)]
 #[test]
 fn subscription_maps_all_kinds_and_thanks_only_settled_gifts() {
+    let _socket_guard = socket_test_guard();
     let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let bridge = Bridge::connect_subscription(server.local_addr().unwrap(), true).unwrap();
     let (mut sender, _) = server.accept().unwrap();
@@ -1972,6 +1987,7 @@ fn subscription_maps_all_kinds_and_thanks_only_settled_gifts() {
 #[cfg(test)]
 #[test]
 fn subscription_reconnect_revokes_stale_candidates() {
+    let _socket_guard = socket_test_guard();
     let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let bridge = Bridge::connect_subscription(server.local_addr().unwrap(), true).unwrap();
     let (mut first, _) = server.accept().unwrap();
@@ -2008,7 +2024,15 @@ fn subscription_reconnect_revokes_stale_candidates() {
             assert_ne!(id, stale_id);
             break;
         }
-        assert!(Instant::now() < deadline);
+        assert!(
+            Instant::now() < deadline,
+            "new stream comment never reached review: status={:?} stats={:?} recent={:?}",
+            bridge.stream_status(),
+            bridge.stats(),
+            bridge.recent(Instant::now()).map(|rows| {
+                rows.iter().map(|row| (row.event.id, row.state)).collect::<Vec<_>>()
+            })
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -2016,6 +2040,7 @@ fn subscription_reconnect_revokes_stale_candidates() {
 #[cfg(test)]
 #[test]
 fn scan_subscription_rejects_impostor_and_adopts_shifted_port() {
+    let _socket_guard = socket_test_guard();
     let impostor = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let base = impostor.local_addr().unwrap().port();
     let mut offset = 1;
@@ -2027,10 +2052,22 @@ fn scan_subscription_rejects_impostor_and_adopts_shifted_port() {
         }
     };
     let shifted_port = base.saturating_add(offset);
-    std::thread::spawn(move || {
-        while let Ok((mut conn, _)) = impostor.accept() {
-            let _ = conn.write_all(b"{\"note\":\"not-danmaku\"}\n");
-            std::thread::sleep(Duration::from_millis(20));
+    impostor.set_nonblocking(true).unwrap();
+    let impostor_stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let impostor_thread_stop = impostor_stop.clone();
+    let impostor_thread = std::thread::spawn(move || {
+        use std::io::ErrorKind;
+        use std::sync::atomic::Ordering;
+        while !impostor_thread_stop.load(Ordering::Acquire) {
+            match impostor.accept() {
+                Ok((mut conn, _)) => {
+                    let _ = conn.write_all(b"{\"note\":\"not-danmaku\"}\n");
+                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(_) => return,
+            }
         }
     });
     let bridge = Bridge::scan_subscription(base, true, None).unwrap();
@@ -2050,11 +2087,14 @@ fn scan_subscription_rejects_impostor_and_adopts_shifted_port() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(10));
     }
+    impostor_stop.store(true, std::sync::atomic::Ordering::Release);
+    impostor_thread.join().unwrap();
 }
 
 #[cfg(test)]
 #[test]
 fn port_file_discovery_reconnects_to_new_port() {
+    let _socket_guard = socket_test_guard();
     use std::io::ErrorKind;
     let dir = tempfile::tempdir().unwrap();
     let port_file = dir.path().join("logs").join(".event_port");
@@ -2110,6 +2150,7 @@ fn port_file_discovery_reconnects_to_new_port() {
 #[cfg(test)]
 #[test]
 fn stop_does_not_reopen_subscription_bridge() {
+    let _socket_guard = socket_test_guard();
     let dir = tempfile::tempdir().unwrap();
     let port_file = dir.path().join(".event_port");
     let log_path = dir.path().join("danmaku-bridge.log");
@@ -2158,6 +2199,7 @@ fn stop_does_not_reopen_subscription_bridge() {
 #[cfg(test)]
 #[test]
 fn bad_json_line_is_skipped_without_breaking_the_stream() {
+    let _socket_guard = socket_test_guard();
     let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let bridge = Bridge::connect_subscription(server.local_addr().unwrap(), true).unwrap();
     let (mut sender, _) = server.accept().unwrap();
@@ -2665,6 +2707,7 @@ mod tests {
 
     #[test]
     fn actual_http_ingress_filters_duplicates_and_expires() {
+        let _socket_guard = socket_test_guard();
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let address = listener.local_addr().unwrap();
         let bridge = Bridge::start_listener(listener, false).unwrap();
@@ -2915,6 +2958,7 @@ mod tests {
 
     #[test]
     fn dense_stream_loopback_keeps_reading_after_capacity() {
+        let _socket_guard = socket_test_guard();
         let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let bridge = Bridge::connect_subscription(server.local_addr().unwrap(), true).unwrap();
         let (mut sender, _) = server.accept().unwrap();

@@ -47,6 +47,7 @@
 | `d980f54`（前序短句塌缩定位，docs-only） | `52877528156` | 双平台 `completed/success`（Ubuntu `01:18:34Z→01:29:42Z`、Windows `01:18:34Z→01:46:55Z`，各 24 步无失败步骤），已回填前序报告 |
 | `c60b508`（本轮代码+报告） | `52889334004` | 双平台 `completed/success`（`02:50:44Z→03:18:45Z`，Ubuntu 与 Windows 各 24 步无失败步骤） |
 | `d020e1d`（补充四项真机读数的 docs-only 回填） | `52890890179` | Ubuntu `success`；Windows `foundation` 的「Workbench engineering scope」步骤失败，注解显示 `node --test tests/acceptance/*.test.cjs` **76 pass / 1 fail**（8,465 ms）后 `cargo xtask check --profile workbench` 退出 1。本地同命令 **77/77**，且 `tests/acceptance/*.test.cjs` 均不读取 `docs/` 或工程档案；完整步骤日志下载需仓库管理员权限（API 403），失败用例名未确认，按 Windows runner 环境抖动如实记录、不宣称已根因 |
+| `fa0b7bf`（CI 实测回填） | `52893463754` | **Success**（总时长 33m 17s）；上述 Windows 单点失败未复现 |
 
 ## 4. 结论与后续判据
 
