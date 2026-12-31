@@ -23,7 +23,7 @@
 
 ## 后果
 
-- 删 4,605 行、增 80 行（58 文件，净 −4,525）。workspace 成员 **20 → 18**，`cargo xtask check-deps` 输出 `dependency boundaries passed: 18 workspace packages`。
+- 删 4,604 行、增 79 行（57 文件，净 −4,525）。workspace 成员 **20 → 18**，`cargo xtask check-deps` 输出 `dependency boundaries passed: 18 workspace packages`。
 - 平台矩阵校验链路保持「单一真源」形状：理由码仍由 Rust 源码 `label()` 派生，只是真源从 `nai-plugin-sdk` 换到 `nai-contracts`；矩阵去掉 `render-drill-backend` 后能力条目为 11 项，node 平台测试 23/23。
 - 契约 node 套件 273/273 + 平台矩阵 23/23 = **296/296**（较上批 306 少 10 项，差额即随两条 `personal_*` 契约测试文件删除的用例）；`schema.test.mjs` 28/28。
 - `nai-contracts --lib` 18/0、`nai-live` 3/0、`nai-runtime-core --lib` 78/0、`xtask --lib` 64/0；引擎库 133/2/7、`nai-foundation-sqlite` 212/1（2 项 `native_*` 缺 `NAI_AVATAR_PYTHON`、symlink 用例缺创建权限，均为既有环境边界）、桌面 `--bins` 78/0/6 均不变。
