@@ -23,7 +23,9 @@
 - **行为零变化**：当前两个 provider 下 `auto`/`sentence` 均解析为句级，输出、重试与放行时机不变。
 - 显式 `streaming` 在无增量能力时于配置加载/合成前失败关闭，不会产生半真半假的流式。
 - 新增流式 provider 只需在其模块声明 `STREAMING = true` 并真正逐块产出 PCM，策略与释放代码不改。
-- **未做**：P2 调度统一（`ScriptSchedule` 包装 `Pipeline` 与单源流式、GPU 生产者改接）、P3 预准备/试听入口的调度收口；接入真实流式 provider 前流式链路无首包收益。
+- **释放模式进报告**：`stream_script` 的 `script.json` 顶层增 `delivery_mode`（`sentence`/`streaming`），与描述预取时序的 `source_mode` 区分开，验收首包收益时有据可查。
+- **P2 结论（不新增 `ScriptSchedule`）**：原设想的 `ScriptSchedule{Sentence(Pipeline), Streaming(StreamSchedule)}` 被评估为投机抽象——句级/流式只改变 `speech::tts::stream_observed` 的释放规则，切句、预取许可与 GPU 生产者的形状两者完全相同，现有 `Pipeline` 已对两种投递一致生效；在真实流式 provider 出现前，`Streaming` 变体没有生产者，只会是第二份无消费者的代码。触发条件：某 provider 声明 `STREAMING = true` 且需要「不切句、整段连续流」时，再引入调度枚举。
+- **未做**：P3 预准备/试听入口的调度收口；接入真实流式 provider 前流式链路无首包收益。
 
 ## 备选
 

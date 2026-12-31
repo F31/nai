@@ -90,6 +90,12 @@ fn play_script(
     standby: Option<&crate::display::standby::View>,
     mut encoder: Option<&mut crate::obs::encoder::Encoder>,
 ) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    // The resolved release policy for this script. A report must say which one
+    // ran: `source_mode` describes prefetch timing, not delivery.
+    let delivery = match config.delivery_mode().map_err(|e| e.as_str_name())? {
+        nai_runtime_core::tts::DeliveryMode::Sentence => "sentence",
+        nai_runtime_core::tts::DeliveryMode::Streaming => "streaming",
+    };
     let pipeline = Pipeline::new(config, text, operation.clone()).map_err(|e| e.as_str_name())?;
     let count = pipeline.count;
     let pipeline = Arc::new(Mutex::new(pipeline));
@@ -287,7 +293,7 @@ fn play_script(
         }
     });
     let (output_peak_q16, output_rms_q16) = levels.finish();
-    let report = serde_json::json!({"status":if result.is_ok(){"completed"}else{"stopped_or_failed"},"failure_code":failure,"scope":"single_tts_semantic_script_not_gapless_or_interjection","output_window_creations":window_creations,"device_open_count":1,"device_process_id":shared_audio.pid,
+    let report = serde_json::json!({"status":if result.is_ok(){"completed"}else{"stopped_or_failed"},"failure_code":failure,"scope":"single_tts_semantic_script_not_gapless_or_interjection","delivery_mode":delivery,"output_window_creations":window_creations,"device_open_count":1,"device_process_id":shared_audio.pid,
         "samples":samples,"played_samples":samples,"output_peak_q16":output_peak_q16,"output_rms_q16":output_rms_q16,"frames":frames,"shown_frames":shown,"epoch":epoch,"sentences":count,
         "completed_sentences":reports.iter().filter(|r|r["status"]=="completed").count(),
         "model_api_calls":pipeline.lock().map_err(|_|"pipeline poisoned")?.model_calls(),"ready_before_previous_device_end_count":overlaps,"prefetch_ready_during_playback_count":during_playback,"worker_pid":session.worker_pid,"results":reports});

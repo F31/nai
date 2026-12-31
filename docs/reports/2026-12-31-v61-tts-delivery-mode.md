@@ -1,4 +1,4 @@
-# V6.1 TTS 投递策略 P0+P1：配置驱动句级/流式自适应与能力声明
+# V6.1 TTS 投递策略 P0+P1：配置驱动句级/流式自适应与能力声明（含 P2 结论）
 
 日期：2026-12-31　·　范围：`crates/nai-runtime-core/src/tts.rs`、`adapters/llm-openai/src/{cosyvoice,qwen,audiocpp}.rs`、`apps/workbench-engine/src/speech/{tts,prepared_asset}.rs`、`apps/workbench-engine/src/live/control.rs`、`apps/workbench-desktop/src/bin/tts_settings/mod.rs` 及 6 处测试夹具
 决策：[ADR 0216](../adr/0216-tts-delivery-mode-and-streaming-capability.md)　·　规划：TTS 双链路方案 A（P0 配置与契约 + P1 释放策略）
@@ -49,11 +49,11 @@
 | clippy | workspace 默认目标、桌面 `--bins` 均 `-D warnings` 0 |
 | git diff | 14 文件 +311/−6（仅本轮相关改动，无格式化噪声） |
 
-**未验证**（不宣称）：真实流式 provider 首包收益；P2/P3；数字人端到端与 `p3-*` 真机；CI 结果未观测。
+**未验证**（不宣称）：真实流式 provider 首包收益；P3；数字人端到端与 `p3-*` 真机；CI 结果未观测。
 
-## 4. 未做 / 后续
+## 4. P2 结论与未做
 
-- **P2 调度统一**：`ScriptSchedule` 包装 `Pipeline`（句级）与单源流式调度（不切句），`gpu_producer`/`stream_output::gpu_script` 从 `Arc<Mutex<Pipeline>>` 切换；需与真实流式 provider 一起验收。
-- **P3 入口收口**：`PrepareContent`/`content_keys` 已由 `prepared_asset::identity` 拒绝流式；试听与即时回复改走统一调度；完整流式缓存留给 `v561-streaming-cache-pipeline` 的 SC-05/06。
+- **P2 调度统一（不采纳原设想）**：`ScriptSchedule{Sentence(Pipeline), Streaming(StreamSchedule)}` 被判定为投机抽象。投递模式只改变 `speech::tts::stream_observed` 的释放规则（hold+重试 vs 逐块直通），切句、预取许可、`gpu_producer`/`stream_output::gpu_script` 的生产者形状在两种模式下相同，现有 `Pipeline` 已对两种投递一致生效；在真实流式 provider（`STREAMING = true`）出现前，`Streaming` 变体没有生产者。仅落地可观测部分：`script.json` 顶层增 `delivery_mode`（`sentence`/`streaming`），避免与描述预取时序的 `source_mode` 混淆。触发条件：某 provider 真正逐块产出 PCM 且需要「不切句连续流」时，再引入调度枚举。
+- **P3 入口收口（未做）**：`PrepareContent`/`content_keys` 已由 `prepared_asset::identity` 拒绝流式；试听与即时回复改走统一调度；完整流式缓存留给 `v561-streaming-cache-pipeline` 的 SC-05/06。
 - **配置 schema**：`schemas/studio/tts-settings.schema.json` 仍为契约测试登记的「不加载的数据格式文档」，且其 `$defs/preset` 仍是已退役的 `endpoint/reference_file/prompt_text/qwen` 形态、未含 `provider`/`delivery`；本轮未改该陈旧文件，列为文档清理项（前端未暴露 `delivery` 开关）。
 - 本轮未触碰：`frame_scheduler`、`stream_output` 播放时钟、默认值常量、proto、命令面、权限表、前端、操作员配置与真实 TTS 服务配置。
