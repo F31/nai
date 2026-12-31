@@ -110,6 +110,36 @@ test('historical trees keep version identity while the code surface rejects v561
   assert.ok(errors.some(e => e.includes('必保留文件缺失') && e.includes('registry.yaml')), errors.join('\n'));
 });
 
+test('dotted legacy version self-labels are rejected outside explicit identity exceptions', async () => {
+  const g = await guard();
+  const anchors = [...g.REQUIRED_ANCHORS];
+  const exempt = [
+    'tests/acceptance/registry.yaml',
+    'scripts/check-acceptance-registry.mjs',
+    'scripts/start-workbench-isolated-recording.ps1',
+    'tests/acceptance/obs-recording-handshake.test.ps1',
+  ];
+  assert.deepEqual(g.codeSurfaceErrors({
+    trackedPaths: [...anchors, ...exempt],
+    exists: rel => anchors.includes(rel),
+    contents: [
+      { path: 'tests/acceptance/registry.yaml', text: 'baseline: V5.6.1\n' },
+      { path: 'scripts/check-acceptance-registry.mjs', text: "registry.baseline !== 'V5.6.1'\n" },
+      { path: 'scripts/start-workbench-isolated-recording.ps1', text: "'nai V5.6.1 - local AV diagnostic'\n" },
+      { path: 'tests/acceptance/obs-recording-handshake.test.ps1', text: "'nai V5.6.1 - local AV diagnostic'\n" },
+    ],
+  }), []);
+
+  const errors = g.codeSurfaceErrors({
+    trackedPaths: [...anchors],
+    exists: rel => anchors.includes(rel),
+    contents: [
+      { path: 'apps/workbench-engine/src/live/control.rs', text: '//! V5.6.1 live control entrypoint.\n' },
+    ],
+  });
+  assert.ok(errors.some(e => e.includes('v561 字面量') && e.includes('V5.6.1') && e.includes('live/control.rs')), errors.join('\n'));
+});
+
 test('frontend command collection ignores comments and ordinary string literals', async () => {
   const g = await guard();
   const found = g.collectUiCommands([{

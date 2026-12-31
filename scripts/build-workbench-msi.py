@@ -1,4 +1,4 @@
-"""Build the V5.6.1 per-user Windows program installer with CPython 3.12."""
+"""Build the per-user Windows program installer with CPython 3.12."""
 
 import argparse
 import msilib

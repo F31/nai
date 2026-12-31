@@ -84,7 +84,7 @@ export const OPENAPI_EXTENSIONS = ['.yaml', '.yml'];
 /// **只有声明、没有对象**的契约，且零信号。
 export const OPENAPI_DOCUMENTS = {
   'schemas/openapi/workbench.yaml':{status:'contract-only',implemented:[]},
-  // V5.6.1 本机 CosyVoice 流式边界的描述：由外部 CosyVoice 运行时提供，本仓库只作客户端，
+  // 本机 CosyVoice 流式边界的描述：由外部 CosyVoice 运行时提供，本仓库只作客户端，
   // 因此状态同为 `contract-only`、已实现表为空。它**被生成器真实读取**
   //（`scripts/contracts/generate.mjs` 生成 TS 类型与 `cosyvoice_http.rs` 的 `Completion`），
   // 必须进文档集，否则这份描述的操作权限与闭世界无人校验。

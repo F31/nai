@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 
 /// §27.1: the specification's own term for "there is no official interface or
 /// SDK". The kernel-side twin (`nai_kernel::bridge::SdkAvailability`) was
-/// removed with the V4.8 evaluation plane in the V5.6.1 baseline, so this is now
+/// removed with the legacy evaluation plane in the single-engine baseline, so this is now
 /// the only definition — do not reintroduce a second spelling of it.
 pub const UNVERIFIED_EXTERNAL_DEPENDENCY: &str = "UNVERIFIED_EXTERNAL_DEPENDENCY";
 

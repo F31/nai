@@ -1,4 +1,4 @@
-//! V5.6.1 local dependency probe. No model inference, no network beyond a
+//! Local dependency probe. No model inference, no network beyond a
 //! loopback HTTP reachability check, no credential reads.
 
 use serde::Serialize;

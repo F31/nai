@@ -1,4 +1,4 @@
-//! V5.6.1 bounded frame selection. The caller authenticates producer and clock
+//! Bounded frame selection. The caller authenticates producer and clock
 //! source and supplies an owned copy of each slot before releasing that slot.
 use nai_contracts::{
     studio_media::{ClockState, FrameRef, PlaybackClockObservation},

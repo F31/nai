@@ -1,4 +1,4 @@
-//! V5.6.1 Qwen3-TTS adapter: loopback-only discovery + sentence synthesis.
+//! Qwen3-TTS adapter: loopback-only discovery + sentence synthesis.
 //!
 //! The deployed Qwen3-TTS HTTP API is WAV/non-streaming. This module keeps the
 //! transport honest: it reports that limitation instead of claiming streaming.

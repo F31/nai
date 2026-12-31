@@ -54,7 +54,7 @@ export const MAIN_REQUIREMENTS_TITLE = 'Requirements';
 /// - `requirements`：该能力的 delta 重放后应有的 Requirement 条数（与重放集**相称**，多一条少一条
 ///   都说明这条台账描述的不是眼前这个缺口 ⇒ 判红）；
 /// - `change`：产生这份 delta 的归档目录名（与 `deltaRefsOf` 的 `change` 对账）；
-/// - `sinceBaseline`、`reason`：为什么**不补主规格**（V5.6.1 试验能力，或被拒试验明确不作为主规格）。
+/// - `sinceBaseline`、`reason`：为什么**不补主规格**（历史基线试验能力，或被拒试验明确不作为主规格）。
 ///
 /// 台账**不是豁免**：一旦 `openspec/specs/<capability>/spec.md` 出现，这条 MUST 被删掉（判红）。
 export const MAIN_SPEC_GAPS = [

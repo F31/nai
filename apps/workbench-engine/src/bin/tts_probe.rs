@@ -1,4 +1,4 @@
-//! V5.6.1 Qwen3-TTS real probe. Requires the local service; not a CI test.
+//! Qwen3-TTS real probe. Requires the local service; not a CI test.
 use nai_llm_openai::qwen::{Config, probe};
 
 fn main() {

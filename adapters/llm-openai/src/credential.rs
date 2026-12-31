@@ -1,4 +1,4 @@
-//! V5.6.1 system credential references.
+//! System credential references.
 //!
 //! Config keeps only `api_key_ref = "keyring:<service>/<account>"`; the secret
 //! itself lives in the OS credential store. Non-Windows builds compile the

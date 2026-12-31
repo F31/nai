@@ -1,7 +1,7 @@
 #requires -Version 7.0
 <#
 .SYNOPSIS
-  V5.6.1 target-machine baseline sampler.
+  Target-machine baseline sampler.
 
 .DESCRIPTION
   Samples GPU / VRAM / system RAM / temperature / power / FPS-related process data

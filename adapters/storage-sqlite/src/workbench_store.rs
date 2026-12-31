@@ -1,8 +1,8 @@
-//! V5.6.1 single data root and minimal SQLite schema.
+//! Single data root and minimal SQLite schema.
 //!
 //! This module intentionally does not inherit the V4.8 workspace / role /
 //! approval / budget / ledger / outbox schema. It is the storage seam for the
-//! single-operator, single-room V5.6.1 baseline.
+//! single-operator, single-room baseline.
 
 use nai_runtime_core::validate_data_root_path;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
@@ -408,7 +408,7 @@ impl DataRoot {
         Ok(redact_value(&self.load_config()?))
     }
 
-    /// Restore the V5.6.1 default config. Callers should keep a backup first.
+    /// Restore the default config. Callers should keep a backup first.
     pub fn reset_config(&self) -> Result<Value> {
         let value = default_config(&self.root);
         self.write_json(&self.config_path()?, &value)?;

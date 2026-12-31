@@ -1,8 +1,8 @@
-//! Portable guards the V5.6.1 workbench actually calls: output ownership, OBS
+//! Portable guards the workbench actually calls: output ownership, OBS
 //! window observation, session lifecycle, and the golden-set data model used by
 //! `cargo xtask check --golden`.
 //!
-//! Removed with the V5.6.1 baseline (ADR 0193), all of it V4.8 and without a
+//! Removed with the single-engine baseline (ADR 0193), all of it legacy and without a
 //! producer once the capability catalog froze to three `workbench.*` entries:
 //!
 //! * `evaluate::*` — the 62-INV judgement plane over `agent.decide`,

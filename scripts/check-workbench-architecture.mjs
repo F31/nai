@@ -100,6 +100,7 @@ export const V561_CONTENT_EXCEPTIONS = [
   'tests/acceptance/registry.yaml',
   'scripts/contracts/archived-proposal.mjs',
   'scripts/contracts/spec-merge.mjs',
+  'scripts/contracts/test-reachability.mjs',
   'tests/acceptance/device-level-ui.test.cjs',
   'tests/acceptance/gift-trial-ui.test.cjs',
   'tests/acceptance/persona-trial-ui.test.cjs',
@@ -108,6 +109,33 @@ export const V561_CONTENT_EXCEPTIONS = [
 
 /** 验收基线编号前缀：`ACC-V561-*` 是 34 项 ACC 的稳定身份，不随代码去版本改名。 */
 export const BASELINE_ACC_PREFIX = 'ACC-V561-';
+
+/**
+ * `V5.6.1` 稳定身份与握手契约的显式例外（代码面去版本化收口后保留）：
+ * - 验收 registry baseline 与对应的强校验、基线采样器输出；
+ * - OBS 录制握手所用的窗口标题（与对应测试三处逐字一致）；
+ * - 归档提案 `sinceBaseline` 元数据、历史证据/契约清单文本；
+ * - 运行时诊断 baseline 字段与 UI 基线提示文案。
+ * 清单之外的代码面文件不得再保留点号旧版本自称。
+ */
+export const VERSION_IDENTITY_EXCEPTIONS = [
+  'apps/public-output-keeper/src/bin/nai-av-diagnostic.rs',
+  'apps/workbench-desktop/src/bin/setup.rs',
+  'apps/workbench-desktop/ui/night/shell.tsx',
+  'crates/nai-runtime-core/src/dependency_probe.rs',
+  'scripts/start-workbench-isolated-recording.ps1',
+  'scripts/workbench-baseline.ps1',
+  'scripts/check-acceptance-registry.mjs',
+  'tests/acceptance/obs-recording-handshake.test.ps1',
+  'tests/contracts/archived-evidence.test.mjs',
+  'tests/contracts/schema.test.mjs',
+  'tests/contracts/workbench-ci.test.mjs',
+  'schemas/tests/acceptance-registry.schema.json',
+  '.github/workflows/foundation.yml',
+];
+
+/** 代码面内容检查的旧版本字面量：连写前缀与点号基线自称一并拦截。 */
+export const CODE_VERSION_LITERAL = /v561|v5\.6\.1/i;
 
 /** 参与内容检查的代码/配置扩展名（历史文本与二进制不在此列）。 */
 export const CODE_EXTENSIONS = [
@@ -128,10 +156,11 @@ export function codeSurfaceErrors({ trackedPaths, exists, contents = [] }) {
     errors.push(`代码面：历史面之外不得保留 v561 路径 ${file}`);
   }
   for (const { path: file, text } of contents) {
-    if (!/v561/i.test(text.replaceAll(BASELINE_ACC_PREFIX, ''))) continue;
+    if (!CODE_VERSION_LITERAL.test(text.replaceAll(BASELINE_ACC_PREFIX, ''))) continue;
     if (HISTORICAL_V561_PREFIXES.some(prefix => file.startsWith(prefix))) continue;
     if (V561_CONTENT_EXCEPTIONS.includes(file)) continue;
-    errors.push(`代码面：历史面之外不得保留 v561 字面量 ${file}`);
+    if (VERSION_IDENTITY_EXCEPTIONS.includes(file)) continue;
+    errors.push(`代码面：历史面之外不得保留 v561 字面量或 V5.6.1 身份自称 ${file}`);
   }
   return errors;
 }
@@ -581,7 +610,7 @@ export function checkRepository(root) {
     },
     summary:
       `命令目录 ${manifest.length} 条（注册 ${registered.length} / manifest ${manifest.length} / 授权 ${granted.length} / 前端字面量 ${ui.length}）；` +
-      `域 crate 边界、旧壳退役与代码面零 v561 检查完成（历史面保留 ${legacyCount} 个历史路径）`,
+      `域 crate 边界、旧壳退役与代码面零 v561/V5.6.1 自称检查完成（历史面保留 ${legacyCount} 个历史路径）`,
   };
 }
 

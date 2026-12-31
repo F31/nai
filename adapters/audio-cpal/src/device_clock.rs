@@ -1,4 +1,4 @@
-//! Converts observations from the same WASAPI stream to the V5.6.1 clock.
+//! Converts observations from the same WASAPI stream to the workbench clock.
 //! This does not open a device, grant output permission or authenticate IPC.
 use crate::clocked_experiment::{ClockReading, Probe};
 use nai_contracts::studio_media::{ClockState, PlaybackClockObservation};

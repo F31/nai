@@ -1,5 +1,5 @@
 // Live session state shared by the night-studio shell and its pages.
-// Command contracts are unchanged from the V5.6.1 voice workbench: the UI
+// Command contracts are unchanged from the single-engine voice workbench: the UI
 // only reorganises how operators reach them.
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AuditionEvent, invoke, LiveEvent as Event, LiveKind as Kind, type CommandName } from './api';

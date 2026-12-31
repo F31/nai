@@ -79,7 +79,7 @@ fn workbench_checks(root: &Path) -> Result<(), String> {
             "tests/platform/platform-matrix.test.mjs",
         ],
     )?;
-    // V5.6.1 验收合同/预算（.mjs）与界面/跨语言编解码（.cjs）套件（2026-12-29 P9 接入）。
+    // 验收合同/预算（.mjs）与界面/跨语言编解码（.cjs）套件（2026-12-29 P9 接入）。
     // 三项跨语言编解码需要 NAI_CONTRACT_PYTHON，CI 在门控前装配并导出该解释器；
     // 缺席时它们按各自的 skip 条件跳过，不冒充已跑。
     schema::node(root, &["--test", "tests/acceptance/*.test.mjs"])?;

@@ -1,4 +1,4 @@
-//! V5.6.1 dependency probe entrypoint.
+//! Local dependency probe entrypoint.
 use nai_foundation_sqlite::workbench_store::DataRoot;
 use nai_runtime_core::dependency_probe::{Overall, probe};
 

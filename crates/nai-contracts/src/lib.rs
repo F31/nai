@@ -100,7 +100,7 @@ pub fn candidate_hash(cue: &v1::PerformanceCue) -> String {
         .collect()
 }
 
-/// V4.3 bootstrap namespace, deliberately incompatible with the legacy envelope.
+/// Current bootstrap namespace, deliberately incompatible with the legacy envelope.
 pub mod workbench {
     include!("generated/nai.workbench.v1.rs");
 }
