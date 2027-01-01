@@ -8,7 +8,7 @@ use crate::{
     audio::stream_audio, audio::stream_clock,
     speech::stream_synthesis::{self, MediaSink},
 };
-use minifb::{Key, MouseButton, Window, WindowOptions};
+use minifb::{Window, WindowOptions};
 use nai_contracts::{
     studio_media::{ClockState, PlaybackClockObservation},
     studio_media_validation::FrameLimits,
@@ -85,7 +85,6 @@ impl PcmObserver {
     }
 }
 enum InputSource {
-    Provider(nai_llm_openai::cosyvoice::Config, String),
     Prepared(Box<crate::audio::stream_clip::Clip>),
     Asset(
         Arc<crate::speech::prepared_asset::Asset>,
@@ -113,14 +112,12 @@ impl From<stream_synthesis::Production> for PlaybackSource {
 impl InputSource {
     fn maximum(&self) -> u64 {
         match self {
-            Self::Provider(config, _) => config.max_samples,
             Self::Prepared(clip) => clip.maximum,
             Self::Asset(asset, ..) => asset.samples(),
         }
     }
     fn origin(&self) -> Option<Instant> {
         match self {
-            Self::Provider(..) => None,
             Self::Prepared(clip) => Some(clip.facts.origin),
             Self::Asset(_, _, origin, _) => *origin,
         }
@@ -347,11 +344,6 @@ impl PreparedSession {
         window.set_position(80, 80);
         window.set_target_fps(100);
         Ok(window)
-    }
-    pub fn prepare(config: Config, dir: &Path) -> Result<Self, Box<dyn std::error::Error>> {
-        let operation =
-            Operation::maintenance(config.maintenance_timeout_ms).map_err(|e| e.as_str_name())?;
-        Self::prepare_in(config, dir, &operation)
     }
     pub fn prepare_in(
         config: Config,
@@ -593,88 +585,10 @@ impl PreparedSession {
             audio,
             dir,
             prefill,
-            0,
-            false,
-            Some(op),
-            false,
+            op,
             Some(output.window),
             Some(output.audio.clone()),
             output.standby,
-        )
-    }
-    pub fn play_prepared(
-        &mut self,
-        asset: Arc<crate::speech::prepared_asset::Asset>,
-        key: [u8; 32],
-        audio: &Path,
-        dir: &Path,
-        prefill: u64,
-        op: Operation,
-    ) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
-        if !asset.matches(&key) {
-            return Err("CONTENT_NOT_PREPARED".into());
-        }
-        let prefill = prefill.min(asset.samples());
-        self.play_inner(
-            InputSource::Asset(asset, key, None, None),
-            audio,
-            dir,
-            prefill,
-            0,
-            false,
-            Some(op),
-            false,
-            None,
-            None,
-            None,
-        )
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub fn play(
-        &mut self,
-        tts: nai_llm_openai::cosyvoice::Config,
-        text: String,
-        audio_exe: &Path,
-        dir: &Path,
-        prefill: u64,
-        stop_ms: u64,
-        manual: bool,
-    ) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
-        self.play_inner(
-            InputSource::Provider(tts, text),
-            audio_exe,
-            dir,
-            prefill,
-            stop_ms,
-            manual,
-            None,
-            true,
-            None,
-            None,
-            None,
-        )
-    }
-    pub fn play_controlled(
-        &mut self,
-        tts: nai_llm_openai::cosyvoice::Config,
-        text: String,
-        audio_exe: &Path,
-        dir: &Path,
-        prefill: u64,
-        operation: Operation,
-    ) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
-        self.play_inner(
-            InputSource::Provider(tts, text),
-            audio_exe,
-            dir,
-            prefill,
-            0,
-            false,
-            Some(operation),
-            false,
-            None,
-            None,
-            None,
         )
     }
     pub(crate) fn play_source(
@@ -693,10 +607,7 @@ impl PreparedSession {
             audio_exe,
             dir,
             prefill,
-            0,
-            false,
-            Some(operation),
-            false,
+            operation,
             Some(output.window),
             Some(output.audio.clone()),
             output.standby,
@@ -709,10 +620,7 @@ impl PreparedSession {
         audio_exe: &Path,
         dir: &Path,
         prefill: u64,
-        stop_ms: u64,
-        manual: bool,
-        parent: Option<Operation>,
-        diagnostic: bool,
+        operation: Operation,
         shared_window: Option<&mut Window>,
         shared_audio: Option<crate::live::continuous_session::Handle>,
         standby: Option<&crate::display::standby::View>,
@@ -727,9 +635,6 @@ impl PreparedSession {
         };
         if !self.available() && !matches!(&input, InputSource::Prepared(_)) {
             return Err("avatar not prepared".into());
-        }
-        if stop_ms > 20000 {
-            return Err("stop bound".into());
         }
         let config = self.config.clone();
         std::fs::create_dir_all(dir)?;
@@ -757,48 +662,6 @@ impl PreparedSession {
             }
         };
         let mut screen = vec![0u32; (width * height) as usize];
-        if manual {
-            window.set_title("nai · 准备完成：点击绿色窗口开始音画（也可按空格）；Esc取消");
-            screen.fill(0x173d35);
-            std::fs::write(
-                dir.join("awaiting-start.json"),
-                b"{\"manual_start\":true,\"model_api_calls\":0}",
-            )?;
-            let waiting = Instant::now();
-            while window.is_open()
-                && !window.is_key_down(Key::Space)
-                && !window.get_mouse_down(MouseButton::Left)
-            {
-                if window.is_key_down(Key::Escape)
-                    || waiting.elapsed()
-                        > Duration::from_millis(config.maintenance_timeout_ms.into())
-                {
-                    return Err("manual start cancelled or timed out; no model called".into());
-                }
-                window.update_with_buffer(&screen, width as usize, height as usize)?;
-            }
-            if !window.is_open() {
-                return Err("manual window closed; no model called".into());
-            }
-            screen.fill(0);
-            window.set_title("nai · 同源流式音画验收：正在准备本句音画");
-        } else if diagnostic {
-            screen.fill(0x173d35);
-            window.set_title("nai · 音画验收：5秒后自动开始，请观察此置顶窗口");
-            let until = Instant::now() + Duration::from_secs(5);
-            while Instant::now() < until {
-                if !window.is_open() || window.is_key_down(Key::Escape) {
-                    return Err("window closed before synthesis; no model called".into());
-                }
-                window.update_with_buffer(&screen, width as usize, height as usize)?;
-            }
-            screen.fill(0);
-            window.set_title("nai · 同源流式音画验收：正在准备本句音画");
-        }
-        let operation = match parent {
-            Some(value) => value,
-            None => Operation::model_task(45000).map_err(|e| e.as_str_name())?,
-        };
         operation.check().map_err(|e| e.as_str_name())?;
         if standby.is_some() {
             crate::display::standby::fill(&mut screen, standby);
@@ -870,7 +733,7 @@ impl PreparedSession {
             None => (None, None, None, None),
         };
         let (done_tx, done_rx) = mpsc::sync_channel(1);
-        let mut owner = self.owner.take();
+        let owner = self.owner.take();
         let gpu_thread = std::thread::spawn(move || {
             let result = (|| {
                 let mut sink = Sink {
@@ -892,16 +755,6 @@ impl PreparedSession {
                     pcm_observer,
                 };
                 let p = match input {
-                    InputSource::Provider(tts, text) => stream_synthesis::generate_media(
-                        owner.as_mut().ok_or(Error::CapabilityUnavailable)?,
-                        &tts,
-                        text.trim(),
-                        epoch,
-                        epoch,
-                        gpu_op.clone(),
-                        &mut sink,
-                    )?
-                    .into(),
                     InputSource::Prepared(clip) => (*clip)
                         .replay(&mut sink, &gpu_op, || {
                             loop {
@@ -1031,9 +884,6 @@ impl PreparedSession {
                         }
                         if let Some(frame) = presented {
                             if selected != frame.metadata.sequence {
-                                if diagnostic || manual {
-                                    window.set_title("nai · 同源流式音画验收：正在播放");
-                                }
                                 let conversion_began = Instant::now();
                                 copy_bgra_to_window(&mut screen, &frame.pixels);
                                 let elapsed = conversion_began.elapsed().as_micros();
@@ -1085,14 +935,6 @@ impl PreparedSession {
                 if !stopped && latest.as_ref().is_some_and(|event| !event.fresh()) {
                     return Err("device clock expired".into());
                 }
-                if stop_ms > 0
-                    && running
-                        .is_some_and(|at: Instant| at.elapsed() >= Duration::from_millis(stop_ms))
-                {
-                    requested_stop = true;
-                    operation.cancel();
-                    break;
-                }
                 operation
                     .check()
                     .map_err(|_| "cancelled before window submit")?;
@@ -1115,16 +957,6 @@ impl PreparedSession {
                 max_window_submit_us = max_window_submit_us.max(elapsed);
                 window_submissions += 1;
                 if pixels_ready && last_submitted != selected {
-                    if shown == 0 && diagnostic {
-                        use std::io::Write;
-                        let mut file = std::fs::File::create_new(dir.join("first-submitted.ppm"))?;
-                        write!(file, "P6\n{width} {height}\n255\n")?;
-                        let rgb = screen
-                            .iter()
-                            .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8])
-                            .collect::<Vec<_>>();
-                        file.write_all(&rgb)?;
-                    }
                     shown += 1;
                     last_submitted = selected;
                 }
@@ -1308,15 +1140,7 @@ impl PreparedSession {
         {
             let _ = completed.try_send(samples);
         }
-        // The optional diagnostic preview hold must never delay encoder EOF.
         drop(frame_observer);
-        if diagnostic {
-            window.set_title("nai · 播放已结束：静音安全画面（15秒后关闭，可直接关闭）");
-            let until = Instant::now() + Duration::from_secs(15);
-            while window.is_open() && Instant::now() < until && !window.is_key_down(Key::Escape) {
-                window.update_with_buffer(&screen, width as usize, height as usize)?;
-            }
-        }
         Ok(report)
     }
 }

@@ -232,31 +232,6 @@ pub fn audition_with_clock(
     }
 }
 #[cfg(not(windows))]
-pub fn audition_in_task(
-    _config: Config,
-    _text: String,
-    _binary: &Path,
-    _options: Options,
-    _parent: nai_runtime_core::foundation::Operation,
-) -> Result<Report, Error> {
-    Err(Error::CapabilityUnavailable)
-}
-#[cfg(windows)]
-pub fn audition_in_task(
-    config: Config,
-    text: String,
-    binary: &Path,
-    options: Options,
-    parent: Operation,
-) -> Result<Report, Error> {
-    let plan = nai_runtime_core::script_preparation::Plan::new(
-        &text,
-        config.lookahead.clone(),
-        parent.clone(),
-    )?;
-    audition_plan_in_task(config, plan, binary, options, parent)
-}
-#[cfg(not(windows))]
 pub fn audition_plan_in_task(
     _config: Config,
     _plan: nai_runtime_core::script_preparation::Plan,
