@@ -1690,6 +1690,7 @@ dependencies = [
 name = "nai-workbench-host"
 version = "0.1.0"
 dependencies = [
+ "nai-audio-cpal",
  "nai-contracts",
  "nai-studio",
  "prost",

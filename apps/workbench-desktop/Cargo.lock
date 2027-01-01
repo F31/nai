@@ -2677,7 +2677,6 @@ name = "nai-workbench-desktop"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "nai-audio-cpal",
  "nai-avatar-files",
  "nai-composer",
  "nai-contracts",
@@ -2726,6 +2725,7 @@ dependencies = [
 name = "nai-workbench-host"
 version = "0.1.0"
 dependencies = [
+ "nai-audio-cpal",
  "nai-contracts",
  "nai-studio",
  "prost",

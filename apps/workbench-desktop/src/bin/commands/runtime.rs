@@ -401,14 +401,8 @@ pub(super) fn voice_record(
             if slot.is_some() {
                 return Err("BUSY".into());
             }
-            let device = nai_audio_cpal::microphone::devices(true)
-                .map_err(|_| "VOICE_RECORD_UNAVAILABLE")?
-                .into_iter()
-                .find(|(_, info)| info.is_default)
-                .map(|(device, _)| device)
-                .ok_or("VOICE_RECORD_UNAVAILABLE")?;
-            let recorder = nai_audio_cpal::recorder::start(&device)
-                .map_err(|_| "VOICE_RECORD_UNAVAILABLE")?;
+            let recorder =
+                nai_workbench_host::voice_recorder::start_default().map_err(str::to_owned)?;
             *slot = Some(recorder);
             Ok(serde_json::json!({"recording": true}))
         }
@@ -420,14 +414,14 @@ pub(super) fn voice_record(
                 .take()
                 .ok_or("VOICE_RECORD_NOT_STARTED")?;
             let overflowed = recorder.overflowed();
-            let clip = recorder.stop().map_err(|_| "VOICE_RECORD_TOO_SHORT")?;
+            let clip = recorder.stop().map_err(str::to_owned)?;
             let data = live.data.as_ref().map_err(Clone::clone)?;
             let path = data_path(data, "cache/voice-recording.wav")?;
-            std::fs::write(&path, clip.wav_bytes()).map_err(|_| "VOICE_LIBRARY_IO")?;
+            std::fs::write(&path, &clip.wav_bytes).map_err(|_| "VOICE_LIBRARY_IO")?;
             Ok(serde_json::json!({
                 "duration_ms": clip.duration_ms,
                 "overflowed": overflowed,
-                "audio": base64::engine::general_purpose::STANDARD.encode(clip.wav_bytes()),
+                "audio": base64::engine::general_purpose::STANDARD.encode(&clip.wav_bytes),
             }))
         }
     }

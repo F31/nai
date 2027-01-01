@@ -98,7 +98,7 @@ struct Live {
     data: Result<DataRoot, String>,
     importing: Arc<Mutex<()>>,
     trial: Mutex<trial::Trial>,
-    recording: Mutex<Option<nai_audio_cpal::recorder::Recorder>>,
+    recording: Mutex<Option<nai_workbench_host::voice_recorder::Recorder>>,
     live_inbox: Mutex<LiveInbox>,
     error: Mutex<String>,
     drill: Mutex<

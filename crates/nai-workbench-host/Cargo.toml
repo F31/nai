@@ -9,6 +9,7 @@ layer="hosts"
 [dependencies]
 nai-contracts.workspace=true
 nai-studio={path="../nai-studio"}
+nai-audio-cpal={path="../../adapters/audio-cpal"}
 prost.workspace=true
 ring="=0.17.14"
 zeroize.workspace=true
