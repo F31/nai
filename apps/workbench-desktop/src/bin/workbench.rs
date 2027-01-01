@@ -1196,13 +1196,9 @@ fn main() {
     use tauri::Manager;
     let mut context = tauri::generate_context!("workbench/tauri.conf.json");
     let live = setup();
-    if let Ok(data) = &live.data
-        && let Ok(profile) = data.resolve("cache/workbench-webview")
-    {
-        for window in &mut context.config_mut().app.windows {
-            window.data_directory = Some(profile.clone());
-        }
-    }
+    // The main window is built in setup so WebView2 can receive explicit
+    // browser args; config-declared windows have no such field.
+    context.config_mut().app.windows.clear();
     tauri::Builder::default()
         .manage(live)
         .manage(InboxClock::default())
@@ -1210,6 +1206,34 @@ fn main() {
             let handle = app.handle().clone();
             std::thread::Builder::new().name("nai-inbox".into())
                 .spawn(move || run_inbox_clock(handle))?;
+            let state = app.state::<Live>();
+            let profile = state
+                .data
+                .as_ref()
+                .ok()
+                .and_then(|data| data.resolve("cache/workbench-webview").ok())
+                .map(|path| plain_path(&path));
+            let mut builder = tauri::WebviewWindowBuilder::new(
+                app,
+                "main",
+                tauri::WebviewUrl::App("workbench.html".into()),
+            )
+            .title("nai · 夜航工作台")
+            .inner_size(960.0, 680.0)
+            .min_inner_size(680.0, 520.0);
+            if let Some(profile) = profile {
+                builder = builder.data_directory(profile);
+            }
+            #[cfg(windows)]
+            if std::env::var_os("NAI_WEBVIEW2_KEEP_SANDBOX").is_none() {
+                // Preserve wry's default disabled features when overriding args.
+                // This maintenance profile cannot spawn a sandboxed renderer;
+                // set NAI_WEBVIEW2_KEEP_SANDBOX=1 to restore the default.
+                builder = builder.additional_browser_args(
+                    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --no-sandbox",
+                );
+            }
+            builder.build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1273,6 +1297,47 @@ fn main() {
 #[cfg(test)]
 #[path = "tests/narrative_library_store_tests.rs"]
 mod narrative_library_store_tests;
+
+/// Strip the Windows verbatim prefix before handing a path to WebView2.
+/// `DataRoot::resolve` canonicalizes for containment checks; WebView2's
+/// sandboxed renderer cannot start when its user-data directory is `\\?\...`.
+#[cfg(windows)]
+fn plain_path(path: &std::path::Path) -> std::path::PathBuf {
+    let value = path.to_string_lossy();
+    if let Some(rest) = value.strip_prefix(r"\\?\UNC\") {
+        std::path::PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = value.strip_prefix(r"\\?\") {
+        std::path::PathBuf::from(rest)
+    } else {
+        path.to_path_buf()
+    }
+}
+
+#[cfg(not(windows))]
+fn plain_path(path: &std::path::Path) -> std::path::PathBuf {
+    path.to_path_buf()
+}
+
+#[cfg(test)]
+mod plain_path_tests {
+    use super::plain_path;
+    use std::path::Path;
+
+    #[test]
+    fn strips_verbatim_prefixes() {
+        assert_eq!(
+            plain_path(Path::new(
+                r"\\?\C:\Users\32791\AppData\Local\nai-workbench\cache\workbench-webview"
+            )),
+            Path::new(r"C:\Users\32791\AppData\Local\nai-workbench\cache\workbench-webview")
+        );
+        assert_eq!(
+            plain_path(Path::new(r"\\?\UNC\host\share\profile")),
+            Path::new(r"\\host\share\profile")
+        );
+        assert_eq!(plain_path(Path::new(r"C:\plain")), Path::new(r"C:\plain"));
+    }
+}
 
 #[cfg(test)]
 #[path = "tests/program_checkpoint_tests.rs"]
