@@ -31,18 +31,6 @@ pub trait MediaSink {
     }
     fn verified_eos(&mut self, samples: u64, digest: &[u8]) -> Result<(), Error>;
 }
-struct FramesOnly<F>(F);
-impl<F: FnMut(Frame) -> Result<(), Error>> MediaSink for FramesOnly<F> {
-    fn pcm(&mut self, _: &[u8]) -> Result<(), Error> {
-        Ok(())
-    }
-    fn frame(&mut self, frame: Frame) -> Result<(), Error> {
-        (self.0)(frame)
-    }
-    fn verified_eos(&mut self, _: u64, _: &[u8]) -> Result<(), Error> {
-        Ok(())
-    }
-}
 enum Input {
     Pcm(Vec<u8>, u128),
     Done(Result<Summary, Error>, u128),
@@ -59,26 +47,6 @@ fn send(tx: &mpsc::SyncSender<Input>, mut value: Input, op: &Operation) -> Resul
             Err(mpsc::TrySendError::Disconnected(_)) => return Err(Error::Cancelled),
         }
     }
-}
-
-pub fn generate(
-    owner: &mut Resident,
-    config: &Config,
-    text: &str,
-    task: u64,
-    epoch: u64,
-    operation: Operation,
-    accept: impl FnMut(Frame) -> Result<(), Error>,
-) -> Result<Production, Error> {
-    generate_media(
-        owner,
-        config,
-        text,
-        task,
-        epoch,
-        operation,
-        &mut FramesOnly(accept),
-    )
 }
 
 pub fn generate_media(
@@ -98,7 +66,7 @@ pub fn generate_media(
         operation,
         sink,
         move |op, accept| {
-            crate::speech::tts::stream(config, text, op.model_child(config.deadline_ms)?, accept)
+            crate::speech::tts::sealed(config, text, op.model_child(config.deadline_ms)?, accept)
         },
     )
 }

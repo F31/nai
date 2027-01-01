@@ -86,11 +86,10 @@ pub fn identity(
 ) -> Result<[u8; 32], Error> {
     avatar.validate()?;
     op.check()?;
-    // Prepared assets are per-sentence by construction; a streaming delivery
-    // request cannot share their cache key.
-    if tts.delivery_mode()? == nai_runtime_core::tts::DeliveryMode::Streaming {
-        return Err(Error::InvalidArgument);
-    }
+    // Prepared assets are sealed per-sentence artifacts: their delivery is
+    // always sentence-verified, and an explicit streaming request cannot share
+    // their cache key.
+    tts.sealed_mode()?;
     if tts.lookahead.split(text)?.len() != 1 {
         return Err(Error::InvalidArgument);
     }
@@ -950,6 +949,20 @@ pub(crate) mod tests {
         assert_ne!(
             original,
             identity(&[1; 32], &avatar, &changed, "测试。", &op).unwrap()
+        );
+        // A sealed artifact is never keyed under forced streaming; the delivery
+        // preference does not enter the key because sentence release is fixed.
+        let mut streaming = cfg.clone();
+        streaming.delivery = nai_runtime_core::tts::Delivery::Streaming;
+        assert_eq!(
+            identity(&[1; 32], &avatar, &streaming, "测试。", &op).err(),
+            Some(Error::InvalidArgument)
+        );
+        let mut sentence = cfg.clone();
+        sentence.delivery = nai_runtime_core::tts::Delivery::Sentence;
+        assert_eq!(
+            identity(&[1; 32], &avatar, &sentence, "测试。", &op).unwrap(),
+            original
         );
         avatar.portrait_authorized = false;
         assert!(identity(&[1; 32], &avatar, &cfg, "测试。", &op).is_err());

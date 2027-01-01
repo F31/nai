@@ -51,6 +51,18 @@ impl Delivery {
             Delivery::Streaming => Err(Error::InvalidArgument),
         }
     }
+
+    /// Release policy for a sealed entry: one that buffers the whole clip
+    /// before it can play, store or discard anything. Incremental delivery
+    /// cannot shorten such an entry, so `Auto` stays sentence-verified there;
+    /// an explicit `Streaming` preference cannot be honoured and fails rather
+    /// than quietly downgrading.
+    pub fn sealed(self) -> Result<DeliveryMode, Error> {
+        match self {
+            Delivery::Auto | Delivery::Sentence => Ok(DeliveryMode::Sentence),
+            Delivery::Streaming => Err(Error::InvalidArgument),
+        }
+    }
 }
 
 pub fn protocol(value: &str) -> Result<&'static str, Error> {
@@ -277,6 +289,16 @@ mod delivery_tests {
             Some(Delivery::Streaming)
         );
         assert!(serde_json::from_str::<Delivery>("\"block\"").is_err());
+    }
+
+    #[test]
+    fn sealed_entries_stay_sentence_and_refuse_forced_streaming() {
+        assert_eq!(Delivery::Auto.sealed(), Ok(DeliveryMode::Sentence));
+        assert_eq!(Delivery::Sentence.sealed(), Ok(DeliveryMode::Sentence));
+        assert_eq!(
+            Delivery::Streaming.sealed(),
+            Err(Error::InvalidArgument)
+        );
     }
 }
 

@@ -39,6 +39,12 @@ impl Config {
     pub fn delivery_mode(&self) -> Result<DeliveryMode, Error> {
         self.delivery.resolve(self.provider.supports_streaming())
     }
+
+    /// Sealed entries buffer the whole clip before releasing anything, so the
+    /// provider's incrementality cannot shorten them; see `Delivery::sealed`.
+    pub fn sealed_mode(&self) -> Result<DeliveryMode, Error> {
+        self.delivery.sealed()
+    }
 }
 
 /// Exactly one provider per config. External tagging rejects two variants in
@@ -207,5 +213,15 @@ mod tests {
         .unwrap();
         assert_eq!(legacy.delivery, Delivery::Auto);
         assert_eq!(legacy.delivery_mode(), Ok(DeliveryMode::Sentence));
+    }
+
+    #[test]
+    fn sealed_entries_stay_sentence_and_refuse_forced_streaming() {
+        assert_eq!(config("auto").sealed_mode(), Ok(DeliveryMode::Sentence));
+        assert_eq!(config("sentence").sealed_mode(), Ok(DeliveryMode::Sentence));
+        assert_eq!(
+            config("streaming").sealed_mode(),
+            Err(Error::InvalidArgument)
+        );
     }
 }

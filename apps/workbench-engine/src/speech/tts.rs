@@ -4,7 +4,9 @@
 //! few tokens, so a successful transport is not evidence that the sentence was
 //! spoken. Every caller goes through here so the same floor applies to warmup,
 //! content preparation, live narration and the probes, and so the retry policy
-//! has exactly one place to live.
+//! has exactly one place to live. Live sinks use `stream`, which honours the
+//! configured delivery; entries that buffer the whole clip before release use
+//! `sealed`, which is always sentence-verified.
 use nai_contracts::workbench::WorkbenchError as Error;
 use nai_llm_openai::cosyvoice::{self, Config, Summary};
 use nai_runtime_core::foundation::Operation;
@@ -48,26 +50,42 @@ pub fn verified<T>(
     }
 }
 
+/// Live release: the sink starts playing as soon as the resolved policy allows,
+/// so `auto` follows the provider's incrementality (see `sealed` below for the
+/// entries that can never benefit from it).
 pub fn stream(
     config: &Config,
     text: &str,
     operation: Operation,
     accept: &mut dyn FnMut(&[u8]) -> Result<(), Error>,
 ) -> Result<Summary, Error> {
-    stream_observed(config, text, operation, accept, |_| {})
+    match config.delivery_mode()? {
+        DeliveryMode::Sentence => sentence_release(config, text, operation, accept, |_| {}),
+        DeliveryMode::Streaming => direct_release(config, text, operation, accept),
+    }
 }
 
-pub fn stream_observed(
+/// Sealed entries buffer the whole clip before they can play, store or discard
+/// it, so incremental release cannot shorten them: `auto` stays sentence-verified
+/// and an explicit streaming request fails before any provider work.
+pub fn sealed(
+    config: &Config,
+    text: &str,
+    operation: Operation,
+    accept: &mut dyn FnMut(&[u8]) -> Result<(), Error>,
+) -> Result<Summary, Error> {
+    sealed_observed(config, text, operation, accept, |_| {})
+}
+
+pub fn sealed_observed(
     config: &Config,
     text: &str,
     operation: Operation,
     accept: &mut dyn FnMut(&[u8]) -> Result<(), Error>,
     issue: impl FnMut(&'static str),
 ) -> Result<Summary, Error> {
-    match config.delivery_mode()? {
-        DeliveryMode::Sentence => sentence_release(config, text, operation, accept, issue),
-        DeliveryMode::Streaming => direct_release(config, text, operation, accept, issue),
-    }
+    config.sealed_mode()?;
+    sentence_release(config, text, operation, accept, issue)
 }
 
 /// Sentence release: hold until the clip proves it can hold the sentence and
@@ -128,11 +146,10 @@ fn direct_release(
     text: &str,
     operation: Operation,
     accept: &mut dyn FnMut(&[u8]) -> Result<(), Error>,
-    mut issue: impl FnMut(&'static str),
 ) -> Result<Summary, Error> {
     direct(
         text,
-        |sink| cosyvoice::stream_observed(config, text, operation, |part| sink(part), &mut issue),
+        |sink| cosyvoice::stream_observed(config, text, operation, |part| sink(part), |_| {}),
         accept,
     )
 }
@@ -160,6 +177,23 @@ mod tests {
 
     /// Two CJK characters: the speech floor is 2 * 6 * 240 = 2,880 samples.
     const SENTENCE: &str = "你好";
+
+    fn config(delivery: nai_runtime_core::tts::Delivery) -> Config {
+        Config {
+            endpoint: "http://127.0.0.1:50000/v1".into(),
+            deadline_ms: 30_000,
+            max_samples: 144_000,
+            lookahead: Default::default(),
+            delivery,
+            provider: nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(
+                nai_llm_openai::audiocpp::AudiocppVoice {
+                    model: "cosyvoice3".into(),
+                    voice: String::new(),
+                    language: "chinese".into(),
+                },
+            ),
+        }
+    }
 
     fn summary(samples: u64) -> Summary {
         Summary {
@@ -222,5 +256,25 @@ mod tests {
             &mut |_| Err(Error::ResourceExhausted),
         );
         assert!(matches!(outcome, Err(Error::ResourceExhausted)));
+    }
+
+    #[test]
+    fn sealed_entry_refuses_forced_streaming_before_any_provider_work() {
+        // No TTS server runs on this endpoint: reaching the provider would be
+        // CapabilityUnavailable, so InvalidArgument proves the refusal is
+        // decided by the sealed policy alone.
+        let mut accepted = 0usize;
+        let outcome = sealed_observed(
+            &config(nai_runtime_core::tts::Delivery::Streaming),
+            SENTENCE,
+            Operation::model_task(1000).unwrap(),
+            &mut |_| {
+                accepted += 1;
+                Ok(())
+            },
+            |_| {},
+        );
+        assert!(matches!(outcome, Err(Error::InvalidArgument)));
+        assert_eq!(accepted, 0);
     }
 }

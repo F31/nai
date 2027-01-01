@@ -242,7 +242,7 @@ fn sealed_audition(
 ) -> Result<Report, &'static str> {
     let (pcm, first) = assemble_reply(config, text, plan, &operation, |config, clause, append| {
         let mut issue = None;
-        crate::speech::tts::stream_observed(config, clause, operation.clone(), append, |code| {
+        crate::speech::tts::sealed_observed(config, clause, operation.clone(), append, |code| {
             issue = Some(code)
         })
         .map(|s| (s.samples, s.first_pcm_ms))

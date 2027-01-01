@@ -18,6 +18,10 @@ pub fn prepare(
     attempts: &mut u32,
 ) -> Result<Summary, Error> {
     validate_text(text)?;
+    // Warmup discards its sink, so it is a sealed entry: `auto` stays
+    // sentence-verified and an explicit streaming request fails here, before
+    // any provider work.
+    config.sealed_mode()?;
     let operation = parent.model_child(config.deadline_ms)?;
     // A previous cancelled delivery may still be draining on the single server.
     // Waiting does not issue another synthesis or reset the child deadline.
@@ -220,5 +224,19 @@ mod tests {
             ),
             Err(Error::CapabilityUnavailable)
         ));
+    }
+    #[test]
+    fn sealed_warmup_refuses_forced_streaming_before_provider_work() {
+        let mut config = config();
+        config.delivery = nai_runtime_core::tts::Delivery::Streaming;
+        let mut attempts = 0;
+        let outcome = prepare(
+            &config,
+            "准备。",
+            &Operation::model_task(1000).unwrap(),
+            &mut attempts,
+        );
+        assert!(matches!(outcome, Err(Error::InvalidArgument)));
+        assert_eq!(attempts, 0);
     }
 }
