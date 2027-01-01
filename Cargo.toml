@@ -1,7 +1,6 @@
 [workspace]
 resolver = "3"
-exclude = ["apps/workbench-desktop"]
-members = ["crates/nai-avatar-files", "crates/nai-live", "apps/human-mic-worker", "adapters/audio-cpal", "adapters/shared-memory", "apps/public-output-keeper", "apps/audition-worker", "adapters/llm-openai", "adapters/storage-sqlite", "crates/nai-workbench-host", "apps/workbench-engine", "crates/nai-runtime-core", "crates/nai-contracts", "crates/nai-kernel", "crates/nai-media-core", "crates/nai-composer", "crates/nai-studio", "xtask"]
+members = ["crates/nai-avatar-files", "crates/nai-live", "apps/human-mic-worker", "adapters/audio-cpal", "adapters/shared-memory", "apps/public-output-keeper", "apps/audition-worker", "adapters/llm-openai", "adapters/storage-sqlite", "crates/nai-workbench-host", "apps/workbench-engine", "apps/workbench-desktop", "crates/nai-runtime-core", "crates/nai-contracts", "crates/nai-kernel", "crates/nai-media-core", "crates/nai-composer", "crates/nai-studio", "xtask"]
 default-members = ["adapters/shared-memory", "apps/workbench-engine", "apps/public-output-keeper", "apps/audition-worker", "apps/human-mic-worker", "adapters/storage-sqlite", "adapters/llm-openai", "adapters/audio-cpal", "crates/nai-contracts", "crates/nai-runtime-core", "crates/nai-media-core", "crates/nai-avatar-files", "crates/nai-workbench-host", "crates/nai-live", "crates/nai-kernel", "crates/nai-composer", "crates/nai-studio", "xtask"]
 
 [workspace.package]

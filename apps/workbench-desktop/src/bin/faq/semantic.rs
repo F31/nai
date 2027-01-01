@@ -152,10 +152,7 @@ impl Config {
         if self.base_url.len() > 2048 {
             return Err("LLM_URL_INVALID");
         }
-        if path
-            .trim_end_matches('/')
-            .ends_with("/chat/completions")
-        {
+        if path.trim_end_matches('/').ends_with("/chat/completions") {
             return Err("LLM_URL_NEEDS_BASE");
         }
         if self.model.trim().is_empty() || self.model.len() > 128 {
