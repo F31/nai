@@ -4,7 +4,7 @@
 //! the preset name. The library under `<数据根>/voice-library/` is the source
 //! of truth; the server `voice_presets` table is its projection.
 
-use nai_foundation_sqlite::workbench_store::{DataRoot, WorkbenchSetting};
+use nai_workbench_engine::shell_storage::workbench_store::{DataRoot, WorkbenchSetting};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{

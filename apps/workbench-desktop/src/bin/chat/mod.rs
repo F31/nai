@@ -1,4 +1,4 @@
-use nai_foundation_sqlite::workbench_store::{DataRoot, WorkbenchSetting};
+use nai_workbench_engine::shell_storage::workbench_store::{DataRoot, WorkbenchSetting};
 use serde::{Deserialize, Serialize};
 use std::{fs::File, io::Read, path::Path};
 

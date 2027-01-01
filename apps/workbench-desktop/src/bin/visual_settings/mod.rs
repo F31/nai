@@ -1,7 +1,7 @@
 use super::avatar_stage::{CropSetting, DEFAULT_FACE_RATIO, StageResources};
 use super::{Live, find_root, load, worker_assets_ready, worker_executable};
 use base64::Engine as _;
-use nai_foundation_sqlite::workbench_store::{
+use nai_workbench_engine::shell_storage::workbench_store::{
     AssetKind, DataRoot, ImportOptions, WorkbenchSetting,
 };
 use serde::{Deserialize, Serialize};

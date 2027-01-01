@@ -1,5 +1,5 @@
 use super::{confirmed_faq::{self, ConfirmedFaq, Document, Entry}, data_path, persist_setting_state};
-use nai_foundation_sqlite::workbench_store::{DataRoot, WorkbenchSetting};
+use nai_workbench_engine::shell_storage::workbench_store::{DataRoot, WorkbenchSetting};
 use serde::{Deserialize, Serialize};
 
 const KEY: WorkbenchSetting = WorkbenchSetting::ConfirmedFaqCatalog;

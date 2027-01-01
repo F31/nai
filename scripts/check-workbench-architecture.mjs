@@ -64,15 +64,10 @@ export const DESKTOP_FORBIDDEN_ADAPTER_CODE = [
 /**
  * 显式例外清单（S2 起只减不增）：迁移完成的文件必须从清单摘除，
  * 守卫会在例外文件不再含违规引用时报错，防止清单腐化。
+ * S2 收口（ADR 0231）：清单已清空——桌面源码对五个底层 crate 的直连归零；
+ * 恢复任何例外必须显式改本清单并说明理由，守卫会对一切直连报错。
  */
-export const DESKTOP_ADAPTER_EXCEPTIONS = [
-  'apps/workbench-desktop/src/bin/chat/mod.rs',
-  'apps/workbench-desktop/src/bin/faq_catalog.rs',
-  'apps/workbench-desktop/src/bin/video_library/mod.rs',
-  'apps/workbench-desktop/src/bin/visual_settings/mod.rs',
-  'apps/workbench-desktop/src/bin/voice_library/mod.rs',
-  'apps/workbench-desktop/src/bin/workbench.rs',
-];
+export const DESKTOP_ADAPTER_EXCEPTIONS = [];
 
 export const DESKTOP_ADAPTER_PREFIX = 'apps/workbench-desktop/src/';
 

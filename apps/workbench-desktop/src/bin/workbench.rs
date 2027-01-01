@@ -5,7 +5,7 @@ use nai_contracts::identifiers::{AUDITION_CONTROL_STEM, STREAM_AUDIO_OUTPUT_STEM
 use nai_contracts::identifiers::DATA_ROOT_DIRNAME;
 use nai_contracts::studio_live::{Event, Kind};
 use nai_contracts::workbench::WorkbenchError;
-use nai_foundation_sqlite::{
+use nai_workbench_engine::shell_storage::{
     studio::{
         SqliteLibraryStore, SqliteSevenDomainMemoryStore, SqliteStoryStore, data_path,
         persist_setting_state, setting_state,

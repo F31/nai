@@ -10,4 +10,5 @@ pub mod avatar;
 pub mod display;
 pub mod live;
 pub mod obs;
+pub mod shell_storage;
 pub mod speech;

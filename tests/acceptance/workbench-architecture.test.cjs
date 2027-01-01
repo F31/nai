@@ -425,19 +425,19 @@ test('desktop shell may not touch adapter crates outside the shrinking exception
   assert.equal(dirty.filter(e => e.includes('hidden.rs')).length, 0);
 });
 
-test('desktop adapter exceptions must stay hot and can only shrink', async () => {
+test('desktop adapter exception inventory is empty after the S2 sweep and stays frozen', async () => {
   const g = await guard();
-  const stale = g.desktopAdapterErrors({
-    sources: [{ path: g.DESKTOP_ADAPTER_EXCEPTIONS[0], text: 'pub fn migrated() {}\n' }],
-  });
-  assert.ok(stale.some(e => e.includes('摘除')), stale.join('\n'));
-  const hot = g.desktopAdapterErrors({
-    sources: [{ path: g.DESKTOP_ADAPTER_EXCEPTIONS[0], text: 'use nai_foundation_sqlite::workbench_store::DataRoot;\n' }],
-  });
-  assert.deepEqual(hot, []);
-  // S2 冻结点：当前例外清单 6 个文件（runtime.rs/setup/tts_settings/faq/semantic.rs 已随 host 门面摘除，voice_library 双违规仅摘除其 llm 引用），摘除必须随迁移显式改守卫。
-  assert.equal(g.DESKTOP_ADAPTER_EXCEPTIONS.length, 6);
+  // S2 收口冻结点：例外清单已清空（runtime/setup/tts_settings/faq/semantic/voice_library/chat/faq_catalog/video_library/visual_settings/workbench 全部随 host 门面摘除），恢复例外必须显式改守卫并说明理由。
+  assert.equal(g.DESKTOP_ADAPTER_EXCEPTIONS.length, 0);
   assert.equal(g.DESKTOP_FORBIDDEN_ADAPTER_CODE.length, 5);
+  const dirty = g.desktopAdapterErrors({
+    sources: [
+      { path: 'apps/workbench-desktop/src/bin/new_module.rs', text: 'use nai_foundation_sqlite::workbench_store::DataRoot;\n' },
+      { path: 'apps/workbench-desktop/src/bin/other.rs', text: 'let x: nai_llm_openai::LlmWorkerResult;\n' },
+    ],
+  });
+  assert.ok(dirty.some(e => e.includes('bin/new_module.rs') && e.includes('nai_foundation_sqlite')), dirty.join('\n'));
+  assert.ok(dirty.some(e => e.includes('bin/other.rs') && e.includes('nai_llm_openai')), dirty.join('\n'));
 });
 
 test('the real desktop shell violates only inside the frozen exception inventory', async () => {

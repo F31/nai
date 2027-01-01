@@ -2680,8 +2680,6 @@ dependencies = [
  "nai-avatar-files",
  "nai-composer",
  "nai-contracts",
- "nai-foundation-sqlite",
- "nai-llm-openai",
  "nai-public-output-keeper",
  "nai-runtime-core",
  "nai-studio",
