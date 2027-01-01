@@ -4,6 +4,7 @@ use nai_contracts::workbench::WorkbenchError as Error;
 use nai_llm_openai::cosyvoice::Config;
 #[cfg(windows)]
 use nai_runtime_core::foundation::Operation;
+use nai_runtime_core::tts::DeliveryMode;
 use std::path::Path;
 #[cfg(any(windows, test))]
 pub(crate) async fn wait_device_ready<T>(
@@ -51,6 +52,39 @@ mod device_preparation_tests {
         assert!(started.elapsed() < std::time::Duration::from_millis(500));
     }
 }
+#[cfg(test)]
+mod delivery_prefill_tests {
+    use super::*;
+
+    #[test]
+    fn a_buffered_clip_keeps_the_short_default_prefill() {
+        let sentence = Options::for_delivery(DeliveryMode::Sentence);
+        assert_eq!(sentence.prefill_samples, 2400);
+        assert_eq!(sentence.capacity_samples, DEFAULT_CAPACITY_SAMPLES);
+    }
+
+    #[test]
+    fn an_incremental_stream_starts_on_the_two_second_prefill() {
+        let streaming = Options::for_delivery(DeliveryMode::Streaming);
+        assert_eq!(streaming.prefill_samples, STREAMING_PREFILL_SAMPLES);
+        assert_eq!(streaming.capacity_samples, DEFAULT_CAPACITY_SAMPLES);
+        // Two seconds of 24 kHz source audio, inside the device admission bounds.
+        assert_eq!(
+            u64::from(streaming.prefill_samples),
+            u64::from(nai_runtime_core::tts::SAMPLE_RATE) * 2
+        );
+        assert!(streaming.prefill_samples <= streaming.capacity_samples);
+        assert!(streaming.capacity_samples <= 96_000 && streaming.prefill_samples > 0);
+    }
+
+    #[test]
+    fn the_default_options_are_not_changed_by_the_streaming_prefill() {
+        let default = Options::default();
+        assert_eq!(default.prefill_samples, 2400);
+        assert_eq!(default.capacity_samples, DEFAULT_CAPACITY_SAMPLES);
+        assert_eq!(STREAMING_PREFILL_SAMPLES, 48_000);
+    }
+}
 #[cfg(windows)]
 use std::time::Instant;
 
@@ -60,11 +94,38 @@ pub struct Options {
     pub prefill_samples: u32,
 }
 pub(crate) const DEFAULT_CAPACITY_SAMPLES: u32 = 96_000;
+/// Device start-up prefill for incremental delivery. A buffered clip is
+/// already complete before its first sample reaches the child, so the default
+/// 0.1 s only keeps the ring from starting empty. A stream arrives no faster
+/// than the provider generates it: measured against `qwen3-base-stream`
+/// (`127.0.0.1:50004`) the first 80 ms block is followed by 230–420 ms gaps,
+/// 5 of 6 sampled runs drained a 0.1 s prefill before the second block, and
+/// the earliest run that stayed continuous needed 80–1200 ms of lead-in. The
+/// live profile already uses 2 s (`setup.rs` writes `prefill_samples: 48000`)
+/// to absorb its first block, so incremental audition starts on the same
+/// second of audio.
+pub(crate) const STREAMING_PREFILL_SAMPLES: u32 = 48_000;
 impl Default for Options {
     fn default() -> Self {
         Self {
             capacity_samples: DEFAULT_CAPACITY_SAMPLES,
             prefill_samples: 2400,
+        }
+    }
+}
+impl Options {
+    /// Sentence delivery keeps the short default: the clip arrives complete,
+    /// so prefill only delays the first sound. Streaming delivery would run
+    /// dry on that default and fail the pull with
+    /// `NAI_STREAM_DEVICE_UNDERRUN reason=PCM_SUPPLY`, so it starts on the
+    /// live profile's two-second prefill.
+    pub(crate) fn for_delivery(mode: DeliveryMode) -> Self {
+        match mode {
+            DeliveryMode::Sentence => Self::default(),
+            DeliveryMode::Streaming => Self {
+                prefill_samples: STREAMING_PREFILL_SAMPLES,
+                ..Self::default()
+            },
         }
     }
 }

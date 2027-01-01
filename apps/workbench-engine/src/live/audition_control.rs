@@ -448,14 +448,16 @@ fn run_inner(config: PathBuf, audio: PathBuf, sealed_sentence: bool) -> Result<(
                                 task_started,
                             )
                         } else {
-                            audition_plan_in_task(
-                                config,
-                                plan,
-                                &audio,
-                                Options::default(),
-                                operation,
-                            )
-                            .map_err(|error| error.as_str_name())
+                            // An incremental stream needs a longer device
+                            // prefill than a buffered clip; a resolution
+                            // failure keeps the default so the synthesis entry
+                            // still reports the same delivery error.
+                            let options = config
+                                .delivery_mode()
+                                .map(Options::for_delivery)
+                                .unwrap_or_default();
+                            audition_plan_in_task(config, plan, &audio, options, operation)
+                                .map_err(|error| error.as_str_name())
                         };
                         let _ = done.send(Input::Done(result));
                     });
