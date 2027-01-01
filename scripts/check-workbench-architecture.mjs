@@ -69,8 +69,6 @@ export const DESKTOP_ADAPTER_EXCEPTIONS = [
   'apps/workbench-desktop/src/bin/chat/mod.rs',
   'apps/workbench-desktop/src/bin/faq/semantic.rs',
   'apps/workbench-desktop/src/bin/faq_catalog.rs',
-  'apps/workbench-desktop/src/bin/setup.rs',
-  'apps/workbench-desktop/src/bin/tts_settings/mod.rs',
   'apps/workbench-desktop/src/bin/video_library/mod.rs',
   'apps/workbench-desktop/src/bin/visual_settings/mod.rs',
   'apps/workbench-desktop/src/bin/voice_library/mod.rs',

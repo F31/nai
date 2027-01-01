@@ -127,16 +127,11 @@ pub(super) fn setup_checks(profile: &Path, check_video: bool) -> Vec<&'static st
     };
     let mut issues = Vec::new();
     let speech = read_config("tts_config")
-        .and_then(|config| serde_json::from_value::<nai_llm_openai::cosyvoice::Config>(config).ok())
+        .and_then(|config| {
+            serde_json::from_value::<nai_workbench_host::tts_provider::Config>(config).ok()
+        })
         .ok_or(WorkbenchError::InvalidArgument)
-        .and_then(|config| match &config.provider {
-            nai_llm_openai::cosyvoice::ProviderSpec::Qwen(qwen) => {
-                qwen.check(&config.endpoint, config.deadline_ms)
-            }
-            nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(voice) => {
-                voice.check(&config.endpoint, config.deadline_ms)
-            }
-        });
+        .and_then(|config| nai_workbench_host::tts_provider::check_config(&config));
     match speech {
         Ok(()) => {}
         Err(WorkbenchError::InvalidArgument) => issues.push("SETUP_TTS_CONFIG"),

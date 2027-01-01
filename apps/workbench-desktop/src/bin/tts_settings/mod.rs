@@ -1,3 +1,5 @@
+use nai_workbench_host::tts_provider;
+use nai_workbench_host::tts_provider::ProviderSpec;
 use serde::{Deserialize, Serialize};
 use std::{io::Write, path::Path};
 
@@ -6,7 +8,7 @@ use std::{io::Write, path::Path};
 pub struct Draft {
     endpoint: String,
     #[serde(default)]
-    provider: Option<nai_llm_openai::cosyvoice::ProviderSpec>,
+    provider: Option<ProviderSpec>,
     #[serde(default)]
     delivery: nai_runtime_core::tts::Delivery,
 }
@@ -39,8 +41,8 @@ impl Catalog {
         let draft: Draft = serde_json::from_value(value).map_err(|_| "TTS_CONFIG_INVALID")?;
         let mut catalog = Self::default();
         let title = match &draft.provider {
-            Some(nai_llm_openai::cosyvoice::ProviderSpec::Qwen(_)) => "Qwen3-TTS 默认",
-            Some(nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(_)) => "audiocpp 默认",
+            Some(ProviderSpec::Qwen(_)) => "Qwen3-TTS 默认",
+            Some(ProviderSpec::Audiocpp(_)) => "audiocpp 默认",
             None => "TTS 默认",
         };
         catalog.save(title.into(), draft);
@@ -89,7 +91,7 @@ impl Catalog {
             .filter(|(_, draft)| {
                 matches!(
                     &draft.provider,
-                    Some(nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(voice))
+                    Some(ProviderSpec::Audiocpp(voice))
                         if !voice.voice.is_empty() && voice.voice == preset
                 )
             })
@@ -101,7 +103,7 @@ impl Catalog {
     /// profile; voice presets are model-scoped in the server config.
     pub fn active_audiocpp_model(&self) -> Option<String> {
         match &self.active()?.provider {
-            Some(nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(voice)) => {
+            Some(ProviderSpec::Audiocpp(voice)) => {
                 Some(voice.model.clone())
             }
             _ => None,
@@ -112,14 +114,7 @@ impl Catalog {
 impl Draft {
     pub fn config(&self) -> Result<serde_json::Value, &'static str> {
         let provider = self.provider.as_ref().ok_or("TTS_CONFIG_INCOMPLETE")?;
-        match provider {
-            nai_llm_openai::cosyvoice::ProviderSpec::Qwen(qwen) => qwen
-                .config(&self.endpoint, 30000)
-                .map_err(|_| "TTS_CONFIG_INVALID")?,
-            nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(voice) => voice
-                .config(&self.endpoint, 30000)
-                .map_err(|_| "TTS_CONFIG_INVALID")?,
-        };
+        tts_provider::validate(&self.endpoint, 30000, provider)?;
         Ok(serde_json::json!({
             "endpoint": self.endpoint, "provider": provider,
             "delivery": self.delivery,
@@ -129,7 +124,7 @@ impl Draft {
 
     pub fn session_config(&self, voice_only: bool) -> Result<serde_json::Value, &'static str> {
         let mut config = self.config()?;
-        if voice_only && matches!(self.provider, Some(nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(_))) {
+        if voice_only && matches!(self.provider, Some(ProviderSpec::Audiocpp(_))) {
             config["deadline_ms"] = 45_000.into();
             config["max_samples"] = 480_000.into();
             config["lookahead"] = serde_json::json!({
@@ -140,38 +135,14 @@ impl Draft {
     }
 
     pub fn health(&self) -> Result<(), &'static str> {
-        self.config()?;
-        match self.provider.as_ref().ok_or("TTS_CONFIG_INCOMPLETE")? {
-            nai_llm_openai::cosyvoice::ProviderSpec::Qwen(qwen) => qwen
-                .check(&self.endpoint, 30000)
-                .map_err(|_| "TTS_QWEN_CHECK_FAILED"),
-            nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(voice) => voice
-                .check(&self.endpoint, 30000)
-                .map_err(|_| "TTS_AUDIOCPP_CHECK_FAILED"),
-        }
+        tts_provider::check(&self.endpoint, 30000, self.provider.as_ref())
     }
 
     /// Probe the configured service for its selectable voices. Both providers
     /// answer from their live HTTP API; nothing is fabricated when the list
     /// is empty (server default preset only).
     pub fn list_voices(&self) -> Result<Vec<String>, &'static str> {
-        match self.provider.as_ref().ok_or("TTS_CONFIG_INCOMPLETE")? {
-            nai_llm_openai::cosyvoice::ProviderSpec::Qwen(qwen) => {
-                let config = qwen
-                    .config(&self.endpoint, 30000)
-                    .map_err(|_| "TTS_CONFIG_INVALID")?;
-                nai_llm_openai::qwen::discover(&config)
-                    .map(|info| info.voices)
-                    .map_err(|_| "TTS_QWEN_CHECK_FAILED")
-            }
-            nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(voice) => {
-                voice
-                    .config(&self.endpoint, 30000)
-                    .map_err(|_| "TTS_CONFIG_INVALID")?;
-                nai_llm_openai::audiocpp::list_voices(&self.endpoint)
-                    .map_err(|_| "TTS_AUDIOCPP_CHECK_FAILED")
-            }
-        }
+        tts_provider::list_voices(&self.endpoint, self.provider.as_ref())
     }
 }
 
@@ -261,7 +232,7 @@ mod tests {
         .unwrap();
         assert!(matches!(
             catalog.active().unwrap().provider,
-            Some(nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(_))
+            Some(ProviderSpec::Audiocpp(_))
         ));
         let local = catalog.active().unwrap();
         assert_eq!(local.session_config(false).unwrap(), local.config().unwrap());
@@ -276,13 +247,13 @@ mod tests {
         catalog.save_checked("Qwen 配置".into(), qwen).unwrap();
         assert!(matches!(
             catalog.active().unwrap().provider,
-            Some(nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(_))
+            Some(ProviderSpec::Audiocpp(_))
         ));
         catalog.activate("Qwen 配置".into()).unwrap();
         let reopened = Catalog::from_value(serde_json::to_value(catalog).unwrap()).unwrap();
         assert!(matches!(
             reopened.active().unwrap().provider,
-            Some(nai_llm_openai::cosyvoice::ProviderSpec::Qwen(_))
+            Some(ProviderSpec::Qwen(_))
         ));
         let hosted = reopened.active().unwrap();
         assert_eq!(hosted.session_config(true).unwrap(), hosted.config().unwrap());

@@ -1692,6 +1692,7 @@ version = "0.1.0"
 dependencies = [
  "nai-audio-cpal",
  "nai-contracts",
+ "nai-llm-openai",
  "nai-studio",
  "prost",
  "ring",

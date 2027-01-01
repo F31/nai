@@ -10,6 +10,7 @@ layer="hosts"
 nai-contracts.workspace=true
 nai-studio={path="../nai-studio"}
 nai-audio-cpal={path="../../adapters/audio-cpal"}
+nai-llm-openai={path="../../adapters/llm-openai"}
 prost.workspace=true
 ring="=0.17.14"
 zeroize.workspace=true

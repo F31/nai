@@ -493,8 +493,8 @@ fn run_restart(command: &[String]) -> Result<()> {
 fn poll_preset(endpoint: &str, preset: &str, present: bool, budget: Duration) -> Result<()> {
     let deadline = Instant::now() + budget;
     while Instant::now() < deadline {
-        if nai_llm_openai::audiocpp::health(endpoint).is_ok()
-            && let Ok(voices) = nai_llm_openai::audiocpp::list_voices(endpoint)
+        if nai_workbench_host::tts_provider::audiocpp_health(endpoint).is_ok()
+            && let Ok(voices) = nai_workbench_host::tts_provider::audiocpp_voices(endpoint)
             && voices.iter().any(|voice| voice == preset) == present
         {
             return Ok(());
