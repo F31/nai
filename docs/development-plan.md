@@ -1,3 +1,11 @@
+## 2027-01-01 V6.1 工作台网络代理设置：外部请求可经显式代理访问（ADR 0233）
+
+- 背景：全机 DNS fake-IP 中继到模型端点的 TLS 建连 1.3–3.3 s 波动卡 3 s 连接预算；操作员需要工作台内自助代理开关。
+- 适配器新增 `run_via`/`run_via_connect_budget`/`validate_proxy`（旧签名零改动；显式代理先 `no_proxy()` 再 `Proxy::all`；回环目标始终直连）；host 门面同构转发；`WorkbenchSetting::NetworkProxy` 设置行；桌面 `network_proxy` 命令（命令目录 38→39，权限文件由目录工具再生）；7 个 LLM 调用点全部穿参；UI 设置页新增「网络代理」卡片。
+- 门控：适配器 43/0（+4）、host 24/0、桌面 81/0/6、clippy 0、守卫通过（39 条三面对齐）、红线 20/20、依赖边界 19 包、OpenSpec 207/0、凭据扫描 4,007 文件 0 诊断、ACC 3/1/30 不变。
+- 端到端探针：代理 save/read 往返成功，test_model 代理开/关失败签名不同（代理链路真实生效）；剩余卡点转移至 agnes-ai 服务端 500（假密钥对照 401 干净，需操作员核对账户/模型）。
+- 环境发现：WebView2 `LOCALAPPDATA` 重定向 + CDP 调试端口组合稳定触发 0x8007139F（HEAD 复现，非回归）——5 个 p3 harness 脚本统一切换为 `WEBVIEW2_USER_DATA_FOLDER` 隔离。
+
 ## 2027-01-01 V6.1 视频直播闭环离线语音就绪诊断：壳产物缺陷修复、全管道真机读数与 LLM 连接预算边界
 
 按「cosyvoice3 offline 语音推进视频直播闭环」做只读诊断 + 真机 harness 证据（[本轮报告](reports/2027-01-01-v61-live-loop-offline-readiness.md)）：三轮 `check-p3-llm-real.mjs`（合成回环弹幕 + 隔离根 + 操作员模型真实调用）30 项检查 21 过 9 败。两个独立定位：**GUI 壳不渲染**（CDP 异常捕获得 `NightSession provider missing`，静态排查 UI/依赖均无回归，产物对照定位为 13:42 的一次性缺陷 vite 产物 `BrnuTZ2A`——同源码重建哈希 `C1zcl14g` 稳定且壳 2s 挂载，属构建产物缺陷非源码回归）；**LLM 调用超时**（env 门控出口 note 拿到原始错误 `WORKBENCH_ERROR_DEADLINE_EXCEEDED`，note 已回退；实测直连 TLS 建连 1336/3266/2024 ms 波动越过 `run` 硬编码 3s 连接预算，chat 路径预算再被弹幕事件剩余窗口收窄；代理变量二分排除；12-31 三场 30/30 属当时建连更快的窗口差异，非代码回归，3s 连接预算为既定设计不放宽）。真机走通面：fallback 回复（`model_fallback`，不调模型）经 cosyvoice3 offline 合成 65269 样本、设备完播、`settle state=Complete`，event 1 LLM 失败后 event 2/3 立即起播无锁死——`PlaybackState::Aborted` 修复在真实链路复验；短句塌缩与 `review_expired` 两笔挂账确认闭环。生产代码零净差（clippy 0、`git diff` 干净），34 ACC 3/1/30 未改。二次观察：LLM 连续失败 + TTS 串行播 fallback 时一次 `review_expired`（queue_ms=22496 队列积压），LLM 正常工况不出现，记观察项。剩余前置（30 分钟混合场）：操作员模型端点在当前网络可用（或明确以 fallback 工况打场次）+ 真实弹幕事件。
