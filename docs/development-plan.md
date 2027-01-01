@@ -1,3 +1,10 @@
+## 2027-01-01 V6.1 一键开播 `PREPARE_FAILED` → `SESSION_EXITED` 真机闭环（[ADR 0235](adr/0235-maintenance-budget-alignment.md) · [本轮报告](reports/2027-01-01-v61-one-click-live-session-exited.md)）
+
+- `PREPARE_FAILED` 是 `AUDIO_LIVE_FALLBACK` 白名单的标准降级文案；逐层解锁旧配置 verbatim 路径、sealed 探针不同构、辅助进程静默退出后，定位最终根因为 `maintenance_timeout_ms=900000` 与 `Operation::maintenance`/`maintenance_child` 及 schema 240000 上限冲突，导致 `Prepare` 阶段 `InvalidArgument` 终止私有控制进程。
+- ADR 0235 统一维护预算为 900000（业务 45s/控制 4s 不变），并在 `control.rs` 与 `workbench.rs` 加有界启动/阶段诊断；`setup.rs`/`process.rs` 全量剥离 `\\?\` 前缀，桌面 Python 探针改 sealed 同构并输出三层退出码。
+- 真机 `session-1798818499051112500`：`stderr` 空、`tts-warmup` 746ms、worker 完成 warmup 与 4 个 business block、127 帧设备播放 `121467/121467`、峰值 -13.5 dBFS / RMS -27.2 dBFS、`live_status=COMPLETED` 且三准备标志全真；未回退纯语音。
+- 门控：核心 Rust 单测、clippy、前端、命令目录 39、架构守卫、凭据扫描通过；本机 symlink `os error 1314` 仍阻断 sqlite 一项，ACC 保持 3/1/30，schema 既有两项生成漂移未处理。
+
 ## 2027-01-01 V6.1 开播无反应诊断与 sealed worker 编译器发现修复（[本轮报告](reports/2027-01-01-v61-live-start-and-sealed-msvc.md)）
 
 - 开播被拒根因：纯语音接收在线且 `narration` 挂住未收尾（设备 `PROCESS_FAILED`），命中 `LIVE_VOICE_ACTIVE`；执行 `live_inbox(stop)` 后真实「开播」按钮恢复进入播报流程。
