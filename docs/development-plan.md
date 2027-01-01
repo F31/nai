@@ -1,3 +1,10 @@
+## 2027-01-02 V6.1 schema 生成漂移收口（[本轮报告](reports/2027-01-02-v61-schema-generated-ts-drift.md)）
+
+- 两项既有漂移均因 schema 先行变更未再生 TS 类型：`avatar-worker` 的 `backend` 对象取代 `python` 并移除 `mapping_reader`（`b9a7e74`、`871b42d`），`live-session` 移除 `worker`；前端对旧字段无引用。
+- `cargo xtask schema` 重生成后仅两份 TS 配置类型变化，Rust/C++/Python 生成物零变化；未触碰命令面、权限表、proto 与前端协议。
+- 门控：`schema --check` 零漂移、`contracts-ts` typecheck 通过、相关契约测试 36/36、前端构建成功、ACC 保持 3/1/30；本机 symlink `os error 1314` 仍阻断 sqlite 一项，不放宽断言。
+- 遗留：30 分钟混合场 readiness、OBS/平台推流与 agnes-ai 账户侧 HTTP 500 待操作员验收。
+
 ## 2027-01-01 V6.1 一键开播 `PREPARE_FAILED` → `SESSION_EXITED` 真机闭环（[ADR 0235](adr/0235-maintenance-budget-alignment.md) · [本轮报告](reports/2027-01-01-v61-one-click-live-session-exited.md)）
 
 - `PREPARE_FAILED` 是 `AUDIO_LIVE_FALLBACK` 白名单的标准降级文案；逐层解锁旧配置 verbatim 路径、sealed 探针不同构、辅助进程静默退出后，定位最终根因为 `maintenance_timeout_ms=900000` 与 `Operation::maintenance`/`maintenance_child` 及 schema 240000 上限冲突，导致 `Prepare` 阶段 `InvalidArgument` 终止私有控制进程。
