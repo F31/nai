@@ -14,7 +14,7 @@
   "width":{"type":"integer","minimum":256,"maximum":1024,"multipleOf":32},"height":{"type":"integer","minimum":256,"maximum":1024,"multipleOf":32},
   "frame_num":{"type":"integer","minimum":17,"maximum":97},"seed":{"type":"integer","minimum":0,"maximum":4294967295},"face_ratio":{"type":"number","minimum":1.5,"maximum":4},
   "timeout_ms":{"type":"integer","minimum":1000,"maximum":45000},
-  "maintenance_timeout_ms":{"type":"integer","minimum":1000,"maximum":240000},
+  "maintenance_timeout_ms":{"type":"integer","minimum":1000,"maximum":900000},
   "warmup_samples":{"type":"integer","minimum":1,"maximum":144000}
  }
 }

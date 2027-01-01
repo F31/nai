@@ -248,12 +248,37 @@ fn progress_sink(
 }
 #[cfg(windows)]
 pub fn run(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), &'static str> {
-    run_inner(profile, audio, artifacts).map_err(|_| "SESSION_CONTROL_FAILED")
+    run_inner(profile, audio, artifacts).map_err(|_| {
+        // The private-video-control helper exits silently otherwise, leaving
+        // SESSION_EXITED in the UI with no clue in session.stderr.log.
+        eprintln!(
+            "[private-video-control] startup rejected: profile={} artifacts={}",
+            profile.display(),
+            artifacts.display()
+        );
+        "SESSION_CONTROL_FAILED"
+    })
 }
 #[cfg(windows)]
 fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
     use crate::{avatar::worker::Config, live::stream_output::PreparedSession};
-    let p: Profile = serde_json::from_slice(&read(profile, 32768)?).map_err(|_| ())?;
+    macro_rules! stage {
+        ($label:literal, $value:expr) => {
+            $value.map_err(|_| {
+                eprintln!("[private-video-control] rejected at {}", $label);
+            })?
+        };
+    }
+    macro_rules! reject {
+        ($label:literal) => {{
+            eprintln!("[private-video-control] rejected at {}", $label);
+            return Err(());
+        }};
+    }
+    let p: Profile = stage!(
+        "profile_json",
+        serde_json::from_slice(&stage!("profile_read", read(profile, 32768)))
+    );
     if p.obs.as_ref().is_some_and(|obs| {
         obs.port < 1024
             || !obs.ffmpeg.is_absolute()
@@ -261,33 +286,38 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
             || !obs.ready.is_absolute()
             || !(1..=obs.limits().0).contains(&obs.repetitions)
     }) {
-        return Err(());
+        reject!("obs");
     }
     let obs_port = p.obs.as_ref().map(|obs| u32::from(obs.port));
     if let Some(llm) = &p.llm {
-        llm.validate().map_err(|_| ())?;
+        stage!("llm", llm.validate());
     }
     if !(1..=96000).contains(&p.prefill_samples)
         || !artifacts.is_absolute()
         || crate::speech::voice_preparation::validate_text(&p.tts_warmup_text).is_err()
         || p.prepared_cache.validate().is_err()
     {
-        return Err(());
+        reject!("session");
     }
-    let avatar: Config = serde_json::from_slice(&read(&p.avatar_config, 65536)?).map_err(|_| ())?;
-    let tts: nai_llm_openai::cosyvoice::Config =
-        serde_json::from_slice(&read(&p.tts_config, 32768)?).map_err(|_| ())?;
+    let avatar: Config = stage!(
+        "avatar_json",
+        serde_json::from_slice(&stage!("avatar_read", read(&p.avatar_config, 65536)))
+    );
+    let tts: nai_llm_openai::cosyvoice::Config = stage!(
+        "tts_json",
+        serde_json::from_slice(&stage!("tts_read", read(&p.tts_config, 32768)))
+    );
     // Reject an unhonourable delivery request before the session starts.
-    tts.delivery_mode().map_err(|_| ())?;
+    stage!("tts_delivery", tts.delivery_mode());
     if tts.max_samples > 144000
         || p.prefill_samples > tts.max_samples
         || !prefill_covers_first_block(p.prefill_samples, avatar.frame_num)
         || crate::live::stream_output::prefill_budget(avatar.width, avatar.height, p.prefill_samples)
             .is_none()
     {
-        return Err(());
+        reject!("prefill");
     }
-    std::fs::create_dir_all(artifacts).map_err(|_| ())?;
+    stage!("artifacts", std::fs::create_dir_all(artifacts));
     let generation = Arc::new(AtomicU64::new(1));
     let alive = Arc::new(AtomicBool::new(true));
     let (input_tx, input) = mpsc::sync_channel(2);
@@ -302,7 +332,14 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
         loop {
             let request = match packet(&mut input) {
                 Ok(r) if studio_live_validation::request(&r, last) => r,
-                _ => break,
+                other => {
+                    eprintln!(
+                        "[private-video-control] input rejected: packet_ok={} last={}",
+                        other.is_ok(),
+                        last
+                    );
+                    break;
+                }
             };
             let command = Command::try_from(request.command).unwrap_or(Command::Unspecified);
             if command == Command::RevokeAutomaticReply {
@@ -368,6 +405,10 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
             seq = seq.checked_add(1).ok_or(())?;
             event.sequence = seq;
             if !studio_live_validation::event(&event, seq - 1) {
+                eprintln!(
+                    "[private-video-control] writer rejected event seq={seq} kind={} code={}",
+                    event.kind, event.code
+                );
                 return Err(());
             }
             let bytes = event.encode_to_vec();
@@ -423,7 +464,10 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
             })
             .map_err(|_| ())
     };
-    send(Kind::Unprepared, "UNPREPARED", 0, false, &session, None)?;
+    stage!(
+        "initial_event",
+        send(Kind::Unprepared, "UNPREPARED", 0, false, &session, None)
+    );
     let result = (|| {
         let mut last_request = 0;
         while alive.load(Ordering::Acquire) {
@@ -555,21 +599,33 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                     )?;
                     continue;
                 }
-                send(
-                    Kind::Preparing,
-                    "TTS_PREPARING",
-                    request.sequence,
-                    true,
-                    &session,
-                    None,
-                )?;
-                let op = bind(
-                    Operation::maintenance(avatar.maintenance_timeout_ms).map_err(|_| ())?,
-                    generation.clone(),
-                    expected,
-                )?;
+                stage!(
+                    "event_tts_preparing",
+                    send(
+                        Kind::Preparing,
+                        "TTS_PREPARING",
+                        request.sequence,
+                        true,
+                        &session,
+                        None,
+                    )
+                );
+                let op = stage!(
+                    "bind_maintenance",
+                    bind(
+                        stage!(
+                            "maintenance_operation",
+                            Operation::maintenance(avatar.maintenance_timeout_ms).map_err(|_| ())
+                        ),
+                        generation.clone(),
+                        expected,
+                    )
+                );
                 let prepare_dir = artifacts.join(format!("prepare-{}", request.sequence));
-                std::fs::create_dir_all(&prepare_dir).map_err(|_| ())?;
+                stage!(
+                    "prepare_dir",
+                    std::fs::create_dir_all(&prepare_dir).map_err(|_| ())
+                );
                 if !voice_ready.load(Ordering::Acquire) {
                     let began = std::time::Instant::now();
                     let mut attempts = 0;
@@ -595,12 +651,18 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                             "scope":"silent_tts_preparation_not_playback","elapsed_ms":began.elapsed().as_millis(),"audio_discarded":true,"synthesis_attempts":attempts,"model_api_calls":if attempts==0 {Some(0)}else{None}})
                         }
                     };
-                    serde_json::to_writer_pretty(
-                        std::fs::File::create_new(prepare_dir.join("tts-warmup.json"))
-                            .map_err(|_| ())?,
-                        &report,
-                    )
-                    .map_err(|_| ())?;
+                    stage!(
+                        "tts_warmup_report",
+                        serde_json::to_writer_pretty(
+                            stage!(
+                                "tts_warmup_file",
+                                std::fs::File::create_new(prepare_dir.join("tts-warmup.json"))
+                                    .map_err(|_| ())
+                            ),
+                            &report,
+                        )
+                        .map_err(|_| ())
+                    );
                     if outcome.is_err() || cancelled {
                         send(
                             if cancelled {
@@ -622,14 +684,17 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                     }
                     voice_ready.store(true, Ordering::Release);
                 }
-                send(
-                    Kind::Preparing,
-                    "VISUAL_PREPARING",
-                    request.sequence,
-                    true,
-                    &session,
-                    None,
-                )?;
+                stage!(
+                    "event_visual_preparing",
+                    send(
+                        Kind::Preparing,
+                        "VISUAL_PREPARING",
+                        request.sequence,
+                        true,
+                        &session,
+                        None,
+                    )
+                );
                 if session.as_ref().is_some_and(|s| s.available()) {
                     send(
                         Kind::Prepared,
@@ -1381,6 +1446,9 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
         }
         Ok(())
     })();
+    if result.is_err() {
+        eprintln!("[private-video-control] loop terminated with error");
+    }
     let _ = generation.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1));
     if let Some(view) = standby.take() {
         view.revoke();

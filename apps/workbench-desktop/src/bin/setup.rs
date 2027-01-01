@@ -242,14 +242,39 @@ fn relative_path(root: &Path, value: &str) -> Option<PathBuf> {
 /// sole clue. The repo-local FlashHead venv carries both layers; the worker
 /// venv carries only the wire layer, so it must not win because it is found
 /// first.
-fn probe(executable: &Path, args: &[String], code: &str) -> bool {
-    std::process::Command::new(executable)
+fn probe(executable: &Path, args: &[String], code: &str) -> Option<i32> {
+    // Probe in the same isolated environment as the avatar worker: an Explorer
+    // or shell-launched desktop process may carry PYTHONHOME/PYTHONPATH/user
+    // variables that break imports here while the sealed worker still works.
+    let mut command = std::process::Command::new(executable);
+    command.env_clear();
+    for name in [
+        "SystemRoot",
+        "WINDIR",
+        "PATH",
+        "CUDA_PATH",
+        "CUDA_HOME",
+        "TEMP",
+        "TMP",
+    ] {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, plain_path(Path::new(&value)));
+        }
+    }
+    let status = command
         .args(args)
         .arg(code)
+        .env("PYTHONUTF8", "1")
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env("PYTHONFAULTHANDLER", "1")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+        .status();
+    match status {
+        Ok(status) if status.success() => Some(0),
+        Ok(status) => status.code().or(Some(-1)),
+        Err(_) => None,
+    }
 }
 fn resolve_executable(root: &Path, spec: &ExecutableDescriptor) -> Result<PathBuf, String> {
     let mut candidates: Vec<PathBuf> = Vec::new();
@@ -283,14 +308,29 @@ fn resolve_executable(root: &Path, spec: &ExecutableDescriptor) -> Result<PathBu
             continue;
         }
         found_any = true;
-        if !probe(&candidate, &spec.probe_args, &spec.wire_probe) {
+        let wire = probe(&candidate, &spec.probe_args, &spec.wire_probe);
+        eprintln!(
+            "[avatar-probe] candidate={} wire={wire:?}",
+            candidate.display()
+        );
+        if wire != Some(0) {
             continue;
         }
         found_wire = true;
-        if !probe(&candidate, &spec.probe_args, &spec.runtime_probe) {
+        let runtime = probe(&candidate, &spec.probe_args, &spec.runtime_probe);
+        eprintln!(
+            "[avatar-probe] candidate={} runtime={runtime:?}",
+            candidate.display()
+        );
+        if runtime != Some(0) {
             continue;
         }
-        if probe(&candidate, &spec.probe_args, &spec.accelerator_probe) {
+        let accelerator = probe(&candidate, &spec.probe_args, &spec.accelerator_probe);
+        eprintln!(
+            "[avatar-probe] candidate={} accelerator={accelerator:?}",
+            candidate.display()
+        );
+        if accelerator == Some(0) {
             return Ok(candidate);
         }
     }
@@ -358,8 +398,8 @@ pub(super) fn default_config_for_portrait(
     const SAMPLES_PER_FRAME: u64 = 960;
     let data = live.data.as_ref().map_err(Clone::clone)?;
     if only_voice {
-        let tts = data_path(data, "cache/voice-only-tts.json")?;
-        let profile = data_path(data, "cache/voice-only-session.json")?;
+        let tts = plain_path(&data_path(data, "cache/voice-only-tts.json")?);
+        let profile = plain_path(&data_path(data, "cache/voice-only-session.json")?);
         if !tts.is_file() {
             write_json(
                 &tts,
@@ -414,13 +454,14 @@ pub(super) fn default_config_for_portrait(
             return Err(code.into());
         }
     }
-    let avatar_config = data_path(data, "cache/default-avatar.json")?;
-    let tts_config = data_path(data, "cache/default-tts.json")?;
-    let temp_dir = data_path(data, "cache/avatar-temp")?;
+    // Every path written into a worker/session config is exported to the
+    // isolated Python process and its native toolchains (MSVC/Triton). A `\\?\`
+    // verbatim path from DataRoot::resolve makes cl.exe fail with C1083, so
+    // strip it at the config boundary rather than only on selected variables.
+    let avatar_config = plain_path(&data_path(data, "cache/default-avatar.json")?);
+    let tts_config = plain_path(&data_path(data, "cache/default-tts.json")?);
+    let temp_dir = plain_path(&data_path(data, "cache/avatar-temp")?);
     fs::create_dir_all(&temp_dir).map_err(|_| "DEFAULT_WRITE_FAILED")?;
-    // The worker exports this directory to native toolchains (MSVC via
-    // Triton); a `\\?\` verbatim path makes cl.exe fail with C1083.
-    let temp_dir = plain_path(&temp_dir);
 
     write_json(
         &avatar_config,
@@ -428,14 +469,14 @@ pub(super) fn default_config_for_portrait(
             "safetensors_backend": "mmap",
             "backend": {
                 "kind": "isolated_worker",
-                "executable": runtime.executable,
-                "entry": worker,
+                "executable": plain_path(&runtime.executable),
+                "entry": plain_path(&worker),
             },
-            "upstream_dir": upstream,
-            "dependency_dirs": [scripts, contracts],
-            "model_dir": model_dir,
-            "wav2vec_dir": wav2vec_dir,
-            "portrait": portrait,
+            "upstream_dir": plain_path(&upstream),
+            "dependency_dirs": [plain_path(&scripts), plain_path(&contracts)],
+            "model_dir": plain_path(&model_dir),
+            "wav2vec_dir": plain_path(&wav2vec_dir),
+            "portrait": plain_path(&portrait),
             "portrait_sha256": portrait_hash,
             "portrait_authorized": true,
             "temp_dir": temp_dir,
@@ -463,7 +504,7 @@ pub(super) fn default_config_for_portrait(
         }),
     )?;
 
-    let profile = data_path(data, "cache/live-session.json")?;
+    let profile = plain_path(&data_path(data, "cache/live-session.json")?);
     // The prepared cache holds one sentence per entry, so its byte budget has to
     // cover the largest sentence the TTS surface may return rather than a fixed
     // number chosen for a smaller geometry: at 768² one frame is 2.25 MiB, and a

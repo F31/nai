@@ -2,7 +2,7 @@
 use super::worker::Config;
 use nai_contracts::workbench::WorkbenchError as Error;
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 pub(crate) fn command(
@@ -17,7 +17,15 @@ pub(crate) fn command(
         std::fs::create_dir_all(directory).map_err(|_| Error::IoFailed)?;
     }
     let (executable, entry) = config.backend.isolated_worker();
-    let mut command = Command::new(executable);
+    // A stale or externally supplied config may still carry `\\?\` verbatim
+    // paths; strip them at the process boundary too so the interpreter, its
+    // entry script, PYTHONPATH, config file and cwd stay plain for native
+    // toolchains spawned by the worker.
+    let executable = PathBuf::from(external_path(executable));
+    let entry = PathBuf::from(external_path(entry));
+    let config_path = PathBuf::from(external_path(config_path));
+    let upstream_dir = PathBuf::from(external_path(&config.upstream_dir));
+    let mut command = Command::new(&executable);
     command.env_clear();
     // Explicit native compiler environment for the Windows maintenance
     // profile. Credentials/proxy/user variables remain absent.
@@ -39,7 +47,8 @@ pub(crate) fn command(
         config
             .dependency_dirs
             .iter()
-            .chain(std::iter::once(&config.upstream_dir)),
+            .map(|p| external_path(p))
+            .chain(std::iter::once(external_path(&upstream_dir))),
     )
     .map_err(|_| Error::InvalidArgument)?;
     command
@@ -77,10 +86,10 @@ pub(crate) fn command(
             "NAI_AVATAR_TOKEN",
             token.iter().map(|b| format!("{b:02x}")).collect::<String>(),
         )
-        .arg(entry)
+        .arg(&entry)
         .arg("--config")
-        .arg(config_path)
-        .current_dir(&config.upstream_dir)
+        .arg(&config_path)
+        .current_dir(&upstream_dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(std::fs::File::create_new(log).map_err(|_| Error::IoFailed)?);

@@ -20,7 +20,7 @@ test('configuration separates bounded maintenance and business without old-confi
  const schema=JSON.parse(await readFile('schemas/config/avatar-worker.schema.json','utf8'));
  assert.equal(schema.additionalProperties,false);
  for(const name of ['maintenance_timeout_ms','warmup_samples'])assert.ok(schema.required.includes(name));
- assert.equal(schema.properties.maintenance_timeout_ms.maximum,240000);
+ assert.equal(schema.properties.maintenance_timeout_ms.maximum,900000);
  assert.equal(schema.properties.timeout_ms.maximum,45000);
  assert.equal(schema.properties.warmup_samples.maximum,144000);
 });

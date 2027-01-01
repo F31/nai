@@ -29,7 +29,7 @@ impl Operation {
     }
     /// Explicit isolated process maintenance only; never store/control/model I/O.
     pub fn maintenance(ttl_ms: u32) -> Result<Self> {
-        Self::bounded(ttl_ms, 240000)
+        Self::bounded(ttl_ms, 900000)
     }
     fn bounded(ttl_ms: u32, maximum: u32) -> Result<Self> {
         if !(1..=maximum).contains(&ttl_ms) {
@@ -67,7 +67,7 @@ impl Operation {
     }
     /// Isolated worker startup only; inherits ancestor cancellation/deadline.
     pub fn maintenance_child(&self, ttl_ms: u32) -> Result<Self> {
-        self.child_bounded(ttl_ms, 240000)
+        self.child_bounded(ttl_ms, 900000)
     }
     fn child_bounded(&self, ttl_ms: u32, maximum: u32) -> Result<Self> {
         self.check()?;
@@ -388,13 +388,13 @@ mod model_operation_tests {
     }
     #[test]
     fn maintenance_does_not_raise_business_or_child_budgets() {
-        assert!(Operation::maintenance(240001).is_err());
+        assert!(Operation::maintenance(900001).is_err());
         assert!(Operation::maintenance(0).is_err());
         assert!(Operation::model_task(45001).is_err());
         assert!(Operation::new(4001).is_err());
-        let root = Operation::maintenance(240000).unwrap();
+        let root = Operation::maintenance(900000).unwrap();
         let short = Operation::maintenance(1000).unwrap();
-        let inherited = short.maintenance_child(240000).unwrap();
+        let inherited = short.maintenance_child(900000).unwrap();
         assert_eq!(inherited.deadline, short.deadline);
         short.cancel();
         assert_eq!(inherited.check(), Err(Error::Cancelled));

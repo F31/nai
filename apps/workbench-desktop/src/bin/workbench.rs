@@ -1131,16 +1131,25 @@ fn main() {
         .is_some_and(|arg| arg == "--private-video-control")
     {
         #[cfg(windows)]
-        if args.len() == 4
-            && std::env::current_exe().ok().as_deref() == Some(Path::new(&args[2]))
-            && nai_workbench_engine::live::control::run(
-                Path::new(&args[1]),
-                Path::new(&args[2]),
-                Path::new(&args[3]),
-            )
-            .is_ok()
         {
-            return;
+            let current = std::env::current_exe().ok();
+            if args.len() == 4 && current.as_deref() == Some(Path::new(&args[2])) {
+                match nai_workbench_engine::live::control::run(
+                    Path::new(&args[1]),
+                    Path::new(&args[2]),
+                    Path::new(&args[3]),
+                ) {
+                    Ok(()) => return,
+                    Err(code) => eprintln!("[private-video-control] control::run failed: {code}"),
+                }
+            } else {
+                eprintln!(
+                    "[private-video-control] identity mismatch: argc={} current_exe={:?} declared={:?}",
+                    args.len(),
+                    current,
+                    args.get(2)
+                );
+            }
         }
         std::process::exit(1);
     }

@@ -473,9 +473,21 @@ mod tests {
     };
 
     fn test_live(workspace: &Path) -> Live {
+        // Isolate the discovered root from the developer machine's real model
+        // and Python assets: when TEMP lives inside the checkout, an upward
+        // find_root would otherwise bind these fixture tests to real hardware.
+        let runtime = workspace.join("runtime");
+        fs::create_dir_all(runtime.join("scripts")).unwrap();
+        fs::create_dir_all(runtime.join("docs")).unwrap();
+        fs::write(runtime.join("docs/jjf.jpg"), b"").unwrap();
+        fs::write(
+            runtime.join("scripts/avatar-backend.json"),
+            r#"{"schema":"nai.avatar-backend.v1","isolated_worker":{"entry":"scripts/flashhead_stream_worker.py","executable":{"candidates":[],"path_names":[],"probe_args":["-c"],"wire_probe":"","runtime_probe":"","accelerator_probe":""}}}"#,
+        )
+        .unwrap();
         Live {
             controller: Mutex::new(None),
-            runtime: workspace.to_owned(),
+            runtime,
             data: Ok(DataRoot::open(workspace.join("data")).unwrap()),
             importing: Arc::new(Mutex::new(())),
             trial: Mutex::default(),
