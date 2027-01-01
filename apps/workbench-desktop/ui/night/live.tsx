@@ -2,7 +2,7 @@
 // realtime inbox on the right, following docs/nai-studio-night.html.
 import { useEffect, useRef, useState } from 'react';
 import { invoke, LiveKind as Kind } from './api';
-import { native, loopStatus, localGenerationActive, LocalElapsed, monotonicNow } from './core';
+import { native, loopStatus, localGenerationActive, LocalElapsed, monotonicNow, message } from './core';
 import { useSession } from './session';
 import { useGo } from './nav';
 import { Icon, Line, Modal, Tag } from './ui';
@@ -35,7 +35,7 @@ function clampClock(seconds: number) {
 export function LiveDesk() {
     const s = useSession();
     const go = useGo();
-    const [modal, setModal] = useState<'lineup' | 'insert' | 'decision' | null>(null);
+    const [modal, setModal] = useState<'lineup' | 'insert' | 'decision' | 'avatar' | null>(null);
     const [library, setLibrary] = useState<NarrativeCatalog | null>(null);
     const screenRef = useRef<HTMLElement>(null);
     const {view} = s;
@@ -86,7 +86,7 @@ export function LiveDesk() {
                                 <span>{clampClock(seconds)}</span>
                             </div>
                             <div className="row">
-                                <button className="glass" onClick={() => go(9, 'video')} title="肖像与视频模型设置">
+                                <button className="glass" onClick={() => setModal('avatar')} title="数字人形象：选择、上传肖像与裁剪">
                                     <Icon name="user" />数字人
                                 </button>
                                 <button className="glass" onClick={() => go(10)} title="画面与输出设置">
@@ -252,6 +252,7 @@ export function LiveDesk() {
             <FaqDrill question={s.question} participant={s.participant} canPlay={s.canAsk} />
             <p className="hint">播放已备内容时可插问；回答后自动继续原稿。停止将同时取消回答和恢复。</p>
         </Modal>}
+        {modal === 'avatar' && <AvatarModal onClose={() => setModal(null)} />}
         {modal === 'decision' && <Modal title="自主导演 · 决策" onClose={() => setModal(null)}>
             <Line label="当前状态"><Tag tone="vio">{s.sayState}</Tag></Line>
             <p className="hint">{dirText}</p>
@@ -271,4 +272,47 @@ export function LiveDesk() {
 
 function voiceModeLabel(audioOnly: boolean) {
     return audioOnly ? '纯语音模式' : '数字人音画';
+}
+
+const PORTRAIT_RIGHTS = '我拥有该肖像的使用权';
+const PORTRAIT_CROP = '裁剪比例（面部占比）：';
+const PORTRAIT_EMPTY = '尚未导入肖像。上传一张已获授权的 JPG 后即可生成数字人音画。';
+
+/** Live-desk portrait picker: preview grid + upload + crop, per the avatar
+ *  button on the stage. Selection re-applies the video session, which refreshes
+ *  the stage preview bound to `visual.preview`. */
+function AvatarModal({ onClose }: { onClose: () => void }) {
+    const s = useSession();
+    const {visual, visualBusy, visualNotice, visualError, authorizedPortrait, setAuthorizedPortrait, crop, setCrop, updateVisual, view} = s;
+    return <Modal title="数字人形象" onClose={onClose}>
+        {visual?.previews.length
+            ? <div className="portraitGrid" role="listbox" aria-label="肖像预览列表">
+                {visual.previews.map(portrait => (
+                    <button key={portrait.id} role="option" aria-selected={portrait.id === visual.selected}
+                        className={'item grow' + (portrait.id === visual.selected ? ' on' : '')}
+                        disabled={visualBusy || view.busy}
+                        title={portrait.id === visual.selected ? '当前肖像' : '选择该肖像'}
+                        onClick={() => { if (portrait.id !== visual.selected) void updateVisual({action: 'select_portrait', id: portrait.id}); }}>
+                        {portrait.image
+                            ? <img alt={'肖像预览 ' + portrait.name} src={portrait.image} />
+                            : <span className="num"><Icon name="user" /></span>}
+                        <small className="ellipsis">{portrait.name}</small>
+                    </button>
+                ))}
+            </div>
+            : <p className="hint">{PORTRAIT_EMPTY}</p>}
+        <label><input type="checkbox" checked={authorizedPortrait} disabled={visualBusy || view.busy}
+            onChange={event => setAuthorizedPortrait(event.target.checked)} /> {PORTRAIT_RIGHTS}</label>
+        <button disabled={!native || !authorizedPortrait || visualBusy || view.busy}
+            onClick={() => void updateVisual({action: 'import_portrait', authorized: authorizedPortrait})}>上传肖像</button>
+        <label htmlFor="portrait-crop">{PORTRAIT_CROP}{crop.toFixed(1)}</label>
+        <input id="portrait-crop" type="range" min="1.5" max="4" step="0.1" value={crop}
+            disabled={!native || visualBusy || view.busy}
+            onChange={event => setCrop(Number(event.target.value))} />
+        <button disabled={!native || visualBusy || view.busy || !visual || Math.abs(crop - visual.face_ratio) < 0.05}
+            onClick={() => void updateVisual({action: 'set_crop', face_ratio: crop})}>保存裁剪</button>
+        {visual?.blocker && <p role="alert" className="error">资源不足，已阻断：{message(visual.blocker)}</p>}
+        {visualNotice && <p role={visualError ? 'alert' : 'status'}>{visualNotice}</p>}
+        <p className="hint">选择或裁剪后立即应用并刷新舞台画面；视频模型目录仍在「设置 → 模型 → 视频模型」管理。</p>
+    </Modal>;
 }

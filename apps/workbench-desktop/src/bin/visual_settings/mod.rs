@@ -25,6 +25,7 @@ pub(super) struct VisualView {
     manual: bool,
     checks: Option<Vec<Check>>,
     portraits: Vec<Portrait>,
+    previews: Vec<PortraitPreview>,
     selected: Option<String>,
     preview: Option<String>,
     applied: bool,
@@ -44,6 +45,15 @@ struct Portrait {
     name: String,
     #[serde(skip_serializing)]
     hash: String,
+}
+
+/// Per-portrait thumbnail for the live-desk picker: the same bounded preview
+/// the single `preview` field carries, one entry per library portrait.
+#[derive(Serialize)]
+struct PortraitPreview {
+    id: String,
+    name: String,
+    image: Option<String>,
 }
 
 
@@ -428,6 +438,14 @@ pub(super) fn operation(
             face_ratio = crop.face_ratio;
         }
     }
+    let previews = candidates
+        .iter()
+        .map(|portrait| PortraitPreview {
+            id: portrait.id.clone(),
+            name: portrait.name.clone(),
+            image: preview(data, portrait),
+        })
+        .collect();
     let preview = candidates
         .iter()
         .find(|item| Some(&item.id) == selected.as_ref())
@@ -437,6 +455,7 @@ pub(super) fn operation(
         model_dir: manual.or(auto),
         checks: report,
         portraits: candidates,
+        previews,
         selected,
         preview,
         applied,
@@ -538,7 +557,7 @@ mod tests {
                 None,
             )
             .unwrap();
-            assert_eq!(selected.selected, Some(portrait.id));
+            assert_eq!(selected.selected, Some(portrait.id.clone()));
             assert!(!selected.applied);
             // 资源不足时显式返回首个阻断码，而不是静默 applied=false。
             assert_eq!(selected.blocker, Some("MODEL_MISSING"));
@@ -547,6 +566,19 @@ mod tests {
                 selected
                     .preview
                     .unwrap()
+                    .starts_with("data:image/jpeg;base64,")
+            );
+            let thumbnail = selected
+                .previews
+                .iter()
+                .find(|item| item.id == portrait.id)
+                .unwrap_or_else(|| panic!("previews must cover every portrait"));
+            assert_eq!(thumbnail.name, portrait.name);
+            assert!(
+                thumbnail
+                    .image
+                    .as_deref()
+                    .unwrap_or_default()
                     .starts_with("data:image/jpeg;base64,")
             );
             let reopened_data = DataRoot::open(workspace.path().join("data")).unwrap();

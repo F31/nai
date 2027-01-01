@@ -49,6 +49,11 @@ textarea{min-height:93px;resize:vertical}
 .panel p,dialog p{color:#606981;overflow-wrap:anywhere}
 .panel h2,dialog h2{font-size:17px}
 .portrait{width:100%;height:290px;object-fit:cover;border-radius:12px}
+.portraitGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
+.portraitGrid .item{display:flex;flex-direction:column;padding:0;overflow:hidden;border-radius:12px}
+.portraitGrid .item img{width:100%;height:96px;object-fit:cover;display:block}
+.portraitGrid .item .num{height:96px;display:flex;align-items:center;justify-content:center;font-size:30px}
+.portraitGrid .item small{padding:5px 8px;text-align:center}
 dialog{width:min(520px,94vw);max-height:90dvh;border:none;padding:23px;border-radius:17px;color:inherit;box-shadow:0 18px 80px #17132d30}
 dialog::backdrop{background:#15102e61;backdrop-filter:blur(3px)}
 .toast{position:fixed;z-index:10;bottom:30px;left:50%;transform:translateX(-50%);background:#222435;color:white;border-radius:12px;padding:12px 20px;max-width:90vw;box-shadow:0 8px 30px #1112}

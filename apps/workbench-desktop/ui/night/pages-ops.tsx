@@ -34,7 +34,7 @@ export function RehearsalPage() {
                     {preview
                         ? <img className="portrait" src={preview} alt="私有彩排肖像预览" />
                         : <Note>尚未选择肖像；可先进行纯语音问答彩排。</Note>}
-                    <Choice title="当前形象" detail="肖像、裁剪与视频模型在模型配置中管理" onClick={() => go(9, 'video')} />
+                    <Choice title="当前形象" detail="肖像在直播页「数字人」弹层选择；视频模型在模型配置中管理" onClick={() => go(9, 'video')} />
                     <Note>彩排记录与直播列表隔离；不会连接直播间或调用直播输出。</Note>
                 </Card>
             </div>
@@ -224,15 +224,13 @@ export function ModelsPage({focus}: {focus?: PageFocus | null}) {
         <div className="col" style={{marginTop: 16}}>
             {tab === 'tts' && <TtsSettings />}
             {tab === 'llm' && <><SemanticSettings /><NetworkProxySettings /></>}
-            {tab === 'video' && <><VideoModelCard /><PortraitCard /></>}
+            {tab === 'video' && <VideoModelCard />}
             {tab === 'route' && <TaskRouting onOpenTab={selectTab} />}
         </div>
     </>;
 }
 const MODEL_DIR_HINT = '请选择包含 Model_Lite 和 VAE_LTX 的目录。';
-const PORTRAIT_PROMPT = '请选择已导入的肖像';
-const PORTRAIT_RIGHTS = '我拥有该肖像的使用权';
-const PORTRAIT_CROP = '裁剪比例（面部占比）：';
+const PORTRAIT_MOVED = '肖像选择与上传已移至直播页「数字人」弹层。';
 
 function VideoModelCard() {
     const {visual, visualBusy, visualNotice, visualError, updateVisual, view} = useSession();
@@ -250,38 +248,12 @@ function VideoModelCard() {
             <button className="solid" disabled={!native || visualBusy || view.busy}
                 onClick={() => void updateVisual({action: 'apply', model_dir: modelDir})}>保存并应用</button>
         </div>
+        <p className="hint">{PORTRAIT_MOVED}</p>
         {visualBusy && <p role="status">正在读取或检查本机配置…</p>}
         {visual?.checks && <ul>{visual.checks.map(item => <li key={item.label}>
             <strong>{item.label}</strong> · {item.error ? message(item.error) : '通过'}
         </li>)}</ul>}
         {visualNotice && <p role={visualError ? 'alert' : 'status'}>{visualNotice}</p>}
-    </Card>;
-}
-
-function PortraitCard() {
-    const s = useSession();
-    const {visual, visualBusy, authorizedPortrait, setAuthorizedPortrait, crop, setCrop, updateVisual, view} = s;
-    const blocker = visual?.blocker ? message(visual.blocker) : '';
-    return <Card title="本场肖像">
-        {visual?.preview && <img className="portrait" src={visual.preview} alt="当前选中肖像预览" />}
-        <label htmlFor="live-portrait">本场肖像</label>
-        <select id="live-portrait" value={visual?.selected ?? ''}
-            disabled={!native || visualBusy || view.busy || !visual?.portraits.length}
-            onChange={event => { if (event.target.value) void updateVisual({action: 'select_portrait', id: event.target.value}); }}>
-            <option value="">{PORTRAIT_PROMPT}</option>
-            {visual?.portraits.map(portrait => <option key={portrait.id} value={portrait.id}>{portrait.name}</option>)}
-        </select>
-        <label><input type="checkbox" checked={authorizedPortrait} disabled={visualBusy || view.busy}
-            onChange={event => setAuthorizedPortrait(event.target.checked)} /> {PORTRAIT_RIGHTS}</label>
-        <button disabled={!native || !authorizedPortrait || visualBusy || view.busy}
-            onClick={() => void updateVisual({action: 'import_portrait', authorized: authorizedPortrait})}>导入肖像</button>
-        <label htmlFor="portrait-crop">{PORTRAIT_CROP}{crop.toFixed(1)}</label>
-        <input id="portrait-crop" type="range" min="1.5" max="4" step="0.1" value={crop}
-            disabled={!native || visualBusy || view.busy}
-            onChange={event => setCrop(Number(event.target.value))} />
-        <button disabled={!native || visualBusy || view.busy || !visual || Math.abs(crop - visual.face_ratio) < 0.05}
-            onClick={() => void updateVisual({action: 'set_crop', face_ratio: crop})}>保存裁剪</button>
-        {visual?.blocker && <p role="alert" className="error">资源不足，已阻断：{blocker}</p>}
     </Card>;
 }
 const SETUP_EMPTY = '尚未完成本机依赖检查。';

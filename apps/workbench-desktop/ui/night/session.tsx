@@ -16,6 +16,7 @@ export type VisualView = {
     manual: boolean;
     checks: { label: string; error: string | null }[] | null;
     portraits: { id: string; name: string }[];
+    previews: { id: string; name: string; image: string | null }[];
     selected: string | null;
     preview: string | null;
     applied: boolean;
