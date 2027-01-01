@@ -17,28 +17,52 @@ pub fn prepare(
     parent: &Operation,
     attempts: &mut u32,
 ) -> Result<Summary, Error> {
+    prepare_with(
+        config,
+        text,
+        parent,
+        attempts,
+        |config, operation| cosyvoice::wait_idle(config, operation.clone()),
+        |config, text, op, accept| cosyvoice::stream(config, text, op, accept),
+    )
+}
+
+/// Warmup has no release surface - its sink discards every sample - so the
+/// delivery preference cannot change what a listener would get. The transport
+/// therefore follows the same dispatch as the live path: `auto` and an explicit
+/// `streaming` request both exercise the incremental transport when the
+/// provider really streams, which is the path a streaming session will use.
+/// An unhonourable request (explicit `streaming` on a provider without real
+/// incrementality) still fails here, before any provider work.
+pub fn prepare_with(
+    config: &Config,
+    text: &str,
+    parent: &Operation,
+    attempts: &mut u32,
+    wait: impl Fn(&Config, &Operation) -> Result<(), Error>,
+    mut synth: impl FnMut(
+        &Config,
+        &str,
+        Operation,
+        &mut dyn FnMut(&[u8]) -> Result<(), Error>,
+    ) -> Result<Summary, Error>,
+) -> Result<Summary, Error> {
     validate_text(text)?;
-    // Warmup discards its sink, so it is a sealed entry: `auto` stays
-    // sentence-verified and an explicit streaming request fails here, before
-    // any provider work.
-    config.sealed_mode()?;
+    config.delivery_mode()?;
     let operation = parent.model_child(config.deadline_ms)?;
     // A previous cancelled delivery may still be draining on the single server.
     // Waiting does not issue another synthesis or reset the child deadline.
-    cosyvoice::wait_idle(config, operation.clone())?;
+    wait(config, &operation)?;
     // Warmup owns its own counter, so it counts the requests it really issued:
     // a collapsed clip is synthesised again, which is one more model call than
     // the single silent delivery this used to be. Its sink discards every
-    // sample, so `delivery` (which only decides when a live sink may be fed)
-    // cannot change what warmup does; the sentence-verified rule stays.
+    // sample, so no listener-facing release policy is at stake; the
+    // sentence-verified rule (the clip must hold the sentence) stays.
     let (summary, _) = crate::speech::tts::verified(text, &operation, |operation| {
         *attempts += 1;
-        discard(
-            config,
-            text,
-            operation.clone(),
-            |config, text, op, accept| cosyvoice::stream(config, text, op, accept),
-        )
+        discard(config, text, operation.clone(), |config, text, op, accept| {
+            synth(config, text, op, accept)
+        })
     })?;
     Ok(summary)
 }
@@ -227,7 +251,7 @@ mod tests {
         ));
     }
     #[test]
-    fn sealed_warmup_refuses_forced_streaming_before_provider_work() {
+    fn an_unhonourable_streaming_request_is_refused_before_provider_work() {
         let mut config = config();
         config.delivery = nai_runtime_core::tts::Delivery::Streaming;
         let mut attempts = 0;
@@ -239,5 +263,41 @@ mod tests {
         );
         assert!(matches!(outcome, Err(Error::InvalidArgument)));
         assert_eq!(attempts, 0);
+    }
+
+    #[test]
+    fn a_streaming_warmup_follows_the_live_dispatch_into_the_discard_sink() {
+        let mut config = config();
+        config.delivery = nai_runtime_core::tts::Delivery::Streaming;
+        config.provider = nai_llm_openai::cosyvoice::ProviderSpec::Audiocpp(
+            nai_llm_openai::audiocpp::AudiocppVoice {
+                model: "qwen3-base-stream".into(),
+                voice: "".into(),
+                language: "chinese".into(),
+                streaming: true,
+            },
+        );
+        let mut attempts = 0;
+        let mut calls = 0;
+        let text = "语音准备。";
+        let floor = nai_runtime_core::tts::minimum_samples(text);
+        let outcome = prepare_with(
+            &config,
+            text,
+            &Operation::model_task(1000).unwrap(),
+            &mut attempts,
+            |_, _| Ok(()),
+            |config, _, _, push| {
+                calls += 1;
+                // The same bounded budget and even-chunk rules as any attempt.
+                assert_eq!(config.max_samples, 144000);
+                push(&vec![1; 9600])?;
+                push(&vec![2; (floor as usize - 4800) * 2])?;
+                Ok(summary(floor))
+            },
+        );
+        assert_eq!(calls, 1);
+        assert_eq!(attempts, 1);
+        assert_eq!(outcome.unwrap().samples, floor);
     }
 }
