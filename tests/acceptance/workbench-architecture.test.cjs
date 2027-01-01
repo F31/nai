@@ -406,3 +406,47 @@ test('composer crate may not touch Tauri, rusqlite or the desktop shell', async 
   assert.ok(dirty.some(e => e.includes('不得依赖 rusqlite')), dirty.join('\n'));
   assert.ok(dirty.some(e => e.includes('tauri::')), dirty.join('\n'));
 });
+
+test('desktop shell may not touch adapter crates outside the shrinking exception list', async () => {
+  const g = await guard();
+  const clean = g.desktopAdapterErrors({
+    sources: [{ path: 'apps/workbench-desktop/src/bin/commands/greeting.rs', text: '// nai_llm_openai in prose is fine\nlet _ = 1;\n' }],
+  });
+  assert.deepEqual(clean, []);
+  const dirty = g.desktopAdapterErrors({
+    sources: [
+      { path: 'apps/workbench-desktop/src/bin/new_module.rs', text: 'use nai_llm_openai::run;\n' },
+      { path: 'apps/workbench-desktop/src/bin/other.rs', text: 'let x: nai_audio_cpal::recorder::Recorder;\n' },
+      { path: 'apps/workbench-desktop/src/bin/hidden.rs', text: '// nai_foundation_sqlite in a comment only\n' },
+    ],
+  });
+  assert.ok(dirty.some(e => e.includes('bin/new_module.rs') && e.includes('nai_llm_openai')), dirty.join('\n'));
+  assert.ok(dirty.some(e => e.includes('bin/other.rs') && e.includes('nai_audio_cpal')), dirty.join('\n'));
+  assert.equal(dirty.filter(e => e.includes('hidden.rs')).length, 0);
+});
+
+test('desktop adapter exceptions must stay hot and can only shrink', async () => {
+  const g = await guard();
+  const stale = g.desktopAdapterErrors({
+    sources: [{ path: g.DESKTOP_ADAPTER_EXCEPTIONS[0], text: 'pub fn migrated() {}\n' }],
+  });
+  assert.ok(stale.some(e => e.includes('摘除')), stale.join('\n'));
+  const hot = g.desktopAdapterErrors({
+    sources: [{ path: g.DESKTOP_ADAPTER_EXCEPTIONS[0], text: 'use nai_foundation_sqlite::workbench_store::DataRoot;\n' }],
+  });
+  assert.deepEqual(hot, []);
+  // S2 冻结点：当前例外清单 10 个文件，摘除必须随迁移显式改守卫。
+  assert.equal(g.DESKTOP_ADAPTER_EXCEPTIONS.length, 10);
+  assert.equal(g.DESKTOP_FORBIDDEN_ADAPTER_CODE.length, 5);
+});
+
+test('the real desktop shell violates only inside the frozen exception inventory', async () => {
+  const g = await guard();
+  const { execFileSync } = require('node:child_process');
+  const root = path.resolve(__dirname, '../..');
+  const tracked = execFileSync('git', ['-C', root, 'ls-files', 'apps/workbench-desktop/src'], { encoding: 'utf8' })
+    .split('\n').filter(file => file.endsWith('.rs'))
+    .map(file => ({ path: file, text: require('node:fs').readFileSync(path.join(root, file), 'utf8') }));
+  const errors = g.desktopAdapterErrors({ sources: tracked });
+  assert.deepEqual(errors, []);
+});

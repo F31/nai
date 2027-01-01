@@ -48,6 +48,38 @@ export const DOMAIN_CRATES = ['crates/nai-workbench-host', 'crates/nai-studio'];
 /** ADR 0215：装配编排层 `nai-composer`，与域 crate 同样不得依赖 Tauri / SQLite / 桌面壳。 */
 export const COMPOSER_CRATE = 'crates/nai-composer';
 
+/**
+ * ADR 0227（S2 依赖倒置收口）：桌面壳不得直连底层适配器 crate。
+ * 依赖方向收敛为 `desktop -> composer/host/studio`；其中 nai_avatar_2d 与
+ * nai_plugin_sdk 已随退役批次删除，保留在禁令里防止改名回归。
+ */
+export const DESKTOP_FORBIDDEN_ADAPTER_CODE = [
+  /\bnai_audio_cpal\b/,
+  /\bnai_llm_openai\b/,
+  /\bnai_foundation_sqlite\b/,
+  /\bnai_avatar_2d\b/,
+  /\bnai_plugin_sdk\b/,
+];
+
+/**
+ * 显式例外清单（S2 起只减不增）：迁移完成的文件必须从清单摘除，
+ * 守卫会在例外文件不再含违规引用时报错，防止清单腐化。
+ */
+export const DESKTOP_ADAPTER_EXCEPTIONS = [
+  'apps/workbench-desktop/src/bin/chat/mod.rs',
+  'apps/workbench-desktop/src/bin/commands/runtime.rs',
+  'apps/workbench-desktop/src/bin/faq/semantic.rs',
+  'apps/workbench-desktop/src/bin/faq_catalog.rs',
+  'apps/workbench-desktop/src/bin/setup.rs',
+  'apps/workbench-desktop/src/bin/tts_settings/mod.rs',
+  'apps/workbench-desktop/src/bin/video_library/mod.rs',
+  'apps/workbench-desktop/src/bin/visual_settings/mod.rs',
+  'apps/workbench-desktop/src/bin/voice_library/mod.rs',
+  'apps/workbench-desktop/src/bin/workbench.rs',
+];
+
+export const DESKTOP_ADAPTER_PREFIX = 'apps/workbench-desktop/src/';
+
 /** 阶段 1 删除的旧壳/旧界面/旧权限/旧测试。它们不得再出现在仓库里。 */
 export const RETIRED_PATHS = [
   'apps/workbench-desktop/src/main.rs',
@@ -440,6 +472,31 @@ export function boundaryErrors({ crate, cargoToml, sources }) {
     const code = stripComments(text);
     for (const pattern of forbiddenCode) {
       if (pattern.test(code)) errors.push(`边界：${file} 出现禁止的实现层引用 ${pattern}`);
+    }
+  }
+  return errors;
+}
+
+/**
+ * ADR 0227（S2）：桌面壳源码不得直连底层适配器 crate；例外清单只减不增，
+ * 例外文件不再含违规引用时必须摘除。
+ */
+export function desktopAdapterErrors({ sources }) {
+  const errors = [];
+  for (const { path: file, text } of sources) {
+    if (!file.startsWith(DESKTOP_ADAPTER_PREFIX)) continue;
+    if (DESKTOP_ADAPTER_EXCEPTIONS.includes(file)) continue;
+    const code = stripComments(text);
+    for (const pattern of DESKTOP_FORBIDDEN_ADAPTER_CODE) {
+      if (pattern.test(code)) {
+        errors.push(`边界：桌面壳 ${file} 不得直连底层适配器 ${pattern}（S2，例外清单只减不增）`);
+      }
+    }
+  }
+  for (const file of DESKTOP_ADAPTER_EXCEPTIONS) {
+    const entry = sources.find(source => source.path === file);
+    if (entry && !DESKTOP_FORBIDDEN_ADAPTER_CODE.some(pattern => pattern.test(stripComments(entry.text)))) {
+      errors.push(`边界：桌面壳例外 ${file} 已无底层适配器引用，请从 DESKTOP_ADAPTER_EXCEPTIONS 摘除`);
     }
   }
   return errors;
@@ -843,6 +900,7 @@ export function checkRepository(root) {
       .filter(source => source.text !== '');
     errors.push(...unsafeErrors(rustSources));
     errors.push(...interpreterErrors(rustSources));
+    errors.push(...desktopAdapterErrors({ sources: rustSources }));
     const manifestSources = trackedPaths
       .map(file => String(file).replaceAll('\\', '/'))
       .filter(file => file.endsWith('Cargo.toml'))
@@ -864,7 +922,7 @@ export function checkRepository(root) {
     },
     summary:
       `命令目录 ${manifest.length} 条（注册 ${registered.length} / manifest ${manifest.length} / 授权 ${granted.length} / 前端字面量 ${ui.length}）；` +
-      `域 crate 与 composer 边界、旧壳退役与代码面零 v561/V5.6.1 自称检查完成（历史面保留 ${legacyCount} 个历史路径）；` +
+      `域 crate 与 composer 边界、桌面适配器直连红线（例外 ${DESKTOP_ADAPTER_EXCEPTIONS.length} 个，只减不增）、旧壳退役与代码面零 v561/V5.6.1 自称检查完成（历史面保留 ${legacyCount} 个历史路径）；` +
       `unsafe 仅限 ${UNSAFE_ALLOWED_PREFIXES.join('、')}，引擎/桌面/领域库生产代码不得命名解释器`,
   };
 }
