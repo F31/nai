@@ -124,6 +124,7 @@ pub enum WorkbenchSetting {
     PlaybackCheckpoint,
     UnattendedSafety,
     SessionEvidence,
+    NetworkProxy,
 }
 
 impl WorkbenchSetting {
@@ -153,6 +154,7 @@ impl WorkbenchSetting {
             Self::PlaybackCheckpoint => "workbench.playback_checkpoint",
             Self::UnattendedSafety => "workbench.unattended_safety",
             Self::SessionEvidence => "workbench.session_evidence",
+            Self::NetworkProxy => "workbench.network_proxy",
         }
     }
 }

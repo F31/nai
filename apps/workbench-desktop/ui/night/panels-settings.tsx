@@ -345,3 +345,68 @@ export function ChatConnections() {
     </section>;
 }
 
+
+export function NetworkProxySettings() {
+    type State = {enabled: boolean; url: string};
+    const [state, setState] = useState<State>({enabled: false, url: ''});
+    const [baseline, setBaseline] = useState<State>({enabled: false, url: ''});
+    const [busy, setBusy] = useState(false);
+    const [feedback, setFeedback] = useState('');
+    const [failed, setFailed] = useState(false);
+    const proxyErrors: Record<string, string> = {
+        PROXY_URL_REQUIRED: '已启用代理但未填写代理地址，请填写后保存。',
+        PROXY_URL_INVALID: '代理地址无效：请使用 http:// 或 https:// 开头的地址，例如 http://127.0.0.1:7890。',
+        MODEL_SETTINGS_CHANGED: '代理设置已在另一窗口更新，请重新打开设置后再保存。',
+        MODEL_DB_IO: '无法读取或保存本机代理设置。',
+    };
+    const errorText = (error: unknown) => proxyErrors[String(error)] ?? message(error);
+    useEffect(() => {
+        if (!native) return;
+        let active = true;
+        setBusy(true);
+        void invoke<State>('network_proxy', {request: {action: 'read'}})
+            .then(value => { if (active) {setState(value); setBaseline(value);} })
+            .catch(error => { if (active) {setFailed(true); setFeedback(errorText(error));} })
+            .finally(() => { if (active) setBusy(false); });
+        return () => { active = false; };
+    }, []);
+    async function save(next: State): Promise<{ok: boolean; error?: string}> {
+        if (!native || busy) return {ok: false, error: '当前不可保存，请稍后重试。'};
+        setBusy(true); setFailed(false); setFeedback('');
+        const clean = {enabled: next.enabled, url: next.url.trim()};
+        try {
+            const persisted = await invoke<State>('network_proxy',
+                {request: {action: 'save', enabled: clean.enabled, url: clean.url}});
+            setState(persisted);
+            setBaseline(persisted);
+            setFeedback(persisted.enabled
+                ? '已开启：文本模型等外部请求将经由代理访问；本机 127.0.0.1 服务不受影响。'
+                : '已关闭：外部请求直连。');
+            return {ok: true};
+        } catch (error) {
+            const text = errorText(error);
+            setFailed(true);
+            setFeedback(text);
+            return {ok: false, error: text};
+        } finally { setBusy(false); }
+    }
+    const dirty = JSON.stringify(state) !== JSON.stringify(baseline);
+    useDraftGuard('网络代理设置', dirty, () => save(state));
+    return <section className="card" aria-label="网络代理设置">
+        <h2>网络代理</h2>
+        <label htmlFor="network-proxy-enabled">
+            <input id="network-proxy-enabled" type="checkbox" checked={state.enabled} disabled={!native || busy}
+                onChange={event => {setState({...state, enabled: event.target.checked}); setFeedback('');}}/>
+            {' '}为外部请求启用代理
+        </label>
+        <label htmlFor="network-proxy-url">代理地址</label>
+        <input id="network-proxy-url" type="url" placeholder="http://127.0.0.1:7890" maxLength={256}
+            value={state.url} disabled={!native || busy}
+            onChange={event => {setState({...state, url: event.target.value}); setFeedback('');}}/>
+        <div className="actions">
+            <button type="button" disabled={!native || busy || !dirty} onClick={() => void save(state)}>保存代理设置</button>
+        </div>
+        <p>开启后，文本模型等外部请求经由所填代理访问；本机 <code>127.0.0.1</code> 语音与模型服务始终直连。代理需自行在本机运行。</p>
+        {feedback && <p role={failed ? 'alert' : 'status'}>{feedback}</p>}
+    </section>;
+}

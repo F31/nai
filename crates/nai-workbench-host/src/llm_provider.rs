@@ -35,6 +35,33 @@ pub fn run_with_connect_budget(
     nai_llm_openai::run_with_connect_budget(request, cancel, allow_loopback, connect_ms)
 }
 
+/// Fixed-budget model call through an explicit proxy (loopback stays direct).
+pub fn run_via(
+    request: LlmWorkerRequest,
+    cancel: Operation,
+    allow_loopback: bool,
+    proxy: Option<&str>,
+) -> LlmWorkerResult {
+    nai_llm_openai::run_via(request, cancel, allow_loopback, proxy)
+}
+
+/// Caller-bounded connect budget through an explicit proxy (loopback stays
+/// direct).
+pub fn run_via_connect_budget(
+    request: LlmWorkerRequest,
+    cancel: Operation,
+    allow_loopback: bool,
+    connect_ms: u32,
+    proxy: Option<&str>,
+) -> LlmWorkerResult {
+    nai_llm_openai::run_via_connect_budget(request, cancel, allow_loopback, connect_ms, proxy)
+}
+
+/// Validates an explicit proxy URL exactly like the engine's run path.
+pub fn validate_proxy(value: &str) -> Result<(), Error> {
+    nai_llm_openai::validate_proxy(value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

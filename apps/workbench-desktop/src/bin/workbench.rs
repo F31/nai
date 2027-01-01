@@ -74,6 +74,7 @@ use nai_composer::narration::NARRATION_SENTENCE_LIMIT;
 #[cfg(test)]
 use nai_studio::{live_director, storytelling_skill};
 
+mod proxy;
 #[path = "faq/semantic.rs"]
 mod semantic;
 mod chat;
@@ -580,6 +581,14 @@ async fn semantic_settings(
     request: semantic::Settings,
 ) -> Result<Option<serde_json::Value>, String> {
     runtime_commands::semantic_settings(live, request).await
+}
+
+#[tauri::command]
+async fn network_proxy(
+    live: tauri::State<'_, Live>,
+    request: proxy::Action,
+) -> Result<Option<serde_json::Value>, String> {
+    runtime_commands::network_proxy(live, request).await
 }
 #[tauri::command]
 async fn trial_semantic(
@@ -1209,6 +1218,7 @@ fn main() {
             trial_control,
             trial_semantic,
             semantic_settings,
+            network_proxy,
             tts_settings,
             tts_voices,
             voice_library,

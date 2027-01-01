@@ -304,7 +304,7 @@ async function launchHost(label) {
     env: {
       ...process.env,
       NAI_TRACE_VOICE: '1',
-      LOCALAPPDATA: profileDir,
+      WEBVIEW2_USER_DATA_FOLDER: profileDir,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort}${extraArgs ? ' ' + extraArgs : ''}`,
     },
   });

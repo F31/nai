@@ -1,7 +1,7 @@
 [[permission]]
 identifier = "allow-voice-control"
 description = "Workbench private single-room AV, night studio panels and native config selection"
-commands.allow = ["live_status", "semantic_settings", "tts_settings", "tts_voices", "voice_library", "voice_record", "live_prepare", "live_begin_local", "live_begin_audio", "live_begin_library", "narrative_library", "story_skill", "memory", "playback_checkpoint_command", "unattended_safety", "session_evidence", "local_scene", "live_start", "live_prepare_content", "live_play_prepared", "live_ask", "faq_preview", "faq_drill", "faq_replay", "chat_config", "live_inbox", "live_safety", "live_stop", "live_config", "live_default_config", "live_setup_checks"]
+commands.allow = ["live_status", "semantic_settings", "network_proxy", "tts_settings", "tts_voices", "voice_library", "voice_record", "live_prepare", "live_begin_local", "live_begin_audio", "live_begin_library", "narrative_library", "story_skill", "memory", "playback_checkpoint_command", "unattended_safety", "session_evidence", "local_scene", "live_start", "live_prepare_content", "live_play_prepared", "live_ask", "faq_preview", "faq_drill", "faq_replay", "chat_config", "live_inbox", "live_safety", "live_stop", "live_config", "live_default_config", "live_setup_checks"]
 
 [[permission]]
 identifier = "allow-knowledge-import"

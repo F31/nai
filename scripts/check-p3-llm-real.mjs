@@ -323,7 +323,7 @@ try {
       ...process.env,
       NAI_TRACE_VOICE: '1',
       NAI_DANMAKU_EVENT_PORT_FILE: portFile,
-      LOCALAPPDATA: profileDir,
+      WEBVIEW2_USER_DATA_FOLDER: profileDir,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort}${extraArgs ? ' ' + extraArgs : ''}`,
     },
   });

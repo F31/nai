@@ -68,6 +68,14 @@
       ]
     },
     {
+      "name": "network_proxy",
+      "domain": "settings",
+      "permission": "allow-voice-control",
+      "ui": [
+        "ui/night/panels-settings.tsx"
+      ]
+    },
+    {
       "name": "tts_settings",
       "domain": "tts",
       "permission": "allow-voice-control",

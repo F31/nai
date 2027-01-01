@@ -25,6 +25,7 @@ export const COMMANDS = {
     trial_control: 'trial_control',
     trial_semantic: 'trial_semantic',
     semantic_settings: 'semantic_settings',
+    network_proxy: 'network_proxy',
     tts_settings: 'tts_settings',
     tts_voices: 'tts_voices',
     voice_library: 'voice_library',
@@ -67,6 +68,8 @@ export function invoke<T>(name: CommandName, args?: Record<string, unknown>): Pr
 }
 
 export const errors: Record<string, string> = { LIVE_VOICE_ACTIVE: '请先关闭直播纯语音接收并等待设备停止。', BRIDGE_REPLY_RECENT: '这条答复刚播过，已跳过重复播报。', SCENE_INVALID: '场次无效，请填写名称和讲稿。', SCENE_LIMIT: '本机已保存 8 个场次。', SCENE_IO: '无法读写本机场次草稿。', SCENE_NOT_SAVED: '请先保存场次。', SCENE_FAQ_CHANGED: '已确认 FAQ 的版本有变化，请核对资料后重新保存场次。', FAQ_CLARIFY: '请说明所指对象，或使用本场同一参与者标识。', FAQ_PARTICIPANT_INVALID: '参与者标识最多 64 字符。', DRILL_NOT_ENABLED: '演练授权已关闭或过期。', DRILL_STALE: '模拟事件重复或授权代次已变化。', DRILL_BUSY: '当前已有待回复候选。', DRILL_EXHAUSTED: '演练需重新启动工作台。', FAQ_NO_MATCH: '没有找到已确认的 FAQ，请人工回答。', FAQ_CONFIG_INVALID: '已确认 FAQ 文件无效，请修正后重新加载音画配置。', LLM_ANSWER_TRUNCATED: '文本模型响应被截断，本次未播放或恢复；未自动重试。', LLM_NOT_CONFIGURED: '请在音画配置中设置文本模型后再提问。', LLM_CREDENTIAL_UNAVAILABLE: '无法读取文本模型凭据，请检查系统凭据配置。', LLM_AUTH_FAILED: '文本模型认证失败，请检查密钥。', LLM_PAYMENT_REQUIRED: '文本模型余额不足或需要付费。', LLM_RATE_LIMITED: '文本模型请求受限，请稍后再试；未自动重试。', LLM_TIMEOUT: '文本回答超时，本次未播放或恢复；未自动重试。', LLM_ANSWER_INVALID: '文本回答格式或长度不符合要求，本次未播放；未自动重试。', LLM_INPUT_TOO_LARGE: '原稿与问题过长，请缩短后重新准备。', LLM_REQUEST_FAILED: '文本模型请求失败，本次未播放或恢复；未自动重试。', REPLY_NOT_AVAILABLE: '请在播放已备内容时提问。', VISUAL_UNAVAILABLE: '数字人进程已断开，公共画面已清空；请重新准备。', CONTENT_NOT_PREPARED: '已备内容不匹配或已过期，请重新准备；未自动生成。', CONTENT_PREPARATION_FAILED: '内容准备失败；首版请使用一个简短完整句，检查语音服务与缓存容量后重试。', PREPARED_PLAY_FAILED: '已备内容播放未完成；已停止，不会自动重试。', VIDEO_CONFIG_REQUIRED: '视频尚未配置。请前往「设置 → 模型 → 视频模型」，也可先使用本机语音问答。', CONFIG_REQUIRED: '请在设置中选择本机音画配置。', CONFIG_INVALID: '音画配置无效，请检查所选文件。', PROGRAMS_MISSING: '缺少音画控制或音频程序，请使用完整开发组合。', NOT_PREPARED: '请先准备数字人。', BUSY: '正在处理，请稍候；需要中断可点击停止。', TEXT_INVALID: '请输入1—1024个字符。', PREPARE_FAILED: '准备未完成，请检查本机模型、形象和运行环境。', CUDA_PREPARATION_FAILED: 'CUDA 模型预热失败，数字人尚未就绪；请检查运行日志后重新准备，未自动重试。', CUDA_MEMORY_EXHAUSTED: '显存不足，数字人准备失败；请关闭其他占用显存的程序后重试。', HOST_MEMORY_EXHAUSTED: '系统内存或页面文件空间不足，数字人准备失败；请释放内存后重新准备。', TTS_PREPARATION_FAILED: '语音预热失败，请检查本地语音服务后重新准备；未自动重试。', PREPARATION_CANCELLED: '数字人准备已停止。', MODEL_PREPARATION_FAILED: '模型加载或预热失败，请检查模型文件和运行环境。', PREPARATION_TIMEOUT: '数字人准备超时，尚未就绪；未自动重试。本机首次准备需要编译推理内核（约数分钟），编译结果会保留，重新点击准备通常即可在时限内完成。', PLAY_FAILED: '本段音画播放未完成，请检查语音服务和设备；未自动重试。', SESSION_EXITED: '音画会话已退出，请检查配置后重新选择；不会自动恢复。' };
+errors.PROXY_URL_REQUIRED = '已启用代理但未填写代理地址，请填写后保存。';
+errors.PROXY_URL_INVALID = '代理地址无效：请使用 http:// 或 https:// 开头的地址，例如 http://127.0.0.1:7890。';
 errors.OBS_NOT_CONFIGURED = '请先选择包含独立 OBS 的本机音画配置。';
 errors.DEFAULT_ASSETS_MISSING = '默认配置所需模型或素材缺失，请检查本机装配目录。';
 errors.PYTHON_MISSING = '未找到本机 Python 解释器，无法启动形象 worker。';

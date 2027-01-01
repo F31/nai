@@ -134,7 +134,7 @@ fn configured_chat_decision_once() {
     let config = active_text_model(&data).unwrap().expect("configured model");
     let op = nai_runtime_core::foundation::Operation::model_task(15000).unwrap();
     let decision = semantic::chat(
-        config, "早安，主播".into(), vec![], String::new(), String::new(), None, op,
+        config, "早安，主播".into(), vec![], String::new(), String::new(), None, op, None,
     ).unwrap();
     assert!(matches!(decision, semantic::ChatDecision::Reply { .. }));
 }
@@ -148,7 +148,7 @@ fn configured_business_reference_once() {
     let op = nai_runtime_core::foundation::Operation::model_task(15000).unwrap();
     let decision = semantic::chat(
         config, "请问订单发出后怎么查看快递进度？".into(), vec![], String::new(), String::new(),
-        Some(vec!["如何选择衣服尺码？".into(), "发货后如何查询订单物流？".into()]), op,
+        Some(vec!["如何选择衣服尺码？".into(), "发货后如何查询订单物流？".into()]), op, None,
     ).unwrap();
     assert!(matches!(decision, semantic::ChatDecision::Business { id: Some(1) }));
 }

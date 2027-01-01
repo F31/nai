@@ -197,7 +197,8 @@ impl StoryGenerator for ConfiguredStoryGenerator<'_> {
         let config = story_model(self.data)?;
         let system = "你是直播故事电台的大纲编辑。只输出 JSON 对象 {\"items\":[\"...\"]}，给出 3 到 8 个中文段落标题，内容原创、不含未确认业务事实。不要输出其它文字。".to_owned();
         let input = serde_json::json!({"topic": topic, "branch_version": version}).to_string();
-        let raw = semantic::story_completion(config, system, input)?;
+        let proxy = proxy_setting(self.data).map_err(|_| "STORY_GENERATION_FAILED")?;
+        let raw = semantic::story_completion(config, system, input, proxy)?;
         parse_story_items(&raw, "items")
     }
 
@@ -222,7 +223,8 @@ impl StoryGenerator for ConfiguredStoryGenerator<'_> {
             },
         })
         .to_string();
-        let raw = semantic::story_completion(config, system, input)?;
+        let proxy = proxy_setting(self.data).map_err(|_| "STORY_GENERATION_FAILED")?;
+        let raw = semantic::story_completion(config, system, input, proxy)?;
         let sentences = normalize_story_sentences(parse_story_items(&raw, "sentences")?);
         #[cfg(debug_assertions)]
         if std::env::var_os("NAI_TRACE_STORY").is_some() {
@@ -284,6 +286,41 @@ pub(super) fn active_text_model(
         .transpose()
         .map(|catalog| catalog.and_then(|catalog| catalog.active().cloned()))
         .map_err(str::to_owned)
+}
+
+/// Explicit proxy for external requests, read from the network-proxy
+/// setting row. `None` when disabled or unset.
+pub(super) fn proxy_setting(
+    data: &DataRoot,
+) -> std::result::Result<Option<String>, String> {
+    let stored = setting_state(data, WorkbenchSetting::NetworkProxy, || Ok(None))?;
+    let Some(value) = stored else {
+        return Ok(None);
+    };
+    let state: crate::proxy::State =
+        serde_json::from_value(value).map_err(|_| "PROXY_URL_INVALID".to_owned())?;
+    Ok(state.proxy())
+}
+
+pub(super) async fn network_proxy(
+    live: tauri::State<'_, Live>,
+    request: crate::proxy::Action,
+) -> Result<Option<serde_json::Value>, String> {
+    let data = live.data.as_ref().map_err(Clone::clone)?;
+    match request {
+        crate::proxy::Action::Read => {
+            let stored = setting_state(data, WorkbenchSetting::NetworkProxy, || Ok(None))?;
+            Ok(Some(stored.unwrap_or(serde_json::json!({"enabled": false, "url": ""}))))
+        }
+        crate::proxy::Action::Save { enabled, url } => {
+            let state = crate::proxy::State { enabled, url };
+            state.validate().map_err(str::to_owned)?;
+            let stored = setting_state(data, WorkbenchSetting::NetworkProxy, || Ok(None))?;
+            let saved =
+                persist_setting_state(data, WorkbenchSetting::NetworkProxy, stored.as_ref(), &state)?;
+            Ok(Some(saved))
+        }
+    }
 }
 
 pub(super) async fn tts_settings(
@@ -442,7 +479,8 @@ pub(super) async fn semantic_settings(
         if matches!(request, Settings::Check { .. }) {
             config.check_credential()?;
         } else {
-            tauri::async_runtime::spawn_blocking(move || config.test_model())
+            let proxy = proxy_setting(data)?;
+            tauri::async_runtime::spawn_blocking(move || config.test_model(proxy))
                 .await
                 .map_err(|_| "LLM_REQUEST_FAILED")??;
         }
@@ -525,8 +563,9 @@ pub(super) async fn trial_semantic(
         (config, candidates, op)
     };
     let worker = op.clone();
+    let proxy = proxy_setting(live.data.as_ref().map_err(Clone::clone)?)?;
     let result = tauri::async_runtime::spawn_blocking(move || {
-        semantic::search(config, question, candidates, worker)
+        semantic::search(config, question, candidates, worker, proxy)
     })
     .await;
     let mut trial = live.trial.lock().map_err(|_| "STATE_FAILED")?;
@@ -624,8 +663,9 @@ pub(super) async fn preview_bridge_reply(live: &Live, epoch: u32, request: u32) 
     };
     let question = comment.content;
     let worker = op.clone();
+    let proxy = proxy_setting(live.data.as_ref().map_err(Clone::clone)?)?;
     let result = tauri::async_runtime::spawn_blocking(move || {
-        semantic::search(config, question, candidates, worker)
+        semantic::search(config, question, candidates, worker, proxy)
     })
     .await;
 

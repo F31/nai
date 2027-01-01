@@ -1217,8 +1217,9 @@ pub(super) async fn review_live_semantic(live: &Live, event_id: u32, smart_epoch
     };
     let worker = operation.clone();
     let content = event.content.clone();
+    let proxy = runtime_commands::proxy_setting(live.data.as_ref().map_err(Clone::clone)?)?;
     let result = tauri::async_runtime::spawn_blocking(move || {
-        semantic::search(config, content, candidates, worker)
+        semantic::search(config, content, candidates, worker, proxy)
     })
     .await;
 
@@ -1327,7 +1328,8 @@ pub(super) async fn review_live_chat(live: &Live, event_id: u32, epoch: u64) -> 
     let questions = business.as_ref().map(|(_, questions)| questions.clone());
     #[cfg(debug_assertions)]
     trace_voice("event", event_id, format_args!("chat=start"));
-    let output = tauri::async_runtime::spawn_blocking(move || semantic::chat(config, content, context, persona, rules, questions, worker)).await;
+        let proxy = runtime_commands::proxy_setting(live.data.as_ref().map_err(Clone::clone)?)?;
+    let output = tauri::async_runtime::spawn_blocking(move || semantic::chat(config, content, context, persona, rules, questions, worker, proxy)).await;
     let mut inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
     inbox.finish_semantic(sequence)?;
     operation.check().map_err(|_| "LLM_TIMEOUT")?;

@@ -12,7 +12,7 @@ import { Card, Choice, Icon, Line, Note, PageTitle, Tabs, Tag } from './ui';
 import { invoke, type CommandName } from './api';
 import {
     AuditionTiming, ChatConnections, DanmakuBridgeSettings, DouyinReplay, FaqDrill, FaqPreview,
-    PrivateTrial, SemanticSettings, SessionEvidencePanel, TtsSettings,
+    NetworkProxySettings, PrivateTrial, SemanticSettings, SessionEvidencePanel, TtsSettings,
 } from './panels';
 
 export function RehearsalPage() {
@@ -223,7 +223,7 @@ export function ModelsPage({focus}: {focus?: PageFocus | null}) {
         <Tabs label="模型类型" items={MODEL_TABS} value={tab} onChange={selectTab} />
         <div className="col" style={{marginTop: 16}}>
             {tab === 'tts' && <TtsSettings />}
-            {tab === 'llm' && <SemanticSettings />}
+            {tab === 'llm' && <><SemanticSettings /><NetworkProxySettings /></>}
             {tab === 'video' && <><VideoModelCard /><PortraitCard /></>}
             {tab === 'route' && <TaskRouting onOpenTab={selectTab} />}
         </div>

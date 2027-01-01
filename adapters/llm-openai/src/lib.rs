@@ -35,6 +35,7 @@ pub fn run(request: LlmWorkerRequest, cancel: Operation, allow_loopback: bool) -
         allow_loopback,
         3000,
         OutputLimit::Fixed(256),
+        None,
     )
 }
 /// Connection establishment shares the caller's finite network deadline.
@@ -45,13 +46,57 @@ pub fn run_with_connect_budget(
     allow_loopback: bool,
     connect_ms: u32,
 ) -> LlmWorkerResult {
+    run_via_connect_budget(request, cancel, allow_loopback, connect_ms, None)
+}
+/// Caller-provided proxy variant of `run` (fixed three-second connect budget).
+/// An explicit proxy replaces environment proxies for the call; loopback
+/// targets stay direct regardless of the setting.
+pub fn run_via(
+    request: LlmWorkerRequest,
+    cancel: Operation,
+    allow_loopback: bool,
+    proxy: Option<&str>,
+) -> LlmWorkerResult {
+    execute(
+        request,
+        cancel,
+        allow_loopback,
+        3000,
+        OutputLimit::Fixed(256),
+        proxy,
+    )
+}
+/// Caller-bounded connect budget with an optional explicit proxy, used by
+/// live chat, FAQ selection and story completions.
+pub fn run_via_connect_budget(
+    request: LlmWorkerRequest,
+    cancel: Operation,
+    allow_loopback: bool,
+    connect_ms: u32,
+    proxy: Option<&str>,
+) -> LlmWorkerResult {
     execute(
         request,
         cancel,
         allow_loopback,
         connect_ms,
         OutputLimit::AtMost(4096),
+        proxy,
     )
+}
+/// Validates an explicit proxy URL: http(s) only, host required, no query or
+/// fragment, at most 256 bytes. Userinfo is allowed for authenticated proxies.
+pub fn validate_proxy(value: &str) -> Result<()> {
+    let url = reqwest::Url::parse(value).map_err(|_| Error::InvalidArgument)?;
+    if value.len() > 256
+        || !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(Error::InvalidArgument);
+    }
+    Ok(())
 }
 enum OutputLimit {
     Fixed(u32),
@@ -71,6 +116,7 @@ fn execute(
     allow_loopback: bool,
     connect_ms: u32,
     output: OutputLimit,
+    proxy: Option<&str>,
 ) -> LlmWorkerResult {
     let id = request.task_id.clone();
     let key = zeroize::Zeroizing::new(std::mem::take(&mut request.api_key));
@@ -95,6 +141,9 @@ fn execute(
         {
             return Err(Error::InvalidArgument);
         }
+        if let Some(proxy) = proxy {
+            validate_proxy(proxy)?;
+        }
         let secret = std::str::from_utf8(&key).map_err(|_| Error::InvalidArgument)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -103,7 +152,10 @@ fn execute(
         runtime.block_on(async{
    let network_ms=cancel.remaining_ms()?.min(request.deadline_ms);
    let builder=reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).retry(reqwest::retry::never()).connect_timeout(Duration::from_millis(connect_ms.min(network_ms).into())).timeout(Duration::from_millis(network_ms.into()));
-   let builder=if allow_loopback&&url.scheme()=="http"{builder.no_proxy()}else{builder};
+   let loopback=allow_loopback&&url.scheme()=="http"&&matches!(url.host_str(),Some("127.0.0.1"|"[::1]"|"localhost"));
+   let builder=if loopback{builder.no_proxy()}
+       else if let Some(proxy)=proxy{builder.no_proxy().proxy(reqwest::Proxy::all(proxy).map_err(|_|Error::InvalidArgument)?)}
+       else{builder};
    let client=builder.build().map_err(|_|Error::CapabilityUnavailable)?;
    cancel.check()?;
    let mut auth=reqwest::header::HeaderValue::from_str(&format!("Bearer {secret}")).map_err(|_|Error::InvalidArgument)?;auth.set_sensitive(true);
@@ -231,6 +283,64 @@ mod tests {
             assert!(!result.request_started);
             assert!(result.text.is_empty());
         }
+    }
+    #[test]
+    fn proxy_validation_rejects_non_http_schemes_and_junk() {
+        for bad in [
+            "ftp://127.0.0.1:7890",
+            "socks5://127.0.0.1:7890",
+            "not a url",
+            "http://127.0.0.1:7890?pool=x",
+            "https://127.0.0.1:7890#frag",
+            "",
+        ] {
+            assert!(validate_proxy(bad).is_err(), "{bad}");
+        }
+        for good in [
+            "http://127.0.0.1:7890",
+            "https://proxy.example.com",
+            "http://user:pass@127.0.0.1:7890",
+        ] {
+            assert!(validate_proxy(good).is_ok(), "{good}");
+        }
+    }
+    #[test]
+    fn invalid_proxy_never_dispatches_a_request() {
+        let mut r = request("https://example.invalid/v1".into());
+        r.max_output_tokens = 512;
+        let result = run_via_connect_budget(
+            r,
+            Operation::model_task(15000).unwrap(),
+            false,
+            15000,
+            Some("ftp://nope"),
+        );
+        assert!(!result.request_started);
+        assert!(result.text.is_empty());
+    }
+    #[test]
+    fn loopback_target_stays_direct_even_with_an_explicit_proxy() {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", server.server_addr());
+        let worker = std::thread::spawn(move || {
+            let r = server
+                .recv_timeout(Duration::from_secs(4))
+                .unwrap()
+                .unwrap();
+            let body = serde_json::json!({"choices":[{"finish_reason":"stop","message":{"content":"NAI_OK"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}).to_string();
+            r.respond(tiny_http::Response::from_string(body)).unwrap();
+        });
+        // Dead proxy port: if the loopback target were routed through it the
+        // request would fail instead of completing.
+        let result = run_via(
+            request(url),
+            Operation::model_task(15000).unwrap(),
+            true,
+            Some("http://127.0.0.1:9"),
+        );
+        worker.join().unwrap();
+        assert!(result.error.is_empty(), "{}", result.error);
+        assert_eq!(result.text, "NAI_OK");
     }
     fn request(url: String) -> LlmWorkerRequest {
         LlmWorkerRequest {
