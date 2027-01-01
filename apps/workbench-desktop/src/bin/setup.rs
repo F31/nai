@@ -500,22 +500,27 @@ pub(super) async fn live_default_config(
 ) -> Result<visual_settings::VisualView, String> {
     use tauri::Manager;
     use visual_settings::Request;
-    let path = match &request {
+    let paths = match &request {
         Request::ChooseModel => rfd::AsyncFileDialog::new()
             .set_title("选择 FlashHead 模型目录")
             .pick_folder()
             .await
-            .map(|entry| entry.path().to_owned()),
+            .map(|entry| vec![entry.path().to_owned()]),
         Request::ImportPortrait { authorized: true } => rfd::AsyncFileDialog::new()
-            .set_title("选择已获授权的数字人肖像")
+            .set_title("选择已获授权的数字人肖像（可多选）")
             .add_filter("肖像图片", &["jpg", "jpeg"])
-            .pick_file()
+            .pick_files()
             .await
-            .map(|entry| entry.path().to_owned()),
+            .map(|entries| {
+                entries
+                    .into_iter()
+                    .map(|entry| entry.path().to_owned())
+                    .collect()
+            }),
         _ => None,
     };
     tauri::async_runtime::spawn_blocking(move || {
-        visual_settings::operation(&app.state::<Live>(), request, path)
+        visual_settings::operation(&app.state::<Live>(), request, paths)
     })
     .await
     .map_err(|_| "STATE_FAILED")?

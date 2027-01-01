@@ -276,7 +276,9 @@ function voiceModeLabel(audioOnly: boolean) {
 
 const PORTRAIT_RIGHTS = '我拥有该肖像的使用权';
 const PORTRAIT_CROP = '裁剪比例（面部占比）：';
-const PORTRAIT_EMPTY = '尚未导入肖像。上传一张已获授权的 JPG 后即可生成数字人音画。';
+const PORTRAIT_EMPTY = '尚未导入肖像。上传一张或多张已获授权的 JPG 后即可生成数字人音画。';
+const PORTRAIT_UPLOAD_HINT = '上传前请先勾选使用权确认。';
+const PORTRAIT_MULTI = '可在系统文件对话框中一次选择多张 JPG，上传后在此列表中点选其一作为当前形象。';
 
 /** Live-desk portrait picker: preview grid + upload + crop, per the avatar
  *  button on the stage. Selection re-applies the video session, which refreshes
@@ -304,7 +306,10 @@ function AvatarModal({ onClose }: { onClose: () => void }) {
         <label><input type="checkbox" checked={authorizedPortrait} disabled={visualBusy || view.busy}
             onChange={event => setAuthorizedPortrait(event.target.checked)} /> {PORTRAIT_RIGHTS}</label>
         <button disabled={!native || !authorizedPortrait || visualBusy || view.busy}
+            title={authorizedPortrait ? '选择一张或多张 JPG 肖像' : PORTRAIT_UPLOAD_HINT}
             onClick={() => void updateVisual({action: 'import_portrait', authorized: authorizedPortrait})}>上传肖像</button>
+        {!authorizedPortrait && <p className="hint">{PORTRAIT_UPLOAD_HINT}</p>}
+        {authorizedPortrait && <p className="hint">{PORTRAIT_MULTI}</p>}
         <label htmlFor="portrait-crop">{PORTRAIT_CROP}{crop.toFixed(1)}</label>
         <input id="portrait-crop" type="range" min="1.5" max="4" step="0.1" value={crop}
             disabled={!native || visualBusy || view.busy}
@@ -313,6 +318,6 @@ function AvatarModal({ onClose }: { onClose: () => void }) {
             onClick={() => void updateVisual({action: 'set_crop', face_ratio: crop})}>保存裁剪</button>
         {visual?.blocker && <p role="alert" className="error">资源不足，已阻断：{message(visual.blocker)}</p>}
         {visualNotice && <p role={visualError ? 'alert' : 'status'}>{visualNotice}</p>}
-        <p className="hint">选择或裁剪后立即应用并刷新舞台画面；视频模型目录仍在「设置 → 模型 → 视频模型」管理。</p>
+        <p className="hint">选择或裁剪后立即应用并刷新舞台画面；肖像库最多保留 64 张；视频模型目录仍在「设置 → 模型 → 视频模型」管理。</p>
     </Modal>;
 }

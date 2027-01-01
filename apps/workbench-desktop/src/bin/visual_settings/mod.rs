@@ -285,7 +285,7 @@ fn preview(data: &DataRoot, portrait: &Portrait) -> Option<String> {
 pub(super) fn operation(
     live: &Live,
     request: Request,
-    picked: Option<PathBuf>,
+    picked: Option<Vec<PathBuf>>,
 ) -> Result<VisualView, String> {
     let data = live.data.as_ref().map_err(Clone::clone)?;
     let _guard = live.importing.try_lock().map_err(|_| "BUSY")?;
@@ -328,9 +328,7 @@ pub(super) fn operation(
     match request {
         Request::Read => {}
         Request::ChooseModel => {
-            if picked.is_some() {
-                manual = picked;
-            }
+            manual = picked.and_then(|paths| paths.into_iter().next());
         }
         Request::Check { model_dir } => {
             let items = checks(live, model_dir.as_deref().or(auto.as_deref()));
@@ -366,21 +364,23 @@ pub(super) fn operation(
             if !authorized {
                 return Err("IMPORT_CONFIRM_REQUIRED".into());
             }
-            if let Some(path) = picked {
-                if candidates.len() >= 64 {
+            if let Some(paths) = picked {
+                if candidates.len() + paths.len() > 64 {
                     return Err("PORTRAIT_LIMIT".into());
                 }
-                nai_avatar_files::photo::read_photo_file(&path)
-                    .map_err(|code| portrait_error(&code))?;
-                data.import_asset(
-                    AssetKind::Portrait,
-                    path,
-                    ImportOptions {
-                        name: None,
-                        license_note: Some("operator authorized live portrait"),
-                    },
-                )
-                .map_err(|_| "PORTRAIT_LIBRARY_IO")?;
+                for path in &paths {
+                    nai_avatar_files::photo::read_photo_file(path)
+                        .map_err(|code| portrait_error(&code))?;
+                    data.import_asset(
+                        AssetKind::Portrait,
+                        path,
+                        ImportOptions {
+                            name: None,
+                            license_note: Some("operator authorized live portrait"),
+                        },
+                    )
+                    .map_err(|_| "PORTRAIT_LIBRARY_IO")?;
+                }
                 candidates = portraits(data)?;
             }
         }
@@ -529,7 +529,7 @@ mod tests {
             operation(
                 &live,
                 Request::ImportPortrait { authorized: false },
-                Some(first.clone())
+                Some(vec![first.clone()])
             )
             .err()
             .as_deref(),
@@ -538,13 +538,13 @@ mod tests {
         operation(
             &live,
             Request::ImportPortrait { authorized: true },
-            Some(first),
+            Some(vec![first]),
         )
         .unwrap();
         let result = operation(
             &live,
             Request::ImportPortrait { authorized: true },
-            Some(second),
+            Some(vec![second]),
         )
         .unwrap();
         assert_eq!(result.portraits.len(), 2);
@@ -599,7 +599,7 @@ mod tests {
         operation(
             &live,
             Request::ImportPortrait { authorized: true },
-            Some(portrait),
+            Some(vec![portrait]),
         )
         .unwrap();
         let id = operation(&live, Request::Read, None)
@@ -652,7 +652,7 @@ mod tests {
         operation(
             &live,
             Request::ImportPortrait { authorized: true },
-            Some(portrait),
+            Some(vec![portrait]),
         )
         .unwrap();
         assert_eq!(blocker(&live), Some("MODEL_MISSING"));
@@ -668,13 +668,58 @@ mod tests {
             operation(
                 &live,
                 Request::ImportPortrait { authorized: true },
-                Some(png)
+                Some(vec![png])
             )
             .err()
             .as_deref(),
             Some("PORTRAIT_INVALID")
         );
         assert!(operation(&live, Request::Read, None).unwrap().portraits.is_empty());
+    }
+
+    #[test]
+    fn one_pick_can_import_several_portraits_and_select_any_of_them() {
+        let workspace = tempfile::tempdir().unwrap();
+        let live = test_live(workspace.path());
+        let batch: Vec<_> = ["a.jpg", "b.jpg", "c.jpg"]
+            .iter()
+            .enumerate()
+            .map(|(index, name)| write_jpeg(workspace.path(), name, 32 + index as u16, 32))
+            .collect();
+        let result = operation(
+            &live,
+            Request::ImportPortrait { authorized: true },
+            Some(batch),
+        )
+        .unwrap();
+        assert_eq!(result.portraits.len(), 3);
+        // 批量导入不自动改选当前肖像，仍由网格显式选择。
+        assert_eq!(result.selected, None);
+        for portrait in &result.portraits {
+            let picked = operation(
+                &live,
+                Request::SelectPortrait {
+                    id: portrait.id.clone(),
+                },
+                None,
+            )
+            .unwrap();
+            assert_eq!(picked.selected, Some(portrait.id.clone()));
+        }
+        // 超出 64 张上限时显式拒绝。
+        let filler: Vec<_> = (result.portraits.len()..65)
+            .map(|index| write_jpeg(workspace.path(), &format!("fill-{index}.jpg"), 32, 32))
+            .collect();
+        assert_eq!(
+            operation(
+                &live,
+                Request::ImportPortrait { authorized: true },
+                Some(filler)
+            )
+            .err()
+            .as_deref(),
+            Some("PORTRAIT_LIMIT")
+        );
     }
 
     #[test]
