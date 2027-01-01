@@ -50,18 +50,29 @@ pub(crate) fn command(
         .env("USE_TF", "0")
         .env("HF_HUB_OFFLINE", "1")
         .env("TRANSFORMERS_OFFLINE", "1")
-        .env("TEMP", &config.temp_dir)
-        .env("TMP", &config.temp_dir)
-        .env("USERPROFILE", &home)
-        .env("HOME", &home)
-        .env("MPLCONFIGDIR", &matplotlib)
+        // External toolchains (MSVC via Triton/torch extensions) reject the
+        // `\\?\` verbatim prefix that data-root canonicalization produces:
+        // cl.exe fails with C1083 on `\\?\...` source paths. The safety checks
+        // already ran inside DataRoot resolution, so the exported form is a
+        // plain path.
+        .env("TEMP", external_path(&config.temp_dir))
+        .env("TMP", external_path(&config.temp_dir))
+        .env("USERPROFILE", external_path(&home))
+        .env("HOME", external_path(&home))
+        .env("MPLCONFIGDIR", external_path(&matplotlib))
         .env("MPLBACKEND", "Agg")
-        .env("HF_HOME", config.temp_dir.join("huggingface"))
-        .env("TORCH_HOME", config.temp_dir.join("torch"))
-        .env("TRITON_CACHE_DIR", config.temp_dir.join("triton"))
-        .env("CUDA_CACHE_PATH", config.temp_dir.join("cuda"))
-        .env("TORCHINDUCTOR_CACHE_DIR", config.temp_dir.join("inductor"))
-        .env("TORCH_EXTENSIONS_DIR", config.temp_dir.join("extensions"))
+        .env("HF_HOME", external_path(&config.temp_dir.join("huggingface")))
+        .env("TORCH_HOME", external_path(&config.temp_dir.join("torch")))
+        .env("TRITON_CACHE_DIR", external_path(&config.temp_dir.join("triton")))
+        .env("CUDA_CACHE_PATH", external_path(&config.temp_dir.join("cuda")))
+        .env(
+            "TORCHINDUCTOR_CACHE_DIR",
+            external_path(&config.temp_dir.join("inductor")),
+        )
+        .env(
+            "TORCH_EXTENSIONS_DIR",
+            external_path(&config.temp_dir.join("extensions")),
+        )
         .env(
             "NAI_AVATAR_TOKEN",
             token.iter().map(|b| format!("{b:02x}")).collect::<String>(),
@@ -79,4 +90,44 @@ pub(crate) fn command(
         command.creation_flags(0x08000000);
     }
     Ok(command)
+}
+
+/// Strip the Windows verbatim prefix for values exported to child processes.
+#[cfg(windows)]
+fn external_path(path: &Path) -> String {
+    let value = path.to_string_lossy();
+    if let Some(rest) = value.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = value.strip_prefix(r"\\?\") {
+        rest.to_owned()
+    } else {
+        value.into_owned()
+    }
+}
+
+#[cfg(not(windows))]
+fn external_path(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg(windows)]
+    fn external_path_strips_verbatim_prefixes() {
+        assert_eq!(
+            external_path(Path::new(r"\\?\C:\data\avatar-temp")),
+            r"C:\data\avatar-temp"
+        );
+        assert_eq!(
+            external_path(Path::new(r"\\?\UNC\host\share\temp")),
+            r"\\host\share\temp"
+        );
+        assert_eq!(
+            external_path(Path::new(r"C:\plain\path")),
+            r"C:\plain\path"
+        );
+    }
 }

@@ -418,6 +418,9 @@ pub(super) fn default_config_for_portrait(
     let tts_config = data_path(data, "cache/default-tts.json")?;
     let temp_dir = data_path(data, "cache/avatar-temp")?;
     fs::create_dir_all(&temp_dir).map_err(|_| "DEFAULT_WRITE_FAILED")?;
+    // The worker exports this directory to native toolchains (MSVC via
+    // Triton); a `\\?\` verbatim path makes cl.exe fail with C1083.
+    let temp_dir = plain_path(&temp_dir);
 
     write_json(
         &avatar_config,
@@ -442,7 +445,10 @@ pub(super) fn default_config_for_portrait(
             "seed": 42,
             "face_ratio": crop.face_ratio,
             "timeout_ms": 45000,
-            "maintenance_timeout_ms": 240000,
+            // First startup compiles Triton inference kernels (minutes); the
+            // compile cache persists, so later sessions fit far shorter. 4
+            // minutes cancelled mid-compile on first-run machines.
+            "maintenance_timeout_ms": 900000,
             "warmup_samples": 48000,
             "sample_steps": 4
         }),
@@ -494,6 +500,27 @@ pub(super) fn default_config_for_portrait(
     )?;
     Ok(profile)
 }
+/// Strip the Windows verbatim prefix so exported config paths stay usable by
+/// native toolchains spawned inside the worker.
+#[cfg(windows)]
+fn plain_path(path: &std::path::Path) -> std::path::PathBuf {
+    let value = path.to_string_lossy();
+    let stripped = if let Some(rest) = value.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else {
+        value
+            .strip_prefix(r"\\?\")
+            .map(str::to_owned)
+            .unwrap_or_else(|| value.into_owned())
+    };
+    std::path::PathBuf::from(stripped)
+}
+
+#[cfg(not(windows))]
+fn plain_path(path: &std::path::Path) -> std::path::PathBuf {
+    path.to_path_buf()
+}
+
 pub(super) async fn live_default_config(
     app: tauri::AppHandle,
     request: visual_settings::Request,

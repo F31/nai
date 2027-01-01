@@ -87,7 +87,7 @@ impl Config {
             || !self.face_ratio.is_finite()
             || !(1.5..=4.0).contains(&self.face_ratio)
             || !(1000..=45000).contains(&self.timeout_ms)
-            || !(1000..=240000).contains(&self.maintenance_timeout_ms)
+            || !(1000..=900000).contains(&self.maintenance_timeout_ms)
             || !(1..=144000).contains(&self.warmup_samples)
             || (self.warmup_samples * 25).div_ceil(24000) < u64::from(self.frame_num)
             || self.sample_steps.is_some_and(|s| !(2..=4).contains(&s))

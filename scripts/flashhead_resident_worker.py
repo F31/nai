@@ -105,6 +105,10 @@ def main():
     try:
         started = time.monotonic()
         with contextlib.redirect_stdout(sys.stderr):
+            # Triton's recursive cache cleanup races concurrent kernel
+            # compiles; patch it before torch.compile runs in the backend.
+            from avatar_triton_cache_patch import install as patch_triton_cache
+            patch_triton_cache()
             from flashhead_resident_backend import Backend
             backend = Backend(config)
             loads = 1

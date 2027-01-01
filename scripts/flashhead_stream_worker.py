@@ -18,7 +18,7 @@ from avatar_worker_core import Job, Cancelled
 
 
 def validate_budgets(config):
-    for field,maximum in [('timeout_ms',45000),('maintenance_timeout_ms',240000)]:
+    for field,maximum in [('timeout_ms',45000),('maintenance_timeout_ms',900000)]:
         value=config[field]
         if type(value) is not int or not 1<=value<=maximum:
             raise ValueError('WORKER_BUDGET')
@@ -51,6 +51,10 @@ def main():
             data=event.SerializeToString(deterministic=True)
             output.write(struct.pack('<I',len(data))+data);output.flush()
     try:
+        # Triton's recursive cache cleanup races concurrent kernel compiles;
+        # patch it before torch.compile runs anywhere in the backend.
+        from avatar_triton_cache_patch import install as patch_triton_cache
+        patch_triton_cache()
         from flashhead_resident_backend import Backend
         from avatar_compiled_warmup import warmup
         backend=Backend(config)
