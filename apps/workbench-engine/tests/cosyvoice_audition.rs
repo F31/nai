@@ -93,6 +93,7 @@ fn fixture(truncated: bool) -> (Config, std::thread::JoinHandle<()>, tempfile::T
                 model: "cosyvoice3".into(),
                 voice: "".into(),
                 language: "chinese".into(),
+                streaming: false,
             }),
         },
         thread,

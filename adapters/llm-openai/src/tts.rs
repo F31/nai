@@ -1,5 +1,6 @@
 //! Internal static speech transport; no store, budget dispatch permit, IPC or device.
 use crate::endpoint as remote_endpoint;
+use base64::Engine as _;
 use futures_util::StreamExt;
 use nai_contracts::workbench::WorkbenchError as Error;
 use nai_runtime_core::foundation::Operation;
@@ -119,6 +120,70 @@ pub fn decode_wav(bytes: &[u8]) -> Result<Vec<i16>, Error> {
         .map(|x| i16::from_le_bytes([x[0], x[1]]))
         .collect())
 }
+/// The server's own default generation ceiling in codec frames. A streaming
+/// request can bound generation lower, never above what an unbounded request
+/// would already get.
+pub const STREAM_TOKEN_CEILING: u32 = 2048;
+
+/// Validated request target: everything that is decided before any network
+/// work, shared by the whole-clip and incremental transports.
+struct Target {
+    url: reqwest::Url,
+    auth: Option<reqwest::header::HeaderValue>,
+    local: bool,
+}
+
+fn target(request: &Request, allow_loopback: bool) -> Result<Target, Error> {
+    characters(&request.input)?;
+    let local = nai_runtime_core::tts::validate_profile(
+        &request.protocol,
+        &request.base_url,
+        &request.language,
+    )?;
+    if !request.trace_id.is_empty() {
+        nai_runtime_core::foundation::uuid(&request.trace_id)?;
+    }
+    // audiocpp serves one server-side default voice preset, so an empty
+    // voice is a valid request for that profile; any supplied voice is
+    // still held to the same shape rules.
+    let invalid = |s: &str| s.trim().is_empty() || s.len() > 128 || s.chars().any(char::is_control);
+    let voice_valid = if request.protocol == "audiocpp_local" {
+        request.voice.is_empty() || !invalid(&request.voice)
+    } else {
+        !invalid(&request.voice)
+    };
+    if request.deadline_ms == 0
+        || request.deadline_ms > nai_runtime_core::tts::MODEL_TEST_DEADLINE_MS
+        || invalid(&request.model)
+        || !voice_valid
+        || (!local && request.api_key.is_empty())
+        || (local && !request.api_key.is_empty())
+        || request.api_key.len() > 4096
+    {
+        return Err(Error::InvalidArgument);
+    }
+    let auth = if local {
+        None
+    } else {
+        let secret = std::str::from_utf8(&request.api_key).map_err(|_| Error::InvalidArgument)?;
+        let mut auth = reqwest::header::HeaderValue::from_str(&format!("Bearer {secret}"))
+            .map_err(|_| Error::InvalidArgument)?;
+        auth.set_sensitive(true);
+        Some(auth)
+    };
+    let mut url = profile_endpoint(
+        &request.base_url,
+        &request.protocol,
+        &request.language,
+        allow_loopback,
+    )?;
+    url.set_path(&format!(
+        "{}/audio/speech",
+        url.path().trim_end_matches('/')
+    ));
+    Ok(Target { url, auth, local })
+}
+
 pub fn run(request: Request, cancel: Operation, allow_loopback: bool) -> Outcome {
     let mut out = Outcome {
         samples: Vec::new(),
@@ -129,55 +194,10 @@ pub fn run(request: Request, cancel: Operation, allow_loopback: bool) -> Outcome
         failure_code: String::new(),
     };
     let execute = (|| -> Result<Vec<i16>, Error> {
-        characters(&request.input)?;
-        let local = nai_runtime_core::tts::validate_profile(
-            &request.protocol,
-            &request.base_url,
-            &request.language,
-        )?;
-        if !request.trace_id.is_empty() {
-            nai_runtime_core::foundation::uuid(&request.trace_id)?;
-        }
-        // audiocpp serves one server-side default voice preset, so an empty
-        // voice is a valid request for that profile; any supplied voice is
-        // still held to the same shape rules.
-        let invalid =
-            |s: &str| s.trim().is_empty() || s.len() > 128 || s.chars().any(char::is_control);
-        let voice_valid = if request.protocol == "audiocpp_local" {
-            request.voice.is_empty() || !invalid(&request.voice)
-        } else {
-            !invalid(&request.voice)
-        };
-        if request.deadline_ms == 0
-            || request.deadline_ms > nai_runtime_core::tts::MODEL_TEST_DEADLINE_MS
-            || invalid(&request.model)
-            || !voice_valid
-            || (!local && request.api_key.is_empty())
-            || (local && !request.api_key.is_empty())
-            || request.api_key.len() > 4096
-        {
-            return Err(Error::InvalidArgument);
-        }
-        let auth = if local {
-            None
-        } else {
-            let secret =
-                std::str::from_utf8(&request.api_key).map_err(|_| Error::InvalidArgument)?;
-            let mut auth = reqwest::header::HeaderValue::from_str(&format!("Bearer {secret}"))
-                .map_err(|_| Error::InvalidArgument)?;
-            auth.set_sensitive(true);
-            Some(auth)
-        };
-        let mut url = profile_endpoint(
-            &request.base_url,
-            &request.protocol,
-            &request.language,
-            allow_loopback,
-        )?;
-        url.set_path(&format!(
-            "{}/audio/speech",
-            url.path().trim_end_matches('/')
-        ));
+        let target = target(&request, allow_loopback)?;
+        let local = target.local;
+        let url = target.url;
+        let auth = target.auth;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -227,6 +247,185 @@ pub fn run(request: Request, cancel: Operation, allow_loopback: bool) -> Outcome
         Err(e) => out.error = Some(e),
     }
     out
+}
+
+/// Receipt state of one incremental speech stream.
+#[derive(Default)]
+struct StreamState {
+    samples: u64,
+    deltas: u32,
+    done: bool,
+    finished: bool,
+}
+
+impl StreamState {
+    /// The receipt, not the transport EOF, proves the clip is complete: a
+    /// dropped connection is otherwise indistinguishable from a finished one.
+    fn complete(self) -> Result<u64, Error> {
+        if !self.done || self.samples == 0 {
+            return Err(Error::ProtocolError);
+        }
+        Ok(self.samples)
+    }
+}
+
+/// One SSE payload. Returns `true` at the `[DONE]` terminator.
+fn stream_event(
+    payload: &str,
+    state: &mut StreamState,
+    accept: &mut dyn FnMut(&[u8]) -> Result<(), Error>,
+) -> Result<bool, Error> {
+    if payload == "[DONE]" {
+        if !state.done {
+            return Err(Error::ProtocolError);
+        }
+        state.finished = true;
+        return Ok(true);
+    }
+    let event: serde_json::Value =
+        serde_json::from_str(payload).map_err(|_| Error::ProtocolError)?;
+    let kind = event
+        .get("type")
+        .and_then(serde_json::Value::as_str)
+        .ok_or(Error::ProtocolError)?;
+    match kind {
+        "speech.audio.delta" => {
+            if state.done {
+                return Err(Error::ProtocolError);
+            }
+            let audio = event
+                .get("audio")
+                .and_then(serde_json::Value::as_str)
+                .ok_or(Error::ProtocolError)?;
+            if audio.len() > MAX_AUDIO_BYTES / 3 * 4 + 4 {
+                return Err(Error::ResourceExhausted);
+            }
+            let pcm = base64::engine::general_purpose::STANDARD
+                .decode(audio)
+                .map_err(|_| Error::ProtocolError)?;
+            if pcm.is_empty() || !pcm.len().is_multiple_of(2) {
+                return Err(Error::ProtocolError);
+            }
+            let samples = pcm.len() as u64 / 2;
+            if state.samples.saturating_add(samples) > MAX_SAMPLES as u64 {
+                return Err(Error::ResourceExhausted);
+            }
+            state.samples += samples;
+            state.deltas += 1;
+            accept(&pcm)?;
+            Ok(false)
+        }
+        "speech.audio.done" => {
+            if state.done || state.deltas == 0 {
+                return Err(Error::ProtocolError);
+            }
+            state.done = true;
+            Ok(false)
+        }
+        "error" => Err(Error::ProtocolError),
+        // Other events (e.g. `speech.text.*`) are never requested and carry no
+        // audio, so an intact stream keeps going instead of failing on them.
+        _ => Ok(false),
+    }
+}
+
+/// Incremental PCM over the loopback SSE shape (`response_format=pcm`,
+/// `stream_format=sse`): every `speech.audio.delta` is decoded and handed to
+/// `accept` as it arrives. `max_tokens` bounds generation on the server, which
+/// does not reliably stop on its own.
+pub fn run_stream(
+    request: Request,
+    cancel: Operation,
+    allow_loopback: bool,
+    max_tokens: u32,
+    accept: &mut dyn FnMut(&[u8]) -> Result<(), Error>,
+) -> Result<u64, Error> {
+    if !(1..=STREAM_TOKEN_CEILING).contains(&max_tokens) {
+        return Err(Error::InvalidArgument);
+    }
+    let target = target(&request, allow_loopback)?;
+    if !target.local {
+        return Err(Error::InvalidArgument);
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| Error::CapabilityUnavailable)?;
+    runtime.block_on(async {
+        cancel.check()?;
+        let network_ms = cancel.remaining_ms()?.min(request.deadline_ms);
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .connect_timeout(Duration::from_secs(3))
+            .timeout(Duration::from_millis(network_ms.into()))
+            .no_proxy()
+            .build()
+            .map_err(|_| Error::CapabilityUnavailable)?;
+        let body = serde_json::json!({
+            "model": request.model,
+            "voice": request.voice,
+            "input": request.input,
+            "language": request.language,
+            "response_format": "pcm",
+            "stream_format": "sse",
+            "max_tokens": max_tokens,
+        });
+        let mut builder = client.post(target.url).json(&body);
+        if let Some(auth) = target.auth {
+            builder = builder.header(reqwest::header::AUTHORIZATION, auth);
+        }
+        let network = async {
+            let response = builder.send().await.map_err(|error| {
+                if error.is_timeout() {
+                    Error::DeadlineExceeded
+                } else {
+                    Error::OutcomeUnknown
+                }
+            })?;
+            if !response.status().is_success() {
+                let _ = crate::failure::response(response).await;
+                return Err(Error::OutcomeUnknown);
+            }
+            let event_stream = response
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(|value| value.starts_with("text/event-stream"));
+            if !event_stream {
+                return Err(Error::ProtocolError);
+            }
+            let mut decoder = crate::sse::Decoder::new();
+            let mut parts = response.bytes_stream();
+            let mut state = StreamState::default();
+            while let Some(part) = parts.next().await {
+                cancel.check()?;
+                let part = part.map_err(|error| {
+                    if error.is_timeout() {
+                        Error::DeadlineExceeded
+                    } else {
+                        Error::OutcomeUnknown
+                    }
+                })?;
+                decoder.push(&part);
+                while let Some(payload) = decoder.next_data()? {
+                    cancel.check()?;
+                    if stream_event(&payload, &mut state, accept)? {
+                        break;
+                    }
+                }
+                if state.finished {
+                    break;
+                }
+            }
+            state.complete()
+        };
+        tokio::select! {
+            result = network => result,
+            error = async { loop { if let Err(error) = cancel.check() { break error; } tokio::time::sleep(Duration::from_millis(20)).await; } } => Err(error),
+            _ = tokio::time::sleep(Duration::from_millis(network_ms.into())) => Err(Error::DeadlineExceeded),
+        }
+    })
 }
 fn timeout_code(stage: u8) -> &'static str {
     if stage == 0 {

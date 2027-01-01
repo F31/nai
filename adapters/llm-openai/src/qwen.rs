@@ -246,6 +246,36 @@ pub fn synthesize_protocol(
     )
 }
 
+/// Incremental counterpart of `synthesize_protocol`: the loopback SSE shape
+/// hands decoded PCM to `accept` while the model is still generating.
+pub fn stream_protocol(
+    config: &Config,
+    text: &str,
+    cancel: Operation,
+    protocol: &str,
+    max_tokens: u32,
+    accept: &mut dyn FnMut(&[u8]) -> Result<(), Error>,
+) -> Result<u64, Error> {
+    crate::tts::run_stream(
+        crate::tts::Request {
+            protocol: protocol.to_owned(),
+            language: config.language.clone(),
+            base_url: config.endpoint.clone(),
+            model: config.model.clone(),
+            voice: config.voice.clone(),
+            input: text.to_string(),
+            api_key: zeroize::Zeroizing::new(Vec::new()),
+            deadline_ms: config.deadline_ms,
+            trace_id: String::new(),
+            direct: true,
+        },
+        cancel,
+        true,
+        max_tokens,
+        accept,
+    )
+}
+
 pub fn discover(config: &Config) -> Result<ServiceInfo, Error> {
     policy::validate_profile("qwen_local", &config.endpoint, &config.language)?;
     let endpoint = config.endpoint.trim_end_matches('/').to_string();

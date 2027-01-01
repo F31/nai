@@ -354,6 +354,7 @@ mod tests {
                     model: "cosyvoice3".into(),
                     voice: "".into(),
                     language: "chinese".into(),
+                    streaming: false,
                 },
             ),
         }

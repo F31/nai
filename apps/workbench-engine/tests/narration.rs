@@ -125,6 +125,7 @@ impl Provider {
                     model: "cosyvoice3".into(),
                     voice: "".into(),
                     language: "chinese".into(),
+                    streaming: false,
                 }),
             },
             calls,
@@ -240,6 +241,7 @@ fn the_full_clip_reaches_the_sink_as_bounded_chunks() {
             model: "cosyvoice3".into(),
             voice: "".into(),
             language: "chinese".into(),
+            streaming: false,
         }),
     };
     let delivered = Arc::new(AtomicU64::new(0));

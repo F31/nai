@@ -30,7 +30,7 @@ impl ProviderSpec {
     pub fn supports_streaming(&self) -> bool {
         match self {
             ProviderSpec::Qwen(_) => crate::qwen::STREAMING,
-            ProviderSpec::Audiocpp(_) => crate::audiocpp::STREAMING,
+            ProviderSpec::Audiocpp(voice) => crate::audiocpp::supports_streaming(voice),
         }
     }
 }
@@ -116,19 +116,52 @@ pub fn stream(
     stream_observed(config, text, operation, accept, |_| {})
 }
 
-/// Reports only fixed local diagnostics for bounded-resource failures.
+/// Live entry: the resolved delivery policy picks the transport. Sentence
+/// release keeps the complete-clip transport, streaming release requires the
+/// provider's incremental one.
 pub fn stream_observed(
+    config: &Config,
+    text: &str,
+    operation: Operation,
+    accept: impl FnMut(&[u8]) -> Result<(), Error>,
+    issue: impl FnMut(&'static str),
+) -> Result<Summary, Error> {
+    // Reject an unhonourable delivery request before any provider work starts.
+    match config.delivery_mode()? {
+        DeliveryMode::Sentence => sentence_observed(config, text, operation, accept, issue),
+        DeliveryMode::Streaming => match &config.provider {
+            ProviderSpec::Audiocpp(_) => crate::audiocpp::streaming_observed(
+                config, text, operation, accept, issue,
+            ),
+            ProviderSpec::Qwen(_) => Err(Error::InvalidArgument),
+        },
+    }
+}
+
+/// Sealed entry: the clip is buffered before it can play, be stored or be
+/// discarded, so the transport is always the complete-clip one and an explicit
+/// streaming preference fails before any provider work.
+pub fn sealed_observed(
+    config: &Config,
+    text: &str,
+    operation: Operation,
+    accept: impl FnMut(&[u8]) -> Result<(), Error>,
+    issue: impl FnMut(&'static str),
+) -> Result<Summary, Error> {
+    config.sealed_mode()?;
+    sentence_observed(config, text, operation, accept, issue)
+}
+
+fn sentence_observed(
     config: &Config,
     text: &str,
     operation: Operation,
     mut accept: impl FnMut(&[u8]) -> Result<(), Error>,
     issue: impl FnMut(&'static str),
 ) -> Result<Summary, Error> {
-    // Reject an unhonourable delivery request before any provider work starts.
-    config.delivery_mode()?;
     match &config.provider {
         ProviderSpec::Audiocpp(_) => {
-            crate::audiocpp::stream_observed(config, text, operation, accept, issue)
+            crate::audiocpp::sentence_observed(config, text, operation, accept, issue)
         }
         ProviderSpec::Qwen(voice) => {
             if text.trim().is_empty()
@@ -173,9 +206,13 @@ mod tests {
     use super::*;
 
     fn config(delivery: &str) -> Config {
+        parse(delivery, "")
+    }
+
+    fn parse(delivery: &str, streaming: &str) -> Config {
         serde_json::from_str(&format!(
             r#"{{"endpoint":"http://127.0.0.1:50000/v1","deadline_ms":30000,"max_samples":144000,
-                "provider":{{"audiocpp":{{"model":"cosyvoice3","voice":"","language":"chinese"}}}},
+                "provider":{{"audiocpp":{{"model":"cosyvoice3","voice":"","language":"chinese"{streaming}}}}},
                 "delivery":"{delivery}"}}"#
         ))
         .unwrap()
@@ -223,5 +260,58 @@ mod tests {
             config("streaming").sealed_mode(),
             Err(Error::InvalidArgument)
         );
+    }
+
+    #[test]
+    fn a_declared_streaming_entry_resolves_auto_to_streaming_but_stays_sealed() {
+        let declared = parse("auto", r#","streaming":true"#);
+        assert!(declared.provider.supports_streaming());
+        assert_eq!(declared.delivery_mode(), Ok(DeliveryMode::Streaming));
+        assert_eq!(
+            parse("sentence", r#","streaming":true"#).delivery_mode(),
+            Ok(DeliveryMode::Sentence)
+        );
+        assert_eq!(
+            parse("streaming", r#","streaming":true"#).delivery_mode(),
+            Ok(DeliveryMode::Streaming)
+        );
+        // A sealed entry never benefits from incrementality, whatever the
+        // provider can do.
+        assert_eq!(declared.sealed_mode(), Ok(DeliveryMode::Sentence));
+    }
+
+    #[test]
+    fn a_sealed_entry_never_uses_the_incremental_transport() {
+        // No server listens here: reaching the provider would be
+        // CapabilityUnavailable, so the transport is proven before any network
+        // work; a forced streaming preference is refused by policy alone.
+        let declared = parse("auto", r#","streaming":true"#);
+        let refused = parse("streaming", r#","streaming":true"#);
+        let mut accepted = 0;
+        assert!(matches!(
+            sealed_observed(
+                &refused,
+                "你好",
+                Operation::model_task(1000).unwrap(),
+                |_| {
+                    accepted += 1;
+                    Ok(())
+                },
+                |_| {}
+            ),
+            Err(Error::InvalidArgument)
+        ));
+        assert_eq!(accepted, 0);
+        // With `auto` the sealed entry keeps the complete-clip transport: the
+        // refusal cannot come from policy, so it must come from the transport
+        // that actually tried to reach the endpoint.
+        let outcome = sealed_observed(
+            &declared,
+            "你好",
+            Operation::model_task(1000).unwrap(),
+            |_| Ok(()),
+            |_| {},
+        );
+        assert!(outcome.is_err() && !matches!(outcome, Err(Error::InvalidArgument)));
     }
 }

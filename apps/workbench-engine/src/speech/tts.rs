@@ -60,7 +60,13 @@ pub fn stream(
     accept: &mut dyn FnMut(&[u8]) -> Result<(), Error>,
 ) -> Result<Summary, Error> {
     match config.delivery_mode()? {
-        DeliveryMode::Sentence => sentence_release(config, text, operation, accept, |_| {}),
+        DeliveryMode::Sentence => sentence_release(
+            text,
+            operation,
+            accept,
+            |op, sink, issue| cosyvoice::stream_observed(config, text, op.clone(), sink, issue),
+            &mut |_| {},
+        ),
         DeliveryMode::Streaming => direct_release(config, text, operation, accept),
     }
 }
@@ -82,10 +88,16 @@ pub fn sealed_observed(
     text: &str,
     operation: Operation,
     accept: &mut dyn FnMut(&[u8]) -> Result<(), Error>,
-    issue: impl FnMut(&'static str),
+    mut issue: impl FnMut(&'static str),
 ) -> Result<Summary, Error> {
     config.sealed_mode()?;
-    sentence_release(config, text, operation, accept, issue)
+    sentence_release(
+        text,
+        operation,
+        accept,
+        |op, sink, issue| cosyvoice::sealed_observed(config, text, op.clone(), sink, issue),
+        &mut issue,
+    )
 }
 
 /// Sentence release: hold until the clip proves it can hold the sentence and
@@ -94,23 +106,27 @@ pub fn sealed_observed(
 /// rest can go straight to the sink. Only the part before that point has to be
 /// held, which is a fraction of a sentence rather than all of it, and a
 /// rejected attempt still never reaches the sink, so a retry keeps starting
-/// from silence instead of after a half-spoken sentence.
+/// from silence instead of after a half-spoken sentence. `synth` is the
+/// provider transport: live entries hand in the policy-dispatched one, sealed
+/// entries the complete-clip one.
 fn sentence_release(
-    config: &Config,
     text: &str,
     operation: Operation,
     accept: &mut dyn FnMut(&[u8]) -> Result<(), Error>,
-    mut issue: impl FnMut(&'static str),
+    mut synth: impl FnMut(
+        &Operation,
+        &mut dyn FnMut(&[u8]) -> Result<(), Error>,
+        &mut dyn FnMut(&'static str),
+    ) -> Result<Summary, Error>,
+    issue: &mut dyn FnMut(&'static str),
 ) -> Result<Summary, Error> {
     let floor = nai_runtime_core::tts::minimum_samples(text).max(1);
     let (summary, _) = verified(text, &operation, |operation| {
         let mut held: Vec<u8> = Vec::new();
         let mut speaking = false;
         let mut forwarded = 0u64;
-        let summary = cosyvoice::stream_observed(
-            config,
-            text,
-            operation.clone(),
+        let summary = synth(
+            operation,
             &mut |part: &[u8]| {
                 if speaking {
                     forwarded += (part.len() / 2) as u64;
@@ -128,7 +144,7 @@ fn sentence_release(
                 }
                 Ok(())
             },
-            &mut issue,
+            &mut *issue,
         )?;
         // Only what actually reached the sink counts. If the floor was never
         // crossed nothing was delivered, and reporting the provider's own
@@ -179,6 +195,10 @@ mod tests {
     const SENTENCE: &str = "你好";
 
     fn config(delivery: nai_runtime_core::tts::Delivery) -> Config {
+        config_of(false, delivery)
+    }
+
+    fn config_of(streaming: bool, delivery: nai_runtime_core::tts::Delivery) -> Config {
         Config {
             endpoint: "http://127.0.0.1:50000/v1".into(),
             deadline_ms: 30_000,
@@ -190,6 +210,7 @@ mod tests {
                     model: "cosyvoice3".into(),
                     voice: String::new(),
                     language: "chinese".into(),
+                    streaming,
                 },
             ),
         }
@@ -266,6 +287,39 @@ mod tests {
         let mut accepted = 0usize;
         let outcome = sealed_observed(
             &config(nai_runtime_core::tts::Delivery::Streaming),
+            SENTENCE,
+            Operation::model_task(1000).unwrap(),
+            &mut |_| {
+                accepted += 1;
+                Ok(())
+            },
+            |_| {},
+        );
+        assert!(matches!(outcome, Err(Error::InvalidArgument)));
+        assert_eq!(accepted, 0);
+    }
+
+    #[test]
+    fn a_forced_streaming_preference_is_refused_without_a_capable_provider() {
+        let mut accepted = 0usize;
+        let outcome = stream(
+            &config(nai_runtime_core::tts::Delivery::Streaming),
+            SENTENCE,
+            Operation::model_task(1000).unwrap(),
+            &mut |_| {
+                accepted += 1;
+                Ok(())
+            },
+        );
+        assert!(matches!(outcome, Err(Error::InvalidArgument)));
+        assert_eq!(accepted, 0);
+    }
+
+    #[test]
+    fn a_sealed_entry_refuses_forced_streaming_even_when_the_provider_can_stream() {
+        let mut accepted = 0usize;
+        let outcome = sealed_observed(
+            &config_of(true, nai_runtime_core::tts::Delivery::Streaming),
             SENTENCE,
             Operation::model_task(1000).unwrap(),
             &mut |_| {
