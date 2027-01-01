@@ -11,7 +11,6 @@ export interface LiveSessionConfig {
     max_answer_chars: number;
     max_output_tokens?: number;
   };
-  worker: string;
   obs?: {
     ffmpeg: string;
     port: number;

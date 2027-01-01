@@ -3,7 +3,11 @@
 export interface AvatarWorkerConfig {
   sample_steps?: 2 | 3 | 4;
   safetensors_backend?: "mmap" | "pread";
-  python: string;
+  backend: {
+    kind: "isolated_worker";
+    executable: string;
+    entry: string;
+  };
   upstream_dir: string;
   /**
    * @minItems 1
@@ -23,7 +27,6 @@ export interface AvatarWorkerConfig {
   portrait: string;
   portrait_sha256: string;
   portrait_authorized: true;
-  mapping_reader: string;
   temp_dir: string;
   width: number;
   height: number;
