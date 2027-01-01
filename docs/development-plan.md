@@ -1,3 +1,10 @@
+## 2027-01-01 V6.1 开播无反应诊断与 sealed worker 编译器发现修复（[本轮报告](reports/2027-01-01-v61-live-start-and-sealed-msvc.md)）
+
+- 开播被拒根因：纯语音接收在线且 `narration` 挂住未收尾（设备 `PROCESS_FAILED`），命中 `LIVE_VOICE_ACTIVE`；执行 `live_inbox(stop)` 后真实「开播」按钮恢复进入播报流程。
+- 「设备电平不可用 / 设备采样未回报」为无真实设备回执时的诚实显示（设计内），非故障根因。
+- 视频侧预热失败根因：sealed worker（`env_clear`）下 `vswhere.exe` 返回 exit 5，`avatar_windows_compiler.py` 硬失败 → `MODEL_PREPARATION_FAILED`；改为优先本地枚举 VS 安装目录（vswhere 仅回退），sealed 复现与 Python 单测 4/4 通过。
+- 遗留：`default-avatar.json` 仍为旧配置（240s、verbatim 路径）需走一次 `select_portrait/apply` 刷新；桌面进程 `select_portrait` 报 `PYTHON_DEPS_MISSING`（同解释器在 shell 探针全过）待补候选/probe 诊断日志。
+
 ## 2027-01-01 V6.1 工作台空白页修复：WebView2 渲染进程启动与沙箱权衡（[ADR 0234](adr/0234-webview2-renderer-startup.md) · [本轮报告](reports/2027-01-01-v61-webview2-blank-page.md)）
 
 - 故障：普通启动空白；WebView2 子进程无 `renderer`、CDP 页面 url 空且 JS 超时，内嵌 bundle 与隔离实例均正常（非前端回归）。
