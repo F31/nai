@@ -435,8 +435,8 @@ test('desktop adapter exceptions must stay hot and can only shrink', async () =>
     sources: [{ path: g.DESKTOP_ADAPTER_EXCEPTIONS[0], text: 'use nai_foundation_sqlite::workbench_store::DataRoot;\n' }],
   });
   assert.deepEqual(hot, []);
-  // S2 冻结点：当前例外清单 7 个文件（runtime.rs/setup/tts_settings 已随 host 门面摘除，voice_library 双违规仅摘除其 llm 引用），摘除必须随迁移显式改守卫。
-  assert.equal(g.DESKTOP_ADAPTER_EXCEPTIONS.length, 7);
+  // S2 冻结点：当前例外清单 6 个文件（runtime.rs/setup/tts_settings/faq/semantic.rs 已随 host 门面摘除，voice_library 双违规仅摘除其 llm 引用），摘除必须随迁移显式改守卫。
+  assert.equal(g.DESKTOP_ADAPTER_EXCEPTIONS.length, 6);
   assert.equal(g.DESKTOP_FORBIDDEN_ADAPTER_CODE.length, 5);
 });
 

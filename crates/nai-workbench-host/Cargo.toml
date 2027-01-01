@@ -8,6 +8,7 @@ license.workspace=true
 layer="hosts"
 [dependencies]
 nai-contracts.workspace=true
+nai-runtime-core={path="../nai-runtime-core"}
 nai-studio={path="../nai-studio"}
 nai-audio-cpal={path="../../adapters/audio-cpal"}
 nai-llm-openai={path="../../adapters/llm-openai"}

@@ -2728,6 +2728,7 @@ dependencies = [
  "nai-audio-cpal",
  "nai-contracts",
  "nai-llm-openai",
+ "nai-runtime-core",
  "nai-studio",
  "prost",
  "ring",

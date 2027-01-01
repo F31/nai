@@ -201,3 +201,4 @@ fn background_command(program: &Path) -> std::process::Command {
 pub mod human_mic;
 pub mod voice_recorder;
 pub mod tts_provider;
+pub mod llm_provider;
