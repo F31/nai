@@ -1,3 +1,9 @@
+## 2027-01-01 V6.1 工作台空白页修复：WebView2 渲染进程启动与沙箱权衡（[ADR 0234](adr/0234-webview2-renderer-startup.md) · [本轮报告](reports/2027-01-01-v61-webview2-blank-page.md)）
+
+- 故障：普通启动空白；WebView2 子进程无 `renderer`、CDP 页面 url 空且 JS 超时，内嵌 bundle 与隔离实例均正常（非前端回归）。
+- 根因：本机 WebView2 Runtime 159.0.4402.78 沙箱无法 spawn renderer；同源隐患是 `window.data_directory` 直接使用 `DataRoot::resolve` 的 `\\?\` verbatim 路径。
+- 修复：主窗口改由 `WebviewWindowBuilder` 构建（保持 label/url/尺寸一致），`plain_path` 剥前缀 + 单测，Windows 默认附加 `--no-sandbox`（保留 wry 默认禁用特性，`NAI_WEBVIEW2_KEEP_SANDBOX=1` 退出）；干净启动出现 renderer，页面恢复。命令面零变更。
+
 ## 2027-01-01 V6.1 直播页「数字人」弹层：肖像预览选择/上传迁移（[本轮报告](reports/2027-01-01-v61-live-desk-avatar-picker.md)）
 
 - 操作员需求：舞台「数字人」按钮弹层选择肖像（预览列表，选择后更新舞台画面）+ 弹层上传肖像；设置页视频模型页移除肖像功能。命令面零变更（复用 `live_default_config` 四动作，目录 39 条不变）。
