@@ -1121,19 +1121,7 @@ pub(super) fn social_group_answer(inbox: &LiveInbox, id: u32, members: &[u32], k
         .map(|id| pending.iter().find(|event| event.id == id).ok_or("BRIDGE_COMMENT_STALE"))
         .collect::<Result<Vec<_>, _>>()?;
     let policy = inbox.gift_policy.as_ref().ok_or("GIFT_POLICY_INVALID")?;
-    let answer = match kind {
-        SocialKind::Welcome => policy.welcome_answer(&events),
-        SocialKind::Follow => policy.follow_answer(&events),
-        SocialKind::Like => {
-            let total = events.iter().filter_map(|event| event.like()).fold(0u32, u32::saturating_add);
-            if total == 0 {
-                return Err("LIVE_REVIEW_STALE".into());
-            }
-            policy.like_answer(total)
-        }
-        SocialKind::Gift => policy.group_answer(&events),
-    };
-    answer.map_err(str::to_owned)
+    social_answer(kind, &events, policy).map_err(String::from)
 }
 
 pub(super) async fn review_live_semantic(live: &Live, event_id: u32, smart_epoch: Option<u64>) -> Result<LiveInboxView, String> {
@@ -1350,20 +1338,23 @@ pub(super) fn dispatch_review(live: &Live, inbox: &mut LiveInbox, now: std::time
     inbox.promote_review(now);
     // A device may finish between settle_voice and this check. Preserve its
     // receipt until settlement releases the event slot.
-    if inbox.auto_speak && inbox.spoken_event.is_none() && !inbox.voice_busy()
-        && let Some((id, comment_id)) = inbox.reviews.current()
-            .filter(|candidate| candidate.smart_managed)
-            .map(|candidate| (candidate.id, candidate.comment_id))
-    {
+    let next = inbox.reviews.auto_speak_candidate(
+        inbox.auto_speak,
+        inbox.spoken_event.is_some(),
+        inbox.voice_busy(),
+    );
+    if let Some((id, comment_id)) = next {
         match review_live_comment(live, inbox, LiveInboxAction::Confirm, id, now, false) {
             Ok(()) => inbox.automatic_voice = inbox.voice_mode,
-            Err(reason) if reason == "BUSY" => {}
-            Err(_) => {
-                inbox.reviews.clear();
-                if let Some(bridge) = &inbox.bridge {
-                    bridge.disposition(comment_id, "needs_human");
+            Err(reason) => match auto_speak_failure(&reason) {
+                AutoSpeakFailure::Busy => {}
+                AutoSpeakFailure::NeedsHuman => {
+                    inbox.reviews.clear();
+                    if let Some(bridge) = &inbox.bridge {
+                        bridge.disposition(comment_id, "needs_human");
+                    }
                 }
-            }
+            },
         }
         inbox.promote_review(now);
     }
@@ -1424,20 +1415,23 @@ pub(super) async fn advance_smart_review(live: &Live) {
             return;
         }
         dispatch_review(live, &mut inbox, now);
-        if (!inbox.voice_mode
-            && (inbox.reviews.is_occupied() || inbox.avatar_reply.is_some()))
-            || !inbox
-                .director
-                .spoken_admission_open(inbox.reviews.queued_len())
-            || inbox.semantic.is_some() || inbox.smart_inflight.is_some()
-        {
+        let queued = inbox.reviews.queued_len();
+        let queue_open = inbox.director.spoken_admission_open(queued);
+        if !smart_review_admission(
+            inbox.voice_mode,
+            inbox.reviews.is_occupied(),
+            inbox.avatar_reply.is_some(),
+            queue_open,
+            inbox.semantic.is_some(),
+            inbox.smart_inflight.is_some(),
+        ) {
             return;
         }
         let Some((event_id, pending)) = inbox.bridge.as_ref()
             .filter(|bridge| bridge.running())
             .and_then(|bridge| bridge.review_head(now).ok().flatten())
         else { return };
-        let waiting = inbox.reviews.queued_len() + usize::from(inbox.reviews.is_occupied());
+        let waiting = queued + usize::from(inbox.reviews.is_occupied());
         let spacing = review_spacing(pending, waiting, inbox.voice_busy());
         if inbox.last_smart_review.is_some_and(|start| now.saturating_duration_since(start) < spacing) {
             return;
@@ -1785,7 +1779,7 @@ pub(super) fn live_inbox_view(inbox: &LiveInbox, now: std::time::Instant) -> Res
         review: inbox
             .reviews
             .current()
-            .filter(|candidate| active.is_some() && candidate.event.expires > now)
+            .filter(|candidate| active.is_some() && !candidate.is_expired(now))
             .cloned(),
         voice_mode: inbox.voice_mode,
         last_timing: inbox.last_timing,
@@ -1833,51 +1827,36 @@ pub(super) fn review_live_comment(
         .ok_or("BRIDGE_DISABLED")?;
     let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
     let selected = selected.as_ref().ok_or("CONFIG_REQUIRED")?;
-    let playback = if inbox.voice_mode {
-        None
-    } else {
-        let controller = selected.controller.as_ref().ok_or("REPLY_NOT_AVAILABLE")?;
-        let view = controller.status();
-        Some(PlaybackView {
-            round: controller.local_playback_round(),
-            epoch: view.epoch,
-            request_sequence: view.request_sequence,
-            prepared_playing: faq_playing(&view),
+    let playback = (!inbox.voice_mode)
+        .then(|| {
+            let controller = selected.controller.as_ref().ok_or("REPLY_NOT_AVAILABLE")?;
+            let view = controller.status();
+            Ok::<_, String>(playback_view(controller.local_playback_round(), &view))
         })
-    };
-    let voice_busy = if inbox.voice_mode {
-        inbox.voice_busy()
-    } else {
-        false
-    };
-    let controller_busy = if inbox.voice_mode {
-        selected
-            .controller
-            .as_ref()
-            .is_some_and(|controller| controller.status().busy)
-    } else {
-        false
-    };
+        .transpose()?;
     let slot = preview_slot(
         inbox.voice_mode,
         queue_candidate,
-        voice_busy,
-        controller_busy,
+        inbox.voice_mode && inbox.voice_busy(),
+        inbox.voice_mode
+            && selected
+                .controller
+                .as_ref()
+                .is_some_and(|controller| controller.status().busy),
         playback,
     )
     .map_err(String::from)?;
     let round = slot.round;
     let memory = confirmed_faq::Memory::default();
-    if matches!(action, LiveInboxAction::PreviewGift | LiveInboxAction::PreviewWelcome
-        | LiveInboxAction::PreviewFollow | LiveInboxAction::PreviewLike) {
-        if !inbox.voice_mode
-            || inbox
+    if action.is_social_preview() {
+        social_preview_admission(
+            inbox.voice_mode,
+            inbox
                 .reviews
                 .current()
-                .is_some_and(|review| review.event.expires > now)
-        {
-            return Err("BUSY".into());
-        }
+                .is_some_and(|review| review.event.expires > now),
+        )
+        .map_err(String::from)?;
         let kind = action.social_kind().ok_or("STATE_FAILED")?;
         let event = bridge.list(now)?.into_iter().find(|event| event.id == id)
             .ok_or("BRIDGE_COMMENT_STALE")?;
@@ -1896,17 +1875,16 @@ pub(super) fn review_live_comment(
         return Ok(());
     }
     if matches!(action, LiveInboxAction::Preview) {
-        if !queue_candidate
-            && inbox
+        faq_preview_admission(
+            queue_candidate,
+            inbox
                 .reviews
                 .current()
-                .is_some_and(|review| review.blocks_preview(now))
-        {
-            return Err("BUSY".into());
-        }
-        if inbox.conversation && !inbox.mixed {
-            return Err("REPLY_NOT_AVAILABLE".into());
-        }
+                .is_some_and(|review| review.blocks_preview(now)),
+            inbox.conversation,
+            inbox.mixed,
+        )
+        .map_err(String::from)?;
         let faq = selected.faq.as_ref().map_err(|error| *error)?;
         let revision = faq.revision.ok_or("FAQ_NO_MATCH")?;
         if !queue_candidate { inbox.reviews.clear(); }
@@ -1933,33 +1911,34 @@ pub(super) fn review_live_comment(
         }
     } else {
         let candidate = inbox.reviews.current().ok_or("LIVE_REVIEW_STALE")?;
-        if !candidate.matches_preview(
+        let preview_matches = candidate.matches_preview(
             id,
             slot,
             inbox.voice_mode,
             inbox.conversation,
             inbox.mixed,
             now,
-        ) {
-            return Err("LIVE_REVIEW_STALE".into());
-        }
-        if bridge.direct() && !bridge.list(now)?.iter().any(|event| event.id == candidate.event.id) {
-            return Err("LIVE_REVIEW_STALE".into());
-        }
+        );
+        let direct = bridge.direct();
+        let direct_present = !preview_matches
+            || !direct
+            || bridge
+                .list(now)?
+                .iter()
+                .any(|event| event.id == candidate.event.id);
+        confirm_source_admission(preview_matches, direct, direct_present).map_err(String::from)?;
         let social_kind = candidate.social_kind();
         if let Some(kind) = social_kind {
             let expected = social_group_answer(inbox, candidate.event.id, &candidate.social_members, kind, now)?;
-            if !inbox.voice_mode || expected != candidate.answer {
-                return Err("LIVE_REVIEW_STALE".into());
-            }
+            social_confirm_admission(inbox.voice_mode, expected == candidate.answer)
+                .map_err(String::from)?;
         } else if !candidate.conversation {
             let faq = selected.faq.as_ref().map_err(|error| *error)?;
             let question = candidate.semantic_question.as_deref().unwrap_or(&candidate.event.content);
-            if faq.revision != Some(candidate.revision)
-                || faq.answer(question, "", &memory)?.text != candidate.answer
-            {
-                return Err("LIVE_REVIEW_STALE".into());
-            }
+            let revision_matches = faq.revision == Some(candidate.revision);
+            let answer_matches =
+                revision_matches && faq.answer(question, "", &memory)?.text == candidate.answer;
+            faq_confirm_admission(revision_matches, answer_matches).map_err(String::from)?;
         }
         let question = candidate.event.content.clone();
         let answer = candidate.answer.clone();
@@ -1970,7 +1949,7 @@ pub(super) fn review_live_comment(
         };
         if inbox.voice_mode {
             let voice = voice_output(selected)?;
-            if candidate.event.expires <= std::time::Instant::now() {
+            if candidate.is_expired(std::time::Instant::now()) {
                 return Err("LIVE_REVIEW_STALE".into());
             }
             if let Some(kind) = social_kind
@@ -2016,23 +1995,26 @@ pub(super) fn review_live_comment(
                 candidate.event.expires,
                 round,
             );
-            if candidate.smart_managed && (inbox.avatar_round != Some(round) || !inbox.auto_speak
-                || inbox.avatar_reply.is_some() || !inbox.smart_review)
-            {
-                return Err("LIVE_REVIEW_STALE".into());
-            }
+            avatar_confirm_admission(
+                candidate.smart_managed,
+                inbox.avatar_round == Some(round),
+                inbox.auto_speak,
+                inbox.avatar_reply.is_some(),
+                inbox.smart_review,
+            )
+            .map_err(String::from)?;
             // 单任务驱动音画：绑定未释放时只接受当前任务的时钟，旧帧/旧时钟直接判过期。
             let clock = VisualClock {
                 round: candidate.round,
                 epoch: candidate.epoch,
                 request_sequence: candidate.request_sequence,
             };
-            if inbox.director.bound_visual().is_some() && !inbox.director.accepts_visual(clock) {
-                return Err("LIVE_REVIEW_STALE".into());
-            }
-            if clock.round == 0 {
-                return Err("VISUAL_ROUND_INVALID".into());
-            }
+            visual_confirm_admission(
+                inbox.director.bound_visual().is_some(),
+                inbox.director.accepts_visual(clock),
+                clock.round,
+            )
+            .map_err(String::from)?;
             let director = &mut inbox.director;
             let sequence = &mut inbox.director_request;
             let request = director_request(director, sequence, task, false)?;

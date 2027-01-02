@@ -5,6 +5,7 @@
 
 use nai_contracts::studio_live::Event;
 use nai_studio::danmaku_bridge::Comment;
+use nai_studio::gift_thanks;
 use std::collections::VecDeque;
 use std::time::Instant;
 
@@ -391,6 +392,157 @@ pub fn review_action_admission(
     Ok(())
 }
 
+/// 社交预览前置：仅语音模式且当前槽位没有未过期候选。
+pub fn social_preview_admission(
+    voice_mode: bool,
+    current_active: bool,
+) -> Result<(), &'static str> {
+    if !voice_mode || current_active {
+        return Err("BUSY");
+    }
+    Ok(())
+}
+
+/// FAQ 预览前置：手动预览不得覆盖阻塞中的预览；纯会话且非混合模式不提供 FAQ 预览。
+pub fn faq_preview_admission(
+    queue_candidate: bool,
+    blocked_by_preview: bool,
+    conversation: bool,
+    mixed: bool,
+) -> Result<(), &'static str> {
+    if !queue_candidate && blocked_by_preview {
+        return Err("BUSY");
+    }
+    if conversation && !mixed {
+        return Err("REPLY_NOT_AVAILABLE");
+    }
+    Ok(())
+}
+
+/// 智能审核拉取队首的前置：音画候选待消化、队列满、语义在途或已有审核在途时不拉取。
+pub fn smart_review_admission(
+    voice_mode: bool,
+    reviews_occupied: bool,
+    avatar_reply_pending: bool,
+    queue_limit_open: bool,
+    semantic_pending: bool,
+    smart_inflight: bool,
+) -> bool {
+    !((!voice_mode && (reviews_occupied || avatar_reply_pending))
+        || !queue_limit_open
+        || semantic_pending
+        || smart_inflight)
+}
+
+/// 自动播报派发前置：已开启、无待结算的播放回报且设备不忙。
+pub fn auto_speak_ready(auto_speak: bool, spoken_pending: bool, voice_busy: bool) -> bool {
+    auto_speak && !spoken_pending && !voice_busy
+}
+
+/// 自动播报确认失败后的处置分类。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AutoSpeakFailure {
+    /// 忙：保留候选，等待下一拍重试。
+    Busy,
+    /// 其他失败：清理候选并交回人工。
+    NeedsHuman,
+}
+
+pub fn auto_speak_failure(reason: &str) -> AutoSpeakFailure {
+    if reason == "BUSY" {
+        AutoSpeakFailure::Busy
+    } else {
+        AutoSpeakFailure::NeedsHuman
+    }
+}
+
+/// 社交候选确认前置：仍须语音模式且答复与当前群组合并结果一致。
+pub fn social_confirm_admission(
+    voice_mode: bool,
+    answer_matches: bool,
+) -> Result<(), &'static str> {
+    if !voice_mode || !answer_matches {
+        return Err("LIVE_REVIEW_STALE");
+    }
+    Ok(())
+}
+
+/// FAQ 候选确认前置：版本与答复文本都必须仍与候选一致。
+pub fn faq_confirm_admission(
+    revision_matches: bool,
+    answer_matches: bool,
+) -> Result<(), &'static str> {
+    if !revision_matches || !answer_matches {
+        return Err("LIVE_REVIEW_STALE");
+    }
+    Ok(())
+}
+
+/// 自动播报音画候选确认前置：托管候选必须仍绑定同一轮、开启自动播报、
+/// 未占用音画回复且智能审核仍开启。
+pub fn avatar_confirm_admission(
+    smart_managed: bool,
+    round_matches: bool,
+    auto_speak: bool,
+    avatar_reply_pending: bool,
+    smart_review: bool,
+) -> Result<(), &'static str> {
+    if smart_managed && (!round_matches || !auto_speak || avatar_reply_pending || !smart_review) {
+        return Err("LIVE_REVIEW_STALE");
+    }
+    Ok(())
+}
+
+/// 非语音确认前的视觉时钟前置：已绑定任务时只接受同一时钟，且轮次不得为 0。
+pub fn visual_confirm_admission(
+    visual_bound: bool,
+    visual_accepted: bool,
+    round: u64,
+) -> Result<(), &'static str> {
+    if visual_bound && !visual_accepted {
+        return Err("LIVE_REVIEW_STALE");
+    }
+    if round == 0 {
+        return Err("VISUAL_ROUND_INVALID");
+    }
+    Ok(())
+}
+
+/// 确认入口的来源前置：预览坐标仍匹配，直连桥接时事件仍未消失。
+pub fn confirm_source_admission(
+    preview_matches: bool,
+    direct: bool,
+    direct_event_present: bool,
+) -> Result<(), &'static str> {
+    if !preview_matches || (direct && !direct_event_present) {
+        return Err("LIVE_REVIEW_STALE");
+    }
+    Ok(())
+}
+
+/// 按社交类别合并事件话术；点赞总数为 0 视为过期候选。
+pub fn social_answer(
+    kind: SocialKind,
+    events: &[&Comment],
+    policy: &gift_thanks::Policy,
+) -> Result<String, &'static str> {
+    match kind {
+        SocialKind::Welcome => policy.welcome_answer(events),
+        SocialKind::Follow => policy.follow_answer(events),
+        SocialKind::Like => {
+            let total = events
+                .iter()
+                .filter_map(|event| event.like())
+                .fold(0u32, u32::saturating_add);
+            if total == 0 {
+                return Err("LIVE_REVIEW_STALE");
+            }
+            policy.like_answer(total)
+        }
+        SocialKind::Gift => policy.group_answer(events),
+    }
+}
+
 /// 候选绑定的播放槽位坐标；语音模式为全零且 `voice_only=true`。
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct ReviewSlot {
@@ -416,6 +568,16 @@ pub struct PlaybackView {
     pub epoch: u64,
     pub request_sequence: u64,
     pub prepared_playing: bool,
+}
+
+/// 从当前本地轮次与设备视图构造播放快照。
+pub fn playback_view(round: u64, view: &Event) -> PlaybackView {
+    PlaybackView {
+        round,
+        epoch: view.epoch,
+        request_sequence: view.request_sequence,
+        prepared_playing: faq_playing(view),
+    }
 }
 
 /// 解析预览/确认候选的槽位：语音模式返回原点槽位，非语音模式必须绑定
@@ -547,6 +709,21 @@ impl ReviewQueue {
         let mut retired: Vec<LiveReview> = self.queued.drain(..).collect();
         retired.extend(front);
         retired
+    }
+
+    /// 自动播报确认前的候选选择：仅智能托管候选且自动播报就绪时返回编号与评论 id。
+    pub fn auto_speak_candidate(
+        &self,
+        auto_speak: bool,
+        spoken_pending: bool,
+        voice_busy: bool,
+    ) -> Option<(u32, u32)> {
+        let current = self
+            .current
+            .as_ref()
+            .filter(|review| review.smart_managed)?;
+        auto_speak_ready(auto_speak, spoken_pending, voice_busy)
+            .then_some((current.id, current.comment_id))
     }
 }
 
@@ -1454,5 +1631,172 @@ mod tests {
         assert!(managed.blocks_preview(now));
         managed.event.expires = now;
         assert!(!managed.blocks_preview(now));
+    }
+
+    #[test]
+    fn preview_and_confirm_admissions_map_expected_error_codes() {
+        assert_eq!(social_preview_admission(true, false), Ok(()));
+        assert_eq!(social_preview_admission(false, false), Err("BUSY"));
+        assert_eq!(social_preview_admission(true, true), Err("BUSY"));
+
+        assert_eq!(
+            faq_preview_admission(false, true, false, false),
+            Err("BUSY")
+        );
+        assert_eq!(faq_preview_admission(true, true, false, false), Ok(()));
+        assert_eq!(
+            faq_preview_admission(false, false, true, false),
+            Err("REPLY_NOT_AVAILABLE")
+        );
+        assert_eq!(faq_preview_admission(false, false, true, true), Ok(()));
+
+        assert_eq!(social_confirm_admission(true, true), Ok(()));
+        assert_eq!(
+            social_confirm_admission(false, true),
+            Err("LIVE_REVIEW_STALE")
+        );
+        assert_eq!(
+            social_confirm_admission(true, false),
+            Err("LIVE_REVIEW_STALE")
+        );
+
+        assert_eq!(faq_confirm_admission(true, true), Ok(()));
+        assert_eq!(faq_confirm_admission(false, true), Err("LIVE_REVIEW_STALE"));
+        assert_eq!(faq_confirm_admission(true, false), Err("LIVE_REVIEW_STALE"));
+
+        assert_eq!(
+            avatar_confirm_admission(false, false, false, true, false),
+            Ok(())
+        );
+        assert_eq!(
+            avatar_confirm_admission(true, true, true, false, true),
+            Ok(())
+        );
+        for args in [
+            (true, false, true, false, true),
+            (true, true, false, false, true),
+            (true, true, true, true, true),
+            (true, true, true, false, false),
+        ] {
+            assert_eq!(
+                avatar_confirm_admission(args.0, args.1, args.2, args.3, args.4),
+                Err("LIVE_REVIEW_STALE")
+            );
+        }
+
+        assert_eq!(visual_confirm_admission(true, true, 3), Ok(()));
+        assert_eq!(visual_confirm_admission(false, false, 3), Ok(()));
+        assert_eq!(
+            visual_confirm_admission(true, false, 3),
+            Err("LIVE_REVIEW_STALE")
+        );
+        assert_eq!(
+            visual_confirm_admission(true, false, 0),
+            Err("LIVE_REVIEW_STALE")
+        );
+        assert_eq!(
+            visual_confirm_admission(false, false, 0),
+            Err("VISUAL_ROUND_INVALID")
+        );
+    }
+
+    #[test]
+    fn smart_review_and_auto_speak_gates_match_queue_states() {
+        assert!(smart_review_admission(true, true, true, true, false, false));
+        assert!(smart_review_admission(
+            false, false, false, true, false, false
+        ));
+        for args in [
+            (false, true, false, true, false, false),
+            (false, false, true, true, false, false),
+            (true, false, false, false, false, false),
+            (true, false, false, true, true, false),
+            (true, false, false, true, false, true),
+        ] {
+            assert!(!smart_review_admission(
+                args.0, args.1, args.2, args.3, args.4, args.5
+            ));
+        }
+
+        assert!(auto_speak_ready(true, false, false));
+        assert!(!auto_speak_ready(false, false, false));
+        assert!(!auto_speak_ready(true, true, false));
+        assert!(!auto_speak_ready(true, false, true));
+
+        let mut queue = ReviewQueue::default();
+        assert_eq!(queue.auto_speak_candidate(true, false, false), None);
+        queue.set(review(3, 30));
+        assert_eq!(
+            queue.auto_speak_candidate(true, false, false),
+            Some((3, 30))
+        );
+        assert_eq!(queue.auto_speak_candidate(false, false, false), None);
+        assert_eq!(queue.auto_speak_candidate(true, true, false), None);
+        assert_eq!(queue.auto_speak_candidate(true, false, true), None);
+        let mut manual = review(4, 40);
+        manual.smart_managed = false;
+        queue.set(manual);
+        assert_eq!(queue.auto_speak_candidate(true, false, false), None);
+    }
+
+    #[test]
+    fn auto_speak_failures_retry_only_on_busy() {
+        assert_eq!(auto_speak_failure("BUSY"), AutoSpeakFailure::Busy);
+        for reason in ["LIVE_REVIEW_STALE", "BRIDGE_DISABLED", "STATE_FAILED", ""] {
+            assert_eq!(
+                auto_speak_failure(reason),
+                AutoSpeakFailure::NeedsHuman,
+                "{reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn confirm_source_admission_requires_matching_preview_and_direct_event() {
+        assert_eq!(confirm_source_admission(true, false, false), Ok(()));
+        assert_eq!(confirm_source_admission(true, true, true), Ok(()));
+        assert_eq!(
+            confirm_source_admission(false, false, false),
+            Err("LIVE_REVIEW_STALE")
+        );
+        assert_eq!(
+            confirm_source_admission(true, true, false),
+            Err("LIVE_REVIEW_STALE")
+        );
+    }
+
+    #[test]
+    fn playback_view_snapshots_prepared_state_and_coordinates() {
+        let prepared = playback_view(5, &view("PLAYING_PREPARED", true, true));
+        assert_eq!(
+            prepared,
+            PlaybackView {
+                round: 5,
+                epoch: 4,
+                request_sequence: 9,
+                prepared_playing: true,
+            }
+        );
+        let idle = playback_view(0, &view("IDLE", false, true));
+        assert_eq!(idle.round, 0);
+        assert!(!idle.prepared_playing);
+    }
+
+    #[test]
+    fn social_answers_delegate_to_policy_and_reject_missing_social_fields() {
+        let policy = gift_thanks::Policy::default();
+        let comment = Comment::pending(9);
+        let events = [&comment];
+        for kind in [SocialKind::Welcome, SocialKind::Follow, SocialKind::Gift] {
+            assert_eq!(
+                social_answer(kind, &events, &policy),
+                Err("BRIDGE_COMMENT_STALE"),
+                "{kind:?}"
+            );
+        }
+        assert_eq!(
+            social_answer(SocialKind::Like, &events, &policy),
+            Err("LIVE_REVIEW_STALE")
+        );
     }
 }
