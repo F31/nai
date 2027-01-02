@@ -14,6 +14,7 @@ import {
     AuditionTiming, ChatConnections, DanmakuBridgeSettings, DouyinReplay, FaqDrill, FaqPreview,
     NetworkProxySettings, PrivateTrial, SemanticSettings, SessionEvidencePanel, TtsSettings,
 } from './panels';
+import { AsrSettings } from './panels-settings';
 
 export function RehearsalPage() {
     const s = useSession();
@@ -129,7 +130,7 @@ export function PlatformPage() {
 }
 
 const MODEL_TABS = [
-    ['tts', 'TTS 语音模型'], ['llm', 'LLM 文本模型'], ['video', '视频模型'], ['route', '任务分配'],
+    ['tts', 'TTS 语音模型'], ['asr', 'ASR 语音识别'], ['llm', 'LLM 文本模型'], ['video', '视频模型'], ['route', '任务分配'],
 ] as const;
 type ModelTab = typeof MODEL_TABS[number][0];
 const ROUTE_OFFLINE = '任务分配仅在桌面宿主可读取本机模型配置；当前固定使用已保存的默认文本模型、默认语音配置与已选肖像。';
@@ -223,6 +224,7 @@ export function ModelsPage({focus}: {focus?: PageFocus | null}) {
         <Tabs label="模型类型" items={MODEL_TABS} value={tab} onChange={selectTab} />
         <div className="col" style={{marginTop: 16}}>
             {tab === 'tts' && <TtsSettings />}
+            {tab === 'asr' && <AsrSettings />}
             {tab === 'llm' && <><SemanticSettings /><NetworkProxySettings /></>}
             {tab === 'video' && <VideoModelCard />}
             {tab === 'route' && <TaskRouting onOpenTab={selectTab} />}

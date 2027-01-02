@@ -68,6 +68,14 @@
       ]
     },
     {
+      "name": "asr_settings",
+      "domain": "settings",
+      "permission": "allow-voice-control",
+      "ui": [
+        "ui/night/panels-settings.tsx"
+      ]
+    },
+    {
       "name": "network_proxy",
       "domain": "settings",
       "permission": "allow-voice-control",

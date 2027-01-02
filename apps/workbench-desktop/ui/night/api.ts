@@ -31,6 +31,7 @@ export const COMMANDS = {
     trial_control: 'trial_control',
     trial_semantic: 'trial_semantic',
     semantic_settings: 'semantic_settings',
+    asr_settings: 'asr_settings',
     network_proxy: 'network_proxy',
     tts_settings: 'tts_settings',
     tts_voices: 'tts_voices',

@@ -1,3 +1,10 @@
+## 2027-01-02 V6.1 模型配置新增「ASR 语音识别」页签（[本轮报告](reports/2027-01-02-v61-asr-model-settings-tab.md)）
+
+- 语音闭环 P0-A 落地：新后端模块 `asr_settings.rs`（与文本模型目录同构独立：base_url/model/deadline 3000–15000/凭据密封沿用 vault+Windows 凭据库；拒绝 `/chat/completions` 与 `/audio/transcriptions` 后缀；`test_model` 发 0.5 s 静音 WAV 探测真实端点，空转写视为成功；`Catalog` 上限 8、`view()` 永不暴露凭据）。
+- 转写链路解耦：`transcribe_clip` 优先 ASR 配置，未保存时回退文本模型网关（固定 whisper-1）不变；持久化 `WorkbenchSetting::AsrModels => workbench.asr_models`；新增第 40 条命令 `asr_settings`（目录/manifest/授权/UI 四方一致，`workbench.toml --write` 同步）。
+- 前端：`AsrSettings` 卡片（已保存模型/设为默认、预设 OpenAI Whisper、地址/模型/API Key、检查凭据/测试语音转写/保存）+ `ASR_*` 错误文案；`MODEL_TABS` 插入「ASR 语音识别」页签（TTS 与 LLM 之间）。
+- 门控：桌面 96/0/7（新增 ASR 8 项单测含环回三态探测）、sqlite 212/1（符号链接特权 1314 环境性失败与本轮无关）、clippy 0、fmt 0、验收 81/0/3、架构守卫 40 条零漂移、前端门控通过；exe 已重编。
+
 ## 2027-01-02 V6.1 语音交互 UI 调整与语音对话闭环方案（[本轮报告](reports/2027-01-02-v61-voice-mic-toggle-and-loop-plan.md)）
 
 - 「插播」按钮移除（弹窗组件暂留待语音闭环复用）；麦克风按钮改纯图标开关（关闭态 `micOff` 斜杠图标/开启态 `mic`+激活配色，`aria-pressed`/label 齐备），开启时原「语音提问」位置显示实时麦克风电平条：`audio-cpal` recorder 音频回调内 `fetch_max` 峰值追踪（不碰采集锁）→ `input_peak()` 读并自清零 → host 转发 → `voice_record` 新增 `level` action（命令目录仍 39）→ 前端 150ms 轮询（`micLevelPoll`）渲染 `.micLevel/.micLevelBar`。

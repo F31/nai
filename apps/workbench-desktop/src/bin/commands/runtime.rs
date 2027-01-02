@@ -282,6 +282,21 @@ pub(super) fn active_text_model(data: &DataRoot) -> Result<Option<semantic::Conf
         .map_err(str::to_owned)
 }
 
+/// Saved ASR catalog (model config →「ASR 语音模型」). No legacy-file import:
+/// the tab starts empty and falls back to the text-model gateway until the
+/// operator saves an ASR entry.
+pub(super) fn asr_model_state(data: &DataRoot) -> Result<Option<serde_json::Value>, String> {
+    setting_state(data, WorkbenchSetting::AsrModels, || Ok(None))
+}
+
+pub(super) fn active_asr_model(data: &DataRoot) -> Result<Option<asr_settings::Config>, String> {
+    asr_model_state(data)?
+        .map(asr_settings::Catalog::from_value)
+        .transpose()
+        .map(|catalog| catalog.and_then(|catalog| catalog.active().cloned()))
+        .map_err(str::to_owned)
+}
+
 /// Explicit proxy for external requests, read from the network-proxy
 /// setting row. `None` when disabled or unset.
 pub(super) fn proxy_setting(data: &DataRoot) -> std::result::Result<Option<String>, String> {
@@ -434,8 +449,13 @@ pub(super) fn transcribe_clip(data: &DataRoot, audio: &str) -> Result<String, St
     {
         return Err("VOICE_AUDIO_INVALID".into());
     }
-    let config = active_text_model(data)?.ok_or("LLM_NOT_CONFIGURED")?;
     let proxy = proxy_setting(data)?;
+    // Prefer the dedicated ASR model (「ASR 语音模型」页签); without a saved
+    // ASR entry, fall back to the text-model gateway (fixed whisper-1).
+    if let Some(config) = active_asr_model(data)? {
+        return config.transcribe(&bytes, proxy).map_err(str::to_owned);
+    }
+    let config = active_text_model(data)?.ok_or("LLM_NOT_CONFIGURED")?;
     config.transcribe(&bytes, proxy).map_err(str::to_owned)
 }
 
@@ -599,6 +619,58 @@ pub(super) async fn semantic_settings(
         stored.as_ref(),
         &catalog,
     )?;
+    Ok(Some(Catalog::from_value(saved)?.view()))
+}
+
+pub(super) async fn asr_settings(
+    live: tauri::State<'_, Live>,
+    request: asr_settings::Settings,
+) -> Result<Option<serde_json::Value>, String> {
+    use asr_settings::{Catalog, Settings};
+    let data = live.data.as_ref().map_err(Clone::clone)?;
+    if let Settings::Check { ref name } | Settings::TestModel { ref name } = request {
+        let catalog = asr_model_state(data)?
+            .map(Catalog::from_value)
+            .transpose()?
+            .unwrap_or_default();
+        let config = catalog.get(name).cloned().ok_or("ASR_MODEL_NAME_INVALID")?;
+        if matches!(request, Settings::Check { .. }) {
+            config.check_credential()?;
+        } else {
+            let proxy = proxy_setting(data)?;
+            tauri::async_runtime::spawn_blocking(move || config.test_model(proxy))
+                .await
+                .map_err(|_| "LLM_REQUEST_FAILED")??;
+        }
+        return Ok(None);
+    }
+    let _guard = live.importing.try_lock().map_err(|_| "BUSY")?;
+    let stored = asr_model_state(data)?;
+    let mut catalog = stored
+        .clone()
+        .map(Catalog::from_value)
+        .transpose()?
+        .unwrap_or_default();
+    match request {
+        Settings::Read => return Ok(Some(catalog.view())),
+        Settings::Save {
+            name,
+            original,
+            mut config,
+            secret,
+        } => {
+            catalog.check_name(&name, original.as_deref())?;
+            config.prepare_credential(
+                original.as_deref().and_then(|name| catalog.get(name)),
+                secret,
+            )?;
+            catalog.save(name, original.as_deref(), config)?;
+        }
+        Settings::Activate { name } => catalog.activate(name)?,
+        _ => unreachable!(),
+    }
+    let saved =
+        persist_setting_state(data, WorkbenchSetting::AsrModels, stored.as_ref(), &catalog)?;
     Ok(Some(Catalog::from_value(saved)?.view()))
 }
 

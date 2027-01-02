@@ -171,6 +171,165 @@ export function SemanticSettings() {
     </section>;
 }
 
+export function AsrSettings() {
+    type Config = {base_url: string; model: string; deadline_ms: number};
+    type Catalog = {active: string | null; models: Record<string, Config>};
+    const presets = {
+        custom: {label: '自定义', url: '', model: ''},
+        openai: {label: 'OpenAI Whisper', url: 'https://api.openai.com/v1', model: 'whisper-1'},
+    };
+    const [catalog, setCatalog] = useState<Catalog>({active: null, models: {}});
+    const [selection, setSelection] = useState<string | null>(null);
+    const [name, setName] = useState('');
+    const [preset, setPreset] = useState<keyof typeof presets>('custom');
+    const [config, setConfig] = useState<Config>({base_url: '', model: '', deadline_ms: 15000});
+    const [baseline, setBaseline] = useState<{name: string; config: Config}>({name: '', config: {base_url: '', model: '', deadline_ms: 15000}});
+    const [secretTouched, setSecretTouched] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [feedback, setFeedback] = useState('');
+    const [failed, setFailed] = useState(false);
+    const secretInput = useRef<HTMLInputElement>(null);
+    const fieldErrors: Record<string, string> = {
+        ASR_URL_INVALID: '服务地址格式无效。远程服务使用 HTTPS，本机服务可使用 HTTP。',
+        ASR_URL_NEEDS_BASE: '只填写 API 基础地址，不要带 /audio/transcriptions 或 /chat/completions。',
+        ASR_MODEL_INVALID: '请填写服务商提供的语音识别模型 ID。',
+        ASR_CREDENTIAL_UNAVAILABLE: '无法读取已保存的 API Key。请在下方重新输入并保存。',
+        ASR_SECRET_INVALID: 'API Key 为空、过长或含空白。请核对后重新输入。',
+        ASR_CREDENTIAL_STORE_FAILED: '无法保护并保存 API Key，请检查 Windows 用户凭据服务。',
+        ASR_SECRET_REQUIRED: '新增模型或更改服务地址、模型 ID 时，请填写 API Key。',
+        ASR_MODEL_NOT_FOUND: '服务返回 404，请检查 API 基础地址和模型 ID。',
+        ASR_CONFIG_INVALID: '语音识别设置格式无效，请重新核对配置。',
+        ASR_MODEL_NAME_INVALID: '请输入最多 40 字的显示名称，并选中要操作的模型。',
+        ASR_MODEL_NAME_EXISTS: '显示名称已存在，请更换名称或选中该模型编辑。',
+        ASR_MODEL_LIMIT: '最多可保存 8 个语音识别模型。',
+        ASR_REFERENCE_INVALID: '已保存的密钥引用无效，请在下方重新输入并保存。',
+        ASR_CONFIG_IO: '无法读取或保存本机语音识别配置。',
+        MODEL_DB_IO: '无法读取或写入本机模型设置数据库。',
+        MODEL_SETTINGS_CHANGED: '模型列表已在另一窗口更新，请重新打开设置后再保存。',
+    };
+    const errorText = (error: unknown) => fieldErrors[String(error)] ?? message(error);
+    function editModel(value: Catalog, selected: string | null) {
+        if (secretInput.current) secretInput.current.value = '';
+        const nextConfig = selected ? value.models[selected] : {base_url: '', model: '', deadline_ms: 15000};
+        setSelection(selected);
+        setName(selected ?? '');
+        setPreset('custom');
+        setConfig(nextConfig);
+        setBaseline({name: selected ?? '', config: nextConfig});
+        setSecretTouched(false);
+        setFeedback('');
+    }
+    useEffect(() => {
+        if (!native) return;
+        let active = true;
+        setBusy(true);
+        void invoke<Catalog>('asr_settings', {request: {action: 'read'}})
+             .then(value => {
+                if (!active) return;
+                setCatalog(value);
+                editModel(value, value.active);
+            })
+            .catch(error => { if (active) {setFailed(true); setFeedback(errorText(error));} })
+            .finally(() => { if (active) setBusy(false); });
+        return () => { active = false; };
+    }, []);
+    async function apply(action: 'check' | 'save' | 'test_model' | 'activate'): Promise<{ok: boolean; error?: string}> {
+        if (!native || busy) return {ok: false, error: '当前不可保存，请稍后重试。'};
+        setBusy(true); setFailed(false); setFeedback('');
+        const clean = {...config, base_url: config.base_url.trim(), model: config.model.trim()};
+        try {
+            if (action === 'save') {
+                const input = secretInput.current;
+                const secret = input?.value || undefined;
+                if (input) input.value = '';
+                const savedName = name.trim();
+                const persisted = await invoke<Catalog>('asr_settings',
+                    {request: {action, name: savedName, original: selection, config: clean, secret}});
+                setCatalog(persisted);
+                editModel(persisted, savedName);
+                setFeedback(secret ? '语音识别设置与加密后的 API Key 已写入数据库。'
+                    : '语音识别设置已写入数据库，已保留原有密钥。');
+            } else if (action === 'activate') {
+                const persisted = await invoke<Catalog>('asr_settings',
+                    {request: {action, name: selection}});
+                setCatalog(persisted);
+                setFeedback('已设为默认语音识别模型。语音提问将优先使用该服务。');
+            } else {
+                await invoke('asr_settings', {request: {action, name: selection}});
+                setFeedback(action === 'test_model' ? '语音转写请求成功，服务可访问。' : '已保存的 API Key 可读取。');
+            }
+            return {ok: true};
+        } catch (error) {
+            const text = errorText(error);
+            setFailed(true);
+            setFeedback(text);
+            return {ok: false, error: text};
+        }
+        finally { setBusy(false); }
+    }
+    const fields = [
+        ['base_url', '服务地址', 2048, 'https://api.openai.com/v1'],
+        ['model', '模型名称', 128, 'whisper-1'],
+    ] as const;
+    const disabled = !native || busy;
+    const incomplete = fields.some(([key]) => !config[key].trim());
+    const dirty = name !== baseline.name || JSON.stringify(config) !== JSON.stringify(baseline.config) || secretTouched;
+    useDraftGuard('ASR 语音识别模型配置', dirty, () => apply('save'));
+    return <section className="card" aria-label="ASR 语音识别模型配置">
+        <h2>ASR 语音识别模型</h2>
+        <p>用于语音提问的语音转文本。保存后语音提问优先使用此服务；未保存时沿用文本模型网关（固定 whisper-1）。</p>
+        <div className="actions">
+            <label htmlFor="asr-saved-model">已保存模型</label>
+            <select id="asr-saved-model" value={selection ?? ''} disabled={disabled}
+                onChange={event => editModel(catalog, event.target.value || null)}>
+                <option value="">新增模型</option>
+                {Object.keys(catalog.models).map(model => <option key={model} value={model}>
+                    {model}{model === catalog.active ? '（默认）' : ''}
+                </option>)}
+            </select>
+            <button disabled={disabled || !selection || selection === catalog.active}
+                onClick={() => void apply('activate')}>设为默认</button>
+        </div>
+        {!selection && <div>
+            <label htmlFor="asr-provider-preset">服务预设</label>
+            <select id="asr-provider-preset" value={preset} disabled={disabled} onChange={event => {
+                const key = event.target.value as keyof typeof presets;
+                const selected = presets[key];
+                setPreset(key);
+                setName(key === 'custom' ? '' : selected.label);
+                setConfig({...config, base_url: selected.url, model: selected.model});
+                setFeedback('');
+            }}>
+                {Object.entries(presets).map(([key, provider]) => <option key={key} value={key}>{provider.label}</option>)}
+            </select>
+        </div>}
+        <div>
+            <label htmlFor="asr-profile-name">显示名称</label>
+            <input id="asr-profile-name" value={name} maxLength={40} disabled={disabled}
+                onChange={event => setName(event.target.value)}/>
+        </div>
+        {fields.map(([key, label, length, placeholder]) => <div key={key}>
+            <label htmlFor={`asr-${key}`}>{label}</label>
+            <input id={`asr-${key}`} value={config[key]} maxLength={length} placeholder={placeholder}
+                disabled={disabled} onChange={event => {
+                    setConfig({...config, [key]: event.target.value}); setFeedback('');
+                }}/>
+        </div>)}
+        <div>
+            <label htmlFor="asr-secret">API Key{selection ? '（保留原密钥可留空）' : ''}</label>
+            <input id="asr-secret" ref={secretInput} type="password" autoComplete="new-password"
+                maxLength={4096} disabled={disabled} onChange={() => setSecretTouched(true)}/>
+        </div>
+        <div className="actions">
+            <button disabled={disabled || !selection} onClick={() => void apply('check')}>检查凭据</button>
+            <button disabled={disabled || !selection} onClick={() => void apply('test_model')}>测试语音转写</button>
+            <button disabled={disabled || incomplete || !name.trim()} onClick={() => void apply('save')}>保存模型设置</button>
+        </div>
+        <p>测试语音转写会发送一段静音音频到已保存的服务，验证端点可访问；空转写结果视为成功。</p>
+        {feedback && <p role={failed ? 'alert' : 'status'}>{feedback}</p>}
+    </section>;
+}
+
 export function DanmakuBridgeSettings() {
     const [address, setAddress] = useState('');
     const [baseline, setBaseline] = useState('');

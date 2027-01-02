@@ -105,6 +105,7 @@ pub struct ImportedAsset {
 #[derive(Clone, Copy)]
 pub enum WorkbenchSetting {
     TextModels,
+    AsrModels,
     SpeechModels,
     DouyinChat,
     TwitchChat,
@@ -135,6 +136,7 @@ impl WorkbenchSetting {
     fn key(self) -> &'static str {
         match self {
             Self::TextModels => "workbench.text_models",
+            Self::AsrModels => "workbench.asr_models",
             Self::SpeechModels => "workbench.speech_models",
             Self::DouyinChat => "workbench.chat.douyin",
             Self::TwitchChat => "workbench.chat.twitch",

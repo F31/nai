@@ -113,6 +113,8 @@ test('models task tab and system settings render the read-only blocks without ne
   assert.match(ops, /import \{ DATA_ROOT_ARGUMENT, DATA_ROOT_ENTRIES, DATA_ROOT_NOTES, SHORTCUT_NOTE, SHORTCUT_ROWS \} from '\.\/settings-model';/);
   assert.doesNotMatch(ops, /ROUTE_NOTE/);
   assert.match(ops, /aria-label="任务分配总览"/);
+  assert.match(ops, /\['asr', 'ASR 语音识别'\]/);
+  assert.match(ops, /\{tab === 'asr' && <AsrSettings \/>\}/);
   assert.match(ops, /buildTaskRouting\(\{/);
   assert.match(ops, /tts, llm, visual: s\.visual \?\? null, visualPrepared: s\.view\.visualPrepared/);
   assert.match(ops, /read<TtsCatalog>\('tts_settings'\)/);

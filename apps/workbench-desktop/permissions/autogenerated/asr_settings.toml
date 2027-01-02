@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-asr-settings"
+description = "Enables the asr_settings command without any pre-configured scope."
+commands.allow = ["asr_settings"]
+
+[[permission]]
+identifier = "deny-asr-settings"
+description = "Denies the asr_settings command without any pre-configured scope."
+commands.deny = ["asr_settings"]

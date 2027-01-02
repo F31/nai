@@ -77,6 +77,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+mod asr_settings;
 mod chat;
 mod faq_catalog;
 mod proxy;
@@ -609,6 +610,14 @@ async fn semantic_settings(
     request: semantic::Settings,
 ) -> Result<Option<serde_json::Value>, String> {
     runtime_commands::semantic_settings(live, request).await
+}
+
+#[tauri::command]
+async fn asr_settings(
+    live: tauri::State<'_, Live>,
+    request: asr_settings::Settings,
+) -> Result<Option<serde_json::Value>, String> {
+    runtime_commands::asr_settings(live, request).await
 }
 
 #[tauri::command]
@@ -1353,6 +1362,7 @@ fn main() {
             trial_control,
             trial_semantic,
             semantic_settings,
+            asr_settings,
             network_proxy,
             tts_settings,
             tts_voices,
