@@ -1107,7 +1107,8 @@ pub(super) fn advance_auto_social(live: &Live) -> bool {
     let result = review_live_comment(live, &mut inbox, preview, event_id, now, false)
         .and_then(|_| {
             if !members.is_empty() {
-                let answer = social_group_answer(&inbox, event_id, members, preview, now)?;
+                let kind = social_kind(preview).ok_or("STATE_FAILED")?;
+                let answer = social_group_answer(&inbox, event_id, members, kind, now)?;
                 let review = inbox.reviews.current_mut().ok_or("LIVE_REVIEW_STALE")?;
                 review.social_members = members.to_vec();
                 review.answer = answer;
@@ -1147,23 +1148,33 @@ pub(super) fn advance_auto_social(live: &Live) -> bool {
     }
 }
 
-pub(super) fn social_group_answer(inbox: &LiveInbox, id: u32, members: &[u32], action: LiveInboxAction, now: std::time::Instant) -> Result<String, String> {
+fn social_kind(action: LiveInboxAction) -> Option<SocialKind> {
+    match action {
+        LiveInboxAction::PreviewGift => Some(SocialKind::Gift),
+        LiveInboxAction::PreviewWelcome => Some(SocialKind::Welcome),
+        LiveInboxAction::PreviewFollow => Some(SocialKind::Follow),
+        LiveInboxAction::PreviewLike => Some(SocialKind::Like),
+        _ => None,
+    }
+}
+
+pub(super) fn social_group_answer(inbox: &LiveInbox, id: u32, members: &[u32], kind: SocialKind, now: std::time::Instant) -> Result<String, String> {
     let pending = inbox.bridge.as_ref().ok_or("BRIDGE_DISABLED")?.list(now)?;
     let events = std::iter::once(id).chain(members.iter().copied())
         .map(|id| pending.iter().find(|event| event.id == id).ok_or("BRIDGE_COMMENT_STALE"))
         .collect::<Result<Vec<_>, _>>()?;
     let policy = inbox.gift_policy.as_ref().ok_or("GIFT_POLICY_INVALID")?;
-    let answer = match action {
-        LiveInboxAction::PreviewWelcome => policy.welcome_answer(&events),
-        LiveInboxAction::PreviewFollow => policy.follow_answer(&events),
-        LiveInboxAction::PreviewLike => {
+    let answer = match kind {
+        SocialKind::Welcome => policy.welcome_answer(&events),
+        SocialKind::Follow => policy.follow_answer(&events),
+        SocialKind::Like => {
             let total = events.iter().filter_map(|event| event.like()).fold(0u32, u32::saturating_add);
             if total == 0 {
                 return Err("LIVE_REVIEW_STALE".into());
             }
             policy.like_answer(total)
         }
-        _ => policy.group_answer(&events),
+        SocialKind::Gift => policy.group_answer(&events),
     };
     answer.map_err(str::to_owned)
 }
@@ -1248,27 +1259,15 @@ pub(super) async fn review_live_semantic(live: &Live, event_id: u32, smart_epoch
         .map_err(|_| "LLM_REQUEST_FAILED")??
         .ok_or("FAQ_NO_MATCH")?;
     let answer = faq.answer(&matched.question, "", &confirmed_faq::Memory::default())?;
-    let candidate = LiveReview {
-        review_window: None,
-        id: sequence,
-        comment_id: event.id,
+    let candidate = semantic_faq(
+        sequence,
+        event.id,
         revision,
-        answer: answer.text,
+        answer.text,
+        matched.question,
         event,
-        round: 0,
-        epoch: 0,
-        request_sequence: 0,
-        voice_only: true,
-        semantic_question: Some(matched.question),
-        origin: ReplyOrigin::Faq,
-        conversation: false,
-        gift: false,
-        welcome: false,
-        follow: false,
-        like: false,
-        social_members: Vec::new(),
-        smart_managed: smart_epoch.is_some(),
-    };
+        smart_epoch.is_some(),
+    );
     if smart_epoch.is_some() {
         inbox.enqueue_smart_review(candidate, Instant::now());
     } else {
@@ -1377,19 +1376,15 @@ pub(super) async fn review_live_chat(live: &Live, event_id: u32, epoch: u64) -> 
             (answer.text, revision, Some(question.clone()), ReplyOrigin::Faq)
         }
     };
-    let candidate = LiveReview {
-        review_window: None,
-        id: sequence, comment_id: event.id, revision, answer, event, round: 0,
-        epoch: 0, request_sequence: 0, voice_only: true, semantic_question,
+    let candidate = chat_review(
+        sequence,
+        event.id,
+        revision,
+        answer,
+        semantic_question,
+        event,
         origin,
-        conversation: origin != ReplyOrigin::Faq,
-        gift: false,
-        welcome: false,
-        follow: false,
-        like: false,
-        social_members: Vec::new(),
-        smart_managed: true,
-    };
+    );
     inbox.enqueue_smart_review(candidate, Instant::now());
     Ok(())
 }
@@ -1898,25 +1893,40 @@ pub(super) fn review_live_comment(
         .ok_or("BRIDGE_DISABLED")?;
     let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
     let selected = selected.as_ref().ok_or("CONFIG_REQUIRED")?;
-    let (epoch, request_sequence, round) = if inbox.voice_mode {
-        if (!queue_candidate && inbox.voice_busy())
-            || selected
-                .controller
-                .as_ref()
-                .is_some_and(|controller| controller.status().busy)
-        {
-            return Err("BUSY".into());
-        }
-        (0, 0, 0)
+    let playback = if inbox.voice_mode {
+        None
     } else {
         let controller = selected.controller.as_ref().ok_or("REPLY_NOT_AVAILABLE")?;
         let view = controller.status();
-        let round = controller.local_playback_round();
-        if round == 0 || !faq_playing(&view) {
-            return Err("REPLY_NOT_AVAILABLE".into());
-        }
-        (view.epoch, view.request_sequence, round)
+        Some(PlaybackView {
+            round: controller.local_playback_round(),
+            epoch: view.epoch,
+            request_sequence: view.request_sequence,
+            prepared_playing: faq_playing(&view),
+        })
     };
+    let voice_busy = if inbox.voice_mode {
+        inbox.voice_busy()
+    } else {
+        false
+    };
+    let controller_busy = if inbox.voice_mode {
+        selected
+            .controller
+            .as_ref()
+            .is_some_and(|controller| controller.status().busy)
+    } else {
+        false
+    };
+    let slot = preview_slot(
+        inbox.voice_mode,
+        queue_candidate,
+        voice_busy,
+        controller_busy,
+        playback,
+    )
+    .map_err(String::from)?;
+    let round = slot.round;
     let memory = confirmed_faq::Memory::default();
     if matches!(action, LiveInboxAction::PreviewGift | LiveInboxAction::PreviewWelcome
         | LiveInboxAction::PreviewFollow | LiveInboxAction::PreviewLike) {
@@ -1928,22 +1938,20 @@ pub(super) fn review_live_comment(
         {
             return Err("BUSY".into());
         }
+        let kind = social_kind(action).ok_or("STATE_FAILED")?;
         let event = bridge.list(now)?.into_iter().find(|event| event.id == id)
             .ok_or("BRIDGE_COMMENT_STALE")?;
-        let answer = social_group_answer(inbox, id, &[], action, now)?;
+        let answer = social_group_answer(inbox, id, &[], kind, now)?;
         let sequence = inbox.reviews.next_id().ok_or("STATE_FAILED")?;
-        inbox.reviews.set(LiveReview {
-            review_window: None,
-            id: sequence, comment_id: id, revision: 0, answer, event,
-            round, epoch, request_sequence, voice_only: true, semantic_question: None,
-            origin: if matches!(action, LiveInboxAction::PreviewWelcome) { ReplyOrigin::Welcome } else { ReplyOrigin::Thanks },
-            conversation: inbox.conversation,
-            gift: matches!(action, LiveInboxAction::PreviewGift),
-            welcome: matches!(action, LiveInboxAction::PreviewWelcome),
-            follow: matches!(action, LiveInboxAction::PreviewFollow),
-            like: matches!(action, LiveInboxAction::PreviewLike),
-            social_members: Vec::new(), smart_managed: false,
-        });
+        inbox.reviews.set(social_preview(
+            sequence,
+            id,
+            answer,
+            event,
+            slot,
+            inbox.conversation,
+            kind,
+        ));
         bridge.disposition(id, "candidate");
         return Ok(());
     }
@@ -1967,27 +1975,15 @@ pub(super) fn review_live_comment(
             .ok_or("BRIDGE_COMMENT_STALE")?;
         let answer = faq.answer(&event.content, "", &memory)?;
         let sequence = inbox.reviews.next_id().ok_or("STATE_FAILED")?;
-        let candidate = LiveReview {
-            review_window: None,
-            id: sequence,
-            comment_id: event.id,
+        let candidate = faq_candidate(
+            sequence,
+            event.id,
             revision,
-            answer: answer.text,
+            answer.text,
             event,
-            round,
-            epoch,
-            request_sequence,
-            voice_only: inbox.voice_mode,
-            semantic_question: None,
-            origin: ReplyOrigin::Faq,
-            conversation: false,
-            gift: false,
-            welcome: false,
-            follow: false,
-            like: false,
-            social_members: Vec::new(),
-            smart_managed: queue_candidate,
-        };
+            slot,
+            queue_candidate,
+        );
         if queue_candidate {
             inbox.enqueue_smart_review(candidate, now);
         } else {
@@ -1995,26 +1991,20 @@ pub(super) fn review_live_comment(
         }
     } else {
         let candidate = inbox.reviews.current().ok_or("LIVE_REVIEW_STALE")?;
-        if !candidate.matches(id, epoch, request_sequence, round, now)
-            || candidate.voice_only != inbox.voice_mode
-            || (!inbox.mixed && candidate.conversation != inbox.conversation)
-        {
+        if !candidate.matches_preview(
+            id,
+            slot,
+            inbox.voice_mode,
+            inbox.conversation,
+            inbox.mixed,
+            now,
+        ) {
             return Err("LIVE_REVIEW_STALE".into());
         }
         if bridge.direct() && !bridge.list(now)?.iter().any(|event| event.id == candidate.event.id) {
             return Err("LIVE_REVIEW_STALE".into());
         }
-        let social_kind = if candidate.gift {
-            Some(LiveInboxAction::PreviewGift)
-        } else if candidate.welcome {
-            Some(LiveInboxAction::PreviewWelcome)
-        } else if candidate.follow {
-            Some(LiveInboxAction::PreviewFollow)
-        } else if candidate.like {
-            Some(LiveInboxAction::PreviewLike)
-        } else {
-            None
-        };
+        let social_kind = candidate.social_kind();
         if let Some(kind) = social_kind {
             let expected = social_group_answer(inbox, candidate.event.id, &candidate.social_members, kind, now)?;
             if !inbox.voice_mode || expected != candidate.answer {

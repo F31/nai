@@ -57,7 +57,10 @@ use nai_studio::{
 use nai_composer::{
     conversation::{ConversationMode, ConversationPreferences, PolicyRevisions},
     director_driver::director_request,
-    inbox::{AvatarBinding, AvatarReply, LiveReview, ReviewQueue, faq_playing, fallback_review},
+    inbox::{
+        AvatarBinding, AvatarReply, LiveReview, PlaybackView, ReviewQueue, SocialKind, chat_review,
+        faq_playing, faq_candidate, fallback_review, preview_slot, semantic_faq, social_preview,
+    },
     narration::{
         Narration, NarrationSource, NarrationView, ProgramCursor, StoryCursor, split_narration,
     },

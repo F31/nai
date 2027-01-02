@@ -95,6 +95,111 @@ impl LiveReview {
     pub fn is_social(&self) -> bool {
         self.gift || self.welcome || self.follow || self.like
     }
+
+    /// 候选当前所属的社交类别；四类互斥，`None` 表示普通回复候选。
+    pub fn social_kind(&self) -> Option<SocialKind> {
+        if self.gift {
+            Some(SocialKind::Gift)
+        } else if self.welcome {
+            Some(SocialKind::Welcome)
+        } else if self.follow {
+            Some(SocialKind::Follow)
+        } else if self.like {
+            Some(SocialKind::Like)
+        } else {
+            None
+        }
+    }
+
+    /// 预览/确认时同时核对候选坐标、语音模式与（非混合）会话模式。
+    pub fn matches_preview(
+        &self,
+        id: u32,
+        slot: ReviewSlot,
+        voice_mode: bool,
+        conversation: bool,
+        mixed: bool,
+        now: Instant,
+    ) -> bool {
+        self.matches(id, slot.epoch, slot.request_sequence, slot.round, now)
+            && self.voice_only == voice_mode
+            && (mixed || self.conversation == conversation)
+    }
+}
+
+/// 社交候选类别；决定候选 flag、来源与答复语义。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SocialKind {
+    Gift,
+    Welcome,
+    Follow,
+    Like,
+}
+
+impl SocialKind {
+    /// 社交候选的回复来源：仅欢迎归为 `Welcome`，其余（礼物/关注/点赞）归为 `Thanks`。
+    pub fn origin(self) -> ReplyOrigin {
+        match self {
+            Self::Welcome => ReplyOrigin::Welcome,
+            _ => ReplyOrigin::Thanks,
+        }
+    }
+}
+
+/// 候选绑定的播放槽位坐标；语音模式为全零且 `voice_only=true`。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct ReviewSlot {
+    pub round: u64,
+    pub epoch: u64,
+    pub request_sequence: u64,
+    pub voice_only: bool,
+}
+
+impl ReviewSlot {
+    pub fn voice() -> Self {
+        Self {
+            voice_only: true,
+            ..Self::default()
+        }
+    }
+}
+
+/// 非语音模式下的已备播放视图快照（由调用方在控制器锁内读取）。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct PlaybackView {
+    pub round: u64,
+    pub epoch: u64,
+    pub request_sequence: u64,
+    pub prepared_playing: bool,
+}
+
+/// 解析预览/确认候选的槽位：语音模式返回原点槽位，非语音模式必须绑定
+/// 正在播放（`round != 0`）的已备回复，否则明确拒绝。
+pub fn preview_slot(
+    voice_mode: bool,
+    queue_candidate: bool,
+    voice_busy: bool,
+    controller_busy: bool,
+    playback: Option<PlaybackView>,
+) -> Result<ReviewSlot, &'static str> {
+    if voice_mode {
+        if (!queue_candidate && voice_busy) || controller_busy {
+            return Err("BUSY");
+        }
+        return Ok(ReviewSlot::voice());
+    }
+    let Some(playback) = playback else {
+        return Err("REPLY_NOT_AVAILABLE");
+    };
+    if playback.round == 0 || !playback.prepared_playing {
+        return Err("REPLY_NOT_AVAILABLE");
+    }
+    Ok(ReviewSlot {
+        round: playback.round,
+        epoch: playback.epoch,
+        request_sequence: playback.request_sequence,
+        voice_only: false,
+    })
 }
 
 /// 入队时把音画绑定与智能等待窗口落到候选上。
@@ -227,6 +332,138 @@ pub fn fallback_review(
         smart_managed: true,
         social_members: Vec::new(),
     })
+}
+
+/// 社交预览候选：仅语音模式使用，绑定原点槽位。
+pub fn social_preview(
+    id: u32,
+    comment_id: u32,
+    answer: String,
+    event: Comment,
+    slot: ReviewSlot,
+    conversation: bool,
+    kind: SocialKind,
+) -> LiveReview {
+    LiveReview {
+        review_window: None,
+        id,
+        comment_id,
+        revision: 0,
+        answer,
+        event,
+        round: slot.round,
+        epoch: slot.epoch,
+        request_sequence: slot.request_sequence,
+        voice_only: true,
+        semantic_question: None,
+        origin: kind.origin(),
+        conversation,
+        gift: matches!(kind, SocialKind::Gift),
+        welcome: matches!(kind, SocialKind::Welcome),
+        follow: matches!(kind, SocialKind::Follow),
+        like: matches!(kind, SocialKind::Like),
+        smart_managed: false,
+        social_members: Vec::new(),
+    }
+}
+
+/// FAQ 预览/智能托管候选：不走会话模型，来源固定为 `Faq`。
+pub fn faq_candidate(
+    id: u32,
+    comment_id: u32,
+    revision: u32,
+    answer: String,
+    event: Comment,
+    slot: ReviewSlot,
+    smart_managed: bool,
+) -> LiveReview {
+    LiveReview {
+        review_window: None,
+        id,
+        comment_id,
+        revision,
+        answer,
+        event,
+        round: slot.round,
+        epoch: slot.epoch,
+        request_sequence: slot.request_sequence,
+        voice_only: slot.voice_only,
+        semantic_question: None,
+        origin: ReplyOrigin::Faq,
+        conversation: false,
+        gift: false,
+        welcome: false,
+        follow: false,
+        like: false,
+        smart_managed,
+        social_members: Vec::new(),
+    }
+}
+
+/// 语义匹配 FAQ 候选：语音模式原点槽位，携带命中的问题原文。
+pub fn semantic_faq(
+    id: u32,
+    comment_id: u32,
+    revision: u32,
+    answer: String,
+    semantic_question: String,
+    event: Comment,
+    smart_managed: bool,
+) -> LiveReview {
+    LiveReview {
+        review_window: None,
+        id,
+        comment_id,
+        revision,
+        answer,
+        event,
+        round: 0,
+        epoch: 0,
+        request_sequence: 0,
+        voice_only: true,
+        semantic_question: Some(semantic_question),
+        origin: ReplyOrigin::Faq,
+        conversation: false,
+        gift: false,
+        welcome: false,
+        follow: false,
+        like: false,
+        smart_managed,
+        social_members: Vec::new(),
+    }
+}
+
+/// 自由/业务聊天模型候选：语音模式原点槽位，非 FAQ 来源视为会话候选。
+pub fn chat_review(
+    id: u32,
+    comment_id: u32,
+    revision: u32,
+    answer: String,
+    semantic_question: Option<String>,
+    event: Comment,
+    origin: ReplyOrigin,
+) -> LiveReview {
+    LiveReview {
+        review_window: None,
+        id,
+        comment_id,
+        revision,
+        answer,
+        event,
+        round: 0,
+        epoch: 0,
+        request_sequence: 0,
+        voice_only: true,
+        semantic_question,
+        origin,
+        conversation: origin != ReplyOrigin::Faq,
+        gift: false,
+        welcome: false,
+        follow: false,
+        like: false,
+        smart_managed: true,
+        social_members: Vec::new(),
+    }
 }
 
 /// 清理已过期候选，并在当前槽位空闲时把队首提升为当前候选。
@@ -482,5 +719,210 @@ mod tests {
             ..Default::default()
         };
         assert!(fallback_review(&silent, 1, Comment::pending(2)).is_none());
+    }
+
+    #[test]
+    fn preview_slot_resolves_voice_and_prepared_playback_modes() {
+        assert_eq!(
+            preview_slot(true, false, false, false, None),
+            Ok(ReviewSlot::voice())
+        );
+        assert_eq!(preview_slot(true, false, true, false, None), Err("BUSY"));
+        assert_eq!(
+            preview_slot(true, true, true, false, None),
+            Ok(ReviewSlot::voice())
+        );
+        assert_eq!(preview_slot(true, true, false, true, None), Err("BUSY"));
+        assert_eq!(
+            preview_slot(false, false, false, false, None),
+            Err("REPLY_NOT_AVAILABLE")
+        );
+        for (round, playing) in [(0, true), (3, false)] {
+            let playback = PlaybackView {
+                round,
+                epoch: 4,
+                request_sequence: 9,
+                prepared_playing: playing,
+            };
+            assert_eq!(
+                preview_slot(false, false, false, false, Some(playback)),
+                Err("REPLY_NOT_AVAILABLE")
+            );
+        }
+        let playback = PlaybackView {
+            round: 3,
+            epoch: 4,
+            request_sequence: 9,
+            prepared_playing: true,
+        };
+        assert_eq!(
+            preview_slot(false, false, false, false, Some(playback)),
+            Ok(ReviewSlot {
+                round: 3,
+                epoch: 4,
+                request_sequence: 9,
+                voice_only: false,
+            })
+        );
+    }
+
+    #[test]
+    fn preview_constructors_preserve_candidate_shapes() {
+        let event = Comment::pending(70);
+        let social = social_preview(
+            7,
+            70,
+            "谢谢支持".into(),
+            event.clone(),
+            ReviewSlot::voice(),
+            true,
+            SocialKind::Gift,
+        );
+        assert_eq!(social.social_kind(), Some(SocialKind::Gift));
+        assert_eq!(social.origin, ReplyOrigin::Thanks);
+        assert!(social.gift && !social.welcome && social.conversation && social.voice_only);
+        assert!(!social.smart_managed && social.revision == 0);
+        assert_eq!(
+            social.social_kind().map(SocialKind::origin),
+            Some(ReplyOrigin::Thanks)
+        );
+        assert_eq!(SocialKind::Welcome.origin(), ReplyOrigin::Welcome);
+
+        let slot = ReviewSlot {
+            round: 3,
+            epoch: 4,
+            request_sequence: 9,
+            voice_only: false,
+        };
+        let faq = faq_candidate(8, 70, 2, "答复".into(), event, slot, true);
+        assert_eq!(faq.origin, ReplyOrigin::Faq);
+        assert!(faq.smart_managed && !faq.conversation && !faq.voice_only);
+        assert_eq!((faq.round, faq.epoch, faq.request_sequence), (3, 4, 9));
+        assert_eq!(faq.semantic_question, None);
+        assert_eq!(faq.social_kind(), None);
+
+        let semantic = semantic_faq(
+            9,
+            70,
+            2,
+            "答复".into(),
+            "有什么节目".into(),
+            Comment::pending(70),
+            true,
+        );
+        assert!(semantic.voice_only && semantic.smart_managed && !semantic.conversation);
+        assert_eq!(semantic.semantic_question.as_deref(), Some("有什么节目"));
+        assert_eq!(
+            (semantic.round, semantic.epoch, semantic.request_sequence),
+            (0, 0, 0)
+        );
+
+        let chat = chat_review(
+            10,
+            70,
+            0,
+            "晚上好".into(),
+            None,
+            Comment::pending(70),
+            ReplyOrigin::Model,
+        );
+        assert!(chat.voice_only && chat.smart_managed && chat.conversation);
+        let faq_chat = chat_review(
+            11,
+            70,
+            2,
+            "答复".into(),
+            Some("A款规格".into()),
+            Comment::pending(70),
+            ReplyOrigin::Faq,
+        );
+        assert!(!faq_chat.conversation);
+        assert_eq!(faq_chat.semantic_question.as_deref(), Some("A款规格"));
+    }
+
+    #[test]
+    fn preview_validation_checks_slot_mode_and_conversation() {
+        let now = Instant::now();
+        let mut candidate = faq_candidate(
+            7,
+            70,
+            1,
+            "答复".into(),
+            Comment::pending(70),
+            ReviewSlot {
+                round: 3,
+                epoch: 4,
+                request_sequence: 9,
+                voice_only: false,
+            },
+            false,
+        );
+        assert!(candidate.matches_preview(
+            7,
+            ReviewSlot {
+                round: 3,
+                epoch: 4,
+                request_sequence: 9,
+                voice_only: false,
+            },
+            false,
+            false,
+            false,
+            now
+        ));
+        // 语音模式标记不一致或会话模式不匹配（非混合）时拒绝。
+        assert!(!candidate.matches_preview(
+            7,
+            ReviewSlot {
+                round: 3,
+                epoch: 4,
+                request_sequence: 9,
+                voice_only: false,
+            },
+            true,
+            false,
+            false,
+            now
+        ));
+        assert!(!candidate.matches_preview(
+            7,
+            ReviewSlot {
+                round: 3,
+                epoch: 4,
+                request_sequence: 9,
+                voice_only: false,
+            },
+            false,
+            true,
+            false,
+            now
+        ));
+        assert!(candidate.matches_preview(
+            7,
+            ReviewSlot {
+                round: 3,
+                epoch: 4,
+                request_sequence: 9,
+                voice_only: false,
+            },
+            false,
+            true,
+            true,
+            now
+        ));
+        candidate.event.expires = now;
+        assert!(!candidate.matches_preview(
+            7,
+            ReviewSlot {
+                round: 3,
+                epoch: 4,
+                request_sequence: 9,
+                voice_only: false,
+            },
+            false,
+            false,
+            false,
+            now
+        ));
     }
 }
