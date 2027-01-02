@@ -1,3 +1,10 @@
+## 2027-01-02 V6.1 S1 第六刀：审核确认、队列提升前置与错误分类迁入 `nai-composer`（[本轮报告](reports/2027-01-02-v61-s1-composer-sixth-cut.md)）
+
+- composer 新增 `social_preview_admission`/`faq_preview_admission`、`smart_review_admission`、`auto_speak_ready`/`ReviewQueue::auto_speak_candidate`、`AutoSpeakFailure`/`auto_speak_failure`、`confirm_source_admission`/`social_confirm_admission`/`faq_confirm_admission`/`avatar_confirm_admission`/`visual_confirm_admission`、`social_answer` 与 `playback_view`；桌面 `review_live_comment`/`dispatch_review`/`advance_smart_review` 改走纯策略。
+- 行数：`inbox_runtime.rs` 2,079→2,061；`workbench.rs` 1,371→1,374（仅导入）；composer `inbox.rs` 1,458→1,802；composer 单测 35→41；S1「桌面 <1,500 行」未达成。
+- 门控：composer **41/41**、桌面 **83/0/6**、clippy 0、`check-deps` 19 包、命令面 39 条零漂移、守卫与自测 **20/20**、ACC 保持 3/1/30；未改命令/权限/proto/前端/契约。
+- 同时复检 30 分钟混合场就绪仍 **BLOCKED**（`danmaku 8796` 无有效信封），本轮未伪造事件。
+
 ## 2027-01-02 V6.1 S1 第五刀：`LiveInboxAction` 状态判定、准入与失败分类迁入 `nai-composer`（[本轮报告](reports/2027-01-02-v61-s1-composer-fifth-cut.md)）
 
 - `LiveInboxAction` 枚举与 wire 形状、`InboxMode`、`start_for`/`mode`/`takes_trial`/`is_preview`/`is_social_preview`/`social_kind` 迁入 composer；开播、音画、智能/自动播报、自动社交、预览/确认五类准入收拢为纯函数，`blocks_preview` 与 `auto_social_failure`/`AutoSocialFailure`、`llm_fallback_eligible` 承接占用与失败分类。
