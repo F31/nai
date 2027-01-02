@@ -1,3 +1,10 @@
+## 2027-01-02 V6.1 真实文本模型混答复验、TTS-02 长句取证与混合场就绪门禁（[本轮报告](reports/2027-01-02-v61-llm-real-reverify-and-tts02-evidence.md)）
+
+- 真机就绪门禁 `check-real-device-readiness.mjs --seconds 8`：TTS `8080/health ok cuda models=1` 与试听/输出子程序通过，`danmaku 8796` 已监听但 8s 无含 platform 有效信封 → **BLOCKED**，30 分钟混合场需操作员开播并发评论，未伪造。
+- `ACC-V561-TTS-02` 取证 `check-tts-longtext-real.mjs`：**5/5**（5 条 WAV + `metrics.json`，294720/286080/266880/170880/346560 样本，`formatOk/notTruncated/withinCap` 全真）；听感待操作员复核，ACC 保持 pending。
+- 真实文本模型混答复验 `check-p3-llm-real.mjs`：**30/30 通过**（48.6s），当前模型 `agnes-3.0-flash`，`test_model_real` 2082ms；真实回复 `samples=played=18119`、`ReplyTiming` 完整；业务缺依据不播、注入不泄露、停止后 18.7s 无晚到、trial 语义命中/未命中；TLS 建连 0.7–1.1s 回到 3s 预算内（上一轮 1.3–3.3s）。
+- 边界：事件为回环合成，非真实平台评论、非 30 分钟混合场、非数字人场次；ACC 保持 3/1/30，未改生产代码/命令/权限/契约/前端；设备电平与 OBS/平台推流、账户侧 500 仍待操作员。
+
 ## 2027-01-02 V6.1 schema 生成漂移收口（[本轮报告](reports/2027-01-02-v61-schema-generated-ts-drift.md)）
 
 - 两项既有漂移均因 schema 先行变更未再生 TS 类型：`avatar-worker` 的 `backend` 对象取代 `python` 并移除 `mapping_reader`（`b9a7e74`、`871b42d`），`live-session` 移除 `worker`；前端对旧字段无引用。
