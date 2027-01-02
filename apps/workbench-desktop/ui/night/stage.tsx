@@ -51,10 +51,16 @@ export function publishMirrorState(state: MirrorState) {
 
 type StageWindowApi = new (label: string, options?: Record<string, unknown>) => object;
 
-/** Show (or create) the standalone stage window showing the live output. */
-export async function openStageWindow(): Promise<boolean> {
-    // The window is pre-created hidden by the desktop process with the same
-    // webview environment as the main window; showing it is enough.
+/**
+ * Show (or create) the standalone stage window showing the live output.
+ * Returns `null` on success or a user-facing reason for the toast:
+ * 1. the pre-created window via `WebviewWindow.getByLabel('stage').show()`;
+ * 2. the desktop-side `stage-show` event, which shows the same window from
+ *    Rust even when the JS window API cannot resolve it;
+ * 3. as a last resort, a JS-created window (known to fail on WebView2 with
+ *    a running browser process, kept for other platforms).
+ */
+export async function openStageWindow(): Promise<string | null> {
     const show = (native as unknown as {
         webviewWindow?: {
             WebviewWindow?: {
@@ -63,12 +69,19 @@ export async function openStageWindow(): Promise<boolean> {
             };
         };
     })?.webviewWindow?.WebviewWindow;
-    if (!show) return false;
+    if (!show) {
+        if (await showViaEvent()) return null;
+        return '独立舞台窗口接口不可用，请重启工作台后重试。';
+    }
     const existing = show.getByLabel?.('stage');
     if (existing) {
-        await (existing as {show(): Promise<void>}).show();
-        delete (window as unknown as Record<string, unknown>).__stageOpenError;
-        return true;
+        try {
+            await (existing as {show(): Promise<void>}).show();
+            return null;
+        } catch (error) {
+            if (await showViaEvent()) return null;
+            return `独立舞台窗口无法显示（${String(error).slice(0, 60)}），请重启工作台后重试。`;
+        }
     }
     const Window = show;
     try {
@@ -80,17 +93,22 @@ export async function openStageWindow(): Promise<boolean> {
             minWidth: 240,
             minHeight: 200,
         });
-        delete (window as unknown as Record<string, unknown>).__stageOpenError;
         const typed = instance as {once?(event: string, handler: (payload?: unknown) => void): void};
-        typed.once?.('tauri://error', event => {
-            const reason = (event as {payload?: unknown})?.payload;
-            (window as unknown as Record<string, unknown>).__stageOpenError = String(reason ?? 'tauri://error on stage window');
-        });
+        typed.once?.('tauri://error', () => { void showViaEvent(); });
+        return null;
+    } catch {
+        if (await showViaEvent()) return null;
+        return '独立舞台窗口不可用，请重启工作台后重试。';
+    }
+}
+
+/** Desktop-side fallback: the Rust setup listener shows the pre-created window. */
+async function showViaEvent(): Promise<boolean> {
+    if (!native?.event?.emit) return false;
+    try {
+        await native.event.emit('stage-show', {});
         return true;
-    } catch (error) {
-        // A window with this label already exists, or the platform refused the
-        // new window; expose the reason for diagnostics instead of guessing.
-        (window as unknown as Record<string, unknown>).__stageOpenError = String(error);
+    } catch {
         return false;
     }
 }

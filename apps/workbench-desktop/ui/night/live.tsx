@@ -158,7 +158,11 @@ export function LiveDesk() {
                                         <Icon name="tune" />
                                     </button>
                                     {menu && <div className="stageMenu" role="menu" aria-label="画面与输出">
-                                        <button type="button" role="menuitem" onClick={() => closeMenu(() => { void openStageWindow(); })}>
+                                        <button type="button" role="menuitem" onClick={() => closeMenu(() => {
+                                            void openStageWindow().then(error => {
+                                                if (error) s.toast(error);
+                                            });
+                                        })}>
                                             <Icon name="video" /><span>独立舞台</span>
                                         </button>
                                         <button type="button" role="menuitem" onClick={() => closeMenu(() => go(10))}>

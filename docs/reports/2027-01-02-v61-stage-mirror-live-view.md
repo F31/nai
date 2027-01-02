@@ -81,6 +81,16 @@
 - 独立舞台 E2E 9/9 `ok: true`；架构守卫通过；
 - ACC 台账保持 **3 passed / 1 blocked / 30 pending**（本轮未新增真机证据类验收）。
 
+## 真机反馈修复（同日晚）
+
+操作员真机反馈三现象：① 点播放后视频仍在原生输出窗、主舞台无视频；② 点「独立舞台」无反应；③ 主舞台没有视频。定位与修复：
+
+- **根因（现象①③）**：已存在的 `cache/live-session.json` 永远不会被重新生成，旧 profile 没有 `mirror` 字段 → 引擎 `Profile.mirror = None` → 不发布帧 → 主舞台/独立舞台都拿不到实时画面（E2E 当时靠 `select_portrait` 触发 profile 重写才带 mirror，掩盖了这条真机路径）。修复：`setup::load` 读入 profile 后对比 `mirror` 与当前 `stage_mirror::channel_name()`（每次启动 pid 变化），缺失或不一致即就地补丁文件——无论后续是否走 tts snapshot 重写，引擎读到的 profile 都携带当前通道名。E2E 种子即旧 profile，验证启动后文件被自动补丁为 `nai-stage-mirror-{pid}`。
+- **加固（现象②）**：`openStageWindow` 此前静默失败（`getByLabel` 不可用或 `show()` 被拒时无任何反馈）。新增三层：① `getByLabel('stage').show()`；② 前端 `emit('stage-show')` → Rust setup 全局监听器由桌面侧 show 预创建窗口；③ JS 兜底建窗。任一层成功即打开，全部失败时返回原因文本，菜单点击处以 toast 提示（此前 `void openStageWindow()` 吞掉一切）。
+- 门控：桌面 89/0/6、clippy 0、fmt 0、架构守卫命令 39 零漂移、E2E 9/9、验收关键项通过。
+
+**原生输出窗说明**：引擎 minifb「nai · 数字人讲解」窗口本轮继续保留——它是引擎输出链的帧见证与既有产品形态；修复后主舞台、独立舞台、原生窗显示同一份输出帧（额外显示端只增加帧拷贝）。若不需要原生窗，可后续在引擎 profile 增加开关，待操作员确认。
+
 ## 遗留与待验证
 
 - **真机实时画面端到端**：E2E 验证了协议/窗口/回退/就绪信号全链路，但真实视频模型出帧下的镜像观感（帧率、JPEG 质量 `-q:v 4`、延迟 ≈ 泵 20 ms + 编码 + 轮询 120 ms）需操作员真机确认。

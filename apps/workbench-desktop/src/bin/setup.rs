@@ -28,6 +28,33 @@ pub(super) fn load(live: &Live, profile: PathBuf) -> Result<(), String> {
         .map_err(|_| "CLOCK_FAILED")?
         .as_nanos();
     let mut values = read_setup_config(&profile, 32768).ok_or("CONFIG_INVALID")?;
+    // Session profiles written before the stage mirror round lack the desktop-
+    // owned channel name, and an existing profile is never regenerated: the
+    // engine would silently skip frame publication and the stage would fall
+    // back to the preview forever. Patch the file in place whenever the
+    // recorded channel is missing or stale (the channel is recreated with a
+    // new pid on every desktop launch).
+    let channel = stage_mirror::channel_name();
+    {
+        let object = values.as_object_mut().ok_or("CONFIG_INVALID")?;
+        let recorded = object.get("mirror").and_then(|value| value.as_str());
+        if recorded != channel.as_deref() {
+            match &channel {
+                Some(name) => {
+                    object.insert("mirror".into(), serde_json::json!(name));
+                }
+                None => {
+                    object.remove("mirror");
+                }
+            }
+            // The engine reads the on-disk file, so the patch has to land
+            // there even when no snapshot rewrite happens below. Failure is
+            // tolerable: the mirror stays disabled for this session only.
+            if let Ok(text) = serde_json::to_string(&values) {
+                let _ = std::fs::write(&profile, text);
+            }
+        }
+    }
     let mut profile_files = Vec::new();
     let settings = speech_model_state(data)?;
     let semantic = active_text_model(data)?;

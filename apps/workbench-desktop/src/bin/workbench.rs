@@ -1326,6 +1326,20 @@ fn main() {
             } else {
                 eprintln!("[stage-mirror] standalone stage window unavailable");
             }
+            // Frontend fallback for the menu entry: when the JS window API
+            // cannot resolve the pre-created webview, the desktop process
+            // still owns it, so showing stays a desktop-side action.
+            {
+                use tauri::Listener;
+                let stage_handle = app.handle().clone();
+                app.listen("stage-show", move |_| {
+                    if let Some(stage) = stage_handle.get_webview_window("stage") {
+                        stage.show().ok();
+                    } else {
+                        eprintln!("[stage-mirror] stage-show ignored: window unavailable");
+                    }
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
