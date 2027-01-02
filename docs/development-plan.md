@@ -1,3 +1,10 @@
+## 2027-01-02 V6.1 S1 第四刀：审核候选构造与槽位判定迁入 `nai-composer`（[本轮报告](reports/2027-01-02-v61-s1-composer-fourth-cut.md)）
+
+- composer 新增 `preview_slot`/`ReviewSlot`/`PlaybackView`、`social_preview`/`faq_candidate`/`semantic_faq`/`chat_review` 与 `SocialKind`、`LiveReview::matches_preview`/`social_kind`；桌面 `review_live_comment`、`review_live_chat`、`review_live_semantic` 改走纯策略，`social_group_answer` 改收 `SocialKind`。
+- 行数：`inbox_runtime.rs` 2,147→2,137；`workbench.rs` 1,369→1,372（仅导入）；composer `inbox.rs` 486→928（含 3 条新测试）；S1「桌面 <1,500 行」未达成。
+- 门控：composer **26/26**、桌面 **83/0/6**、clippy 0、`check-deps` 19 包、命令面 39 条零漂移、守卫与自测 **20/20**、ACC 保持 3/1/30；未改命令/权限/proto/前端。
+- 同时复检真机就绪门禁仍 **BLOCKED**（`danmaku 8796` 无有效信封），30 分钟混合场待操作员开播与评论。
+
 ## 2027-01-02 V6.1 真实文本模型混答复验、TTS-02 长句取证与混合场就绪门禁（[本轮报告](reports/2027-01-02-v61-llm-real-reverify-and-tts02-evidence.md)）
 
 - 真机就绪门禁 `check-real-device-readiness.mjs --seconds 8`：TTS `8080/health ok cuda models=1` 与试听/输出子程序通过，`danmaku 8796` 已监听但 8s 无含 platform 有效信封 → **BLOCKED**，30 分钟混合场需操作员开播并发评论，未伪造。
