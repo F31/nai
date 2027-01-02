@@ -1,3 +1,10 @@
+## 2027-01-02 V6.1 S1 第五刀：`LiveInboxAction` 状态判定、准入与失败分类迁入 `nai-composer`（[本轮报告](reports/2027-01-02-v61-s1-composer-fifth-cut.md)）
+
+- `LiveInboxAction` 枚举与 wire 形状、`InboxMode`、`start_for`/`mode`/`takes_trial`/`is_preview`/`is_social_preview`/`social_kind` 迁入 composer；开播、音画、智能/自动播报、自动社交、预览/确认五类准入收拢为纯函数，`blocks_preview` 与 `auto_social_failure`/`AutoSocialFailure`、`llm_fallback_eligible` 承接占用与失败分类。
+- 行数：`inbox_runtime.rs` 2,137→2,079；`workbench.rs` 1,372→1,371；composer `inbox.rs` 928→1,458、`reply.rs` 353→381；composer 单测 26→35；S1「桌面 <1,500 行」未达成。
+- 门控：composer **35/35**、桌面 **83/0/6**、clippy 0、`check-deps` 19 包、命令面 39 条零漂移、守卫自测 **20/20**、文档链接 22/22、ACC 保持 3/1/30；未改命令/权限/proto/前端/契约。
+- 同时复检 30 分钟混合场就绪仍 **BLOCKED**（`danmaku 8796` 无有效信封），本轮未伪造事件。
+
 ## 2027-01-02 V6.1 S1 第四刀：审核候选构造与槽位判定迁入 `nai-composer`（[本轮报告](reports/2027-01-02-v61-s1-composer-fourth-cut.md)）
 
 - composer 新增 `preview_slot`/`ReviewSlot`/`PlaybackView`、`social_preview`/`faq_candidate`/`semantic_faq`/`chat_review` 与 `SocialKind`、`LiveReview::matches_preview`/`social_kind`；桌面 `review_live_comment`、`review_live_chat`、`review_live_semantic` 改走纯策略，`social_group_answer` 改收 `SocialKind`。
