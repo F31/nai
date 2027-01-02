@@ -46,7 +46,10 @@ test('AV workbench renders explicit actions and browser preview never invokes mo
   const settings=require('react-dom/server').renderToStaticMarkup(React.createElement(compiled.exports.Voice));
   assert.match(settings, /aria-label="主导航"/);
   assert.match(settings, /aria-label="安全控制"/);
-  for(const label of ['场控','方案','智能体','内容','复盘','设置','本场直播','实时互动','自主导演','节目单','插播','语音提问','内容库开播','演练','策略','弹幕桥设置','网页预览不会调用模型']) assert.ok(settings.includes(label),label);
+  for(const label of ['场控','方案','智能体','内容','复盘','设置','本场直播','实时互动','自主导演','节目单','内容库开播','演练','策略','弹幕桥设置','网页预览不会调用模型']) assert.ok(settings.includes(label),label);
+  assert.ok(!settings.includes('>插播<'),'插播 button removed');
+  assert.ok(!settings.includes('语音提问'),'语音提问 label removed from the mic toggle');
+  assert.match(settings, /aria-pressed/,'mic toggle exposes its state');
   const topbar=settings.slice(0,settings.indexOf('class="body"'));
   assert.ok(!topbar.includes('安全控制'),'top bar safety cluster removed');
   for(const label of ['>静音<','>接管<','>结束<']) assert.ok(!topbar.includes(label),label+' removed from top bar');

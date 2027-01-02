@@ -409,6 +409,9 @@ pub(super) enum VoiceRecordAction {
     AskStart,
     AskStop,
     AskCancel,
+    /// Poll-only: the current input peak since the previous poll. Always
+    /// succeeds so a stale frontend cannot wedge the meter.
+    Level,
 }
 
 /// Decode one recorded question clip and run bounded speech-to-text through
@@ -529,6 +532,16 @@ pub(super) fn voice_record(
                 return Err("VOICE_RECORD_NOT_STARTED".into());
             }
             Ok(serde_json::json!({"recording": false}))
+        }
+        VoiceRecordAction::Level => {
+            let slot = live.recording.lock().map_err(|_| "STATE_FAILED")?;
+            match slot.as_ref() {
+                Some(recorder) => Ok(serde_json::json!({
+                    "recording": true,
+                    "peak": recorder.input_peak(),
+                })),
+                None => Ok(serde_json::json!({"recording": false, "peak": null})),
+            }
         }
     }
 }

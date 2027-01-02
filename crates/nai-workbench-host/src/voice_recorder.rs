@@ -43,6 +43,13 @@ impl Recorder {
         self.0.overflowed()
     }
 
+    /// Peak input level (i16 scale) since the previous poll, resetting it;
+    /// the workbench stage polls this while the microphone is open to draw
+    /// the live level meter in place of the removed "语音提问" label.
+    pub fn input_peak(&self) -> u16 {
+        self.0.input_peak()
+    }
+
     /// Stops the recording and returns the captured clip; a clip shorter
     /// than the minimum is reported as `VOICE_RECORD_TOO_SHORT`.
     pub fn stop(self) -> Result<Clip, &'static str> {

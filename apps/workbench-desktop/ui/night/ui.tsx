@@ -27,6 +27,7 @@ const PATHS: Record<string, string> = {
     previous: 'M19 5v14L8 12z M5 5v14',
     stop: 'M5 5h14v14H5z',
     mic: 'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 10v2a7 7 0 0 0 14 0v-2 M12 19v3',
+    micOff: 'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 10v2a7 7 0 0 0 14 0v-2 M12 19v3 M4 4l16 16',
     mute: 'M3 9h4l5-5v16l-5-5H3z M16 9l6 6 M16 15l6-6',
     sound: 'M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8 M19 5q6 7 0 14',
     full: 'M3 9V3h6 M15 3h6v6 M21 15v6h-6 M9 21H3v-6',

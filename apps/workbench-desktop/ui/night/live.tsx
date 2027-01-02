@@ -232,11 +232,12 @@ export function LiveDesk() {
                                         ? '关闭麦克风：结束录音并让数字人回答'
                                         : '开启麦克风：语音向数字人提问（播放已备内容时可用）'}
                                     onClick={() => void s.toggleMic()}>
-                                    <Icon name="mic" /><span>{s.micRecording ? '停止提问' : '语音提问'}</span>
-                                </button>
-                                <button className="plain" disabled={!native} aria-label="文字插播"
-                                    title="文字提问与插播" onClick={() => setModal('insert')}>
-                                    <span>插播</span>
+                                    <Icon name={s.micRecording ? 'mic' : 'micOff'} />
+                                    {s.micRecording && <span className="micLevel" role="img"
+                                        aria-label={`麦克风电平 ${Math.round(((s.micPeak ?? 0) / 32767) * 100)}%`}>
+                                        <span className="micLevelBar"
+                                            style={{width: `${Math.min(100, Math.round(((s.micPeak ?? 0) / 32767) * 100))}%`}} />
+                                    </span>}
                                 </button>
                                 {s.safety.takeover && !mutedNow && <button className="plain" disabled={!native || s.safety.busy}
                                     aria-label="恢复自动" title="解除人工接管"

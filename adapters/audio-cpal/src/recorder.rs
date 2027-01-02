@@ -6,7 +6,7 @@ use super::DeviceUnavailable;
 use cpal::traits::{DeviceTrait, StreamTrait};
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU32, Ordering},
 };
 use std::time::Instant;
 
@@ -17,6 +17,10 @@ pub struct Recorder {
     stream: cpal::Stream,
     captured: Arc<Mutex<Vec<f32>>>,
     overflow: Arc<AtomicBool>,
+    /// Peak |sample| (i16 scale) since the last `input_peak` poll; the audio
+    /// thread only ever raises it, the consumer polls and resets it, so the
+    /// real-time callback never blocks on a mutex for this path.
+    peak: Arc<AtomicU32>,
     channels: usize,
     sample_rate: u32,
     started: Instant,
@@ -86,15 +90,28 @@ pub fn start(device: &cpal::Device) -> Result<Recorder, DeviceUnavailable> {
     let capacity = sample_rate as usize * channels * MAX_DURATION_MS as usize / 1000;
     let captured = Arc::new(Mutex::new(Vec::with_capacity(capacity)));
     let overflow = Arc::new(AtomicBool::new(false));
+    let peak = Arc::new(AtomicU32::new(0));
     let config = supported.config();
     macro_rules! build {
         ($ty:ty, $convert:expr) => {{
             let captured = Arc::clone(&captured);
             let overflow = Arc::clone(&overflow);
+            let peak = Arc::clone(&peak);
             device
                 .build_input_stream(
                     &config,
                     move |data: &[$ty], _| {
+                        // The level meter rides the same callback without
+                        // touching the capture mutex: one fetch_max per chunk.
+                        let chunk_peak = data
+                            .iter()
+                            .map(|value| {
+                                let converted: f32 = $convert(*value);
+                                (converted.abs() * 32768.0) as u32
+                            })
+                            .max()
+                            .unwrap_or(0);
+                        peak.fetch_max(chunk_peak, Ordering::Release);
                         // try_lock: the consumer only locks on stop/elapsed, so a
                         // contested callback marks overflow instead of blocking
                         // the audio thread.
@@ -126,6 +143,7 @@ pub fn start(device: &cpal::Device) -> Result<Recorder, DeviceUnavailable> {
         stream,
         captured,
         overflow,
+        peak,
         channels,
         sample_rate,
         started: Instant::now(),
@@ -141,6 +159,12 @@ impl Recorder {
     /// the capture; the clip is still usable, the flag is surfaced honestly.
     pub fn overflowed(&self) -> bool {
         self.overflow.load(Ordering::Acquire)
+    }
+
+    /// Peak input level (i16 scale, 0–32767) observed since the previous
+    /// call, resetting it: polling every ~150 ms yields a live level meter.
+    pub fn input_peak(&self) -> u16 {
+        self.peak.swap(0, Ordering::AcqRel).min(u32::from(u16::MAX)) as u16
     }
 
     pub fn stop(self) -> Result<RecordedClip, DeviceUnavailable> {

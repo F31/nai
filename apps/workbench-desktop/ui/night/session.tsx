@@ -89,6 +89,8 @@ export type NightSession = {
     micBusy: boolean;
     micNotice: string;
     micAlert: boolean;
+    /** Peak mic input (i16 scale 0–32767) since the previous poll, live while recording. */
+    micPeak: number | null;
     toggleMic: () => Promise<void>;
     audioFallback: string;
     obs: boolean;
@@ -174,6 +176,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
     const [micBusy, setMicBusy] = useState(false);
     const [micNotice, setMicNotice] = useState('');
     const [micAlert, setMicAlert] = useState(false);
+    const [micPeak, setMicPeak] = useState<number | null>(null);
     const canAskRef = useRef(false);
     const micRecordingRef = useRef(false);
     const micStopRef = useRef<() => Promise<void>>(async () => {});
@@ -289,6 +292,23 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         if (!micRecording) return;
         const timer = setTimeout(() => { void micStopRef.current(); }, TIMING.voiceAskLimit);
         return () => clearTimeout(timer);
+    }, [micRecording]);
+
+    // Live input level for the mic meter: poll the recorder's peak-since-last
+    // poll; a stale or busy backend just reads as silence, never an error.
+    useEffect(() => {
+        if (!micRecording) { setMicPeak(null); return; }
+        let alive = true;
+        const tick = () => {
+            void (native?.core.invoke('voice_record', { action: 'level' }) as Promise<{recording?: boolean; peak?: number | null}> | undefined)
+                ?.then((state) => {
+                    if (alive) setMicPeak(typeof state?.peak === 'number' ? state.peak : 0);
+                })
+                .catch(() => { if (alive) setMicPeak(0); });
+        };
+        tick();
+        const timer = setInterval(tick, TIMING.micLevelPoll);
+        return () => { alive = false; clearInterval(timer); };
     }, [micRecording]);
 
     useEffect(() => {
@@ -598,7 +618,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         visual, visualBusy, visualPending, visualNotice, visualError, updateVisual,
         setupIssues, checkingSetup, checkSetup,
         safety: safetyState, applySafety, applySafetyEnd,
-        micRecording, micBusy, micNotice, micAlert, toggleMic,
+        micRecording, micBusy, micNotice, micAlert, micPeak, toggleMic,
         audioFallback, obs, setObs, repeat, setRepeat, looping, rounds,
         ready, contentReady, status, sayState, voiceOnly, obsAddress, obsStatus, canAsk,
         act, oneClick, playPrepared, refresh, logs, toast, toastText,

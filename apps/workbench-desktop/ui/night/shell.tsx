@@ -201,7 +201,7 @@ function Shell() {
         {modal === 'guide' && <Modal title="体验指南" onClose={() => setModal(null)}>
             <p className="hint">本工作台按夜航原型重构：左侧六入口（场控 / 方案 / 智能体 / 内容 / 复盘 / 设置）共 16 页，直播工作台为舞台、自主导演、实时互动三栏。</p>
             <p className="hint">执行仍以 V5.6.1 单引擎为基线：语音服务或数字人不可用时如实显示未准备；本机已接入弹幕桥订阅与 HTTP 入站、授权内容库轮播与故事分支投票，按用途的模型任务路由尚未接入，界面只显示真实回执，不提供假数据。</p>
-            <p className="hint">安全键常驻舞台下方：麦克风图标开关语音提问（数字人播放已备内容时可用），扬声器图标静音或恢复声音；键盘 Alt+M 可随时静音；舞台中央播放键可停止或结束本场。</p>
+            <p className="hint">安全键常驻舞台下方：麦克风图标开启或关闭语音提问（数字人播放已备内容时可用，开启时显示麦克风电平），扬声器图标静音或恢复声音；键盘 Alt+M 可随时静音；舞台中央播放键可停止或结束本场。</p>
         </Modal>}
         {modal === 'notices' && <Modal title="通知中心" onClose={() => setModal(null)} footer={<>
             <button onClick={() => go(15)}>查看运行记录</button>
