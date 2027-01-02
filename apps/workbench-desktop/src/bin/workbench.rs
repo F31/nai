@@ -1239,6 +1239,11 @@ fn main() {
     }
     use tauri::Manager;
     let mut context = tauri::generate_context!("workbench/tauri.conf.json");
+    // The mirror channel must exist before `setup()` loads the session
+    // profile: the loader patches the profile's mirror field, and a channel
+    // created only inside the builder's setup closure would be invisible to
+    // it — the field would be stripped and the engine would never publish.
+    stage_mirror::install();
     let live = setup();
     // The main window is built in setup so WebView2 can receive explicit
     // browser args; config-declared windows have no such field.

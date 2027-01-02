@@ -35,17 +35,17 @@ pub(super) fn load(live: &Live, profile: PathBuf) -> Result<(), String> {
     // recorded channel is missing or stale (the channel is recreated with a
     // new pid on every desktop launch).
     let channel = stage_mirror::channel_name();
-    {
+    if channel.is_some() {
+        // Only patch when the desktop channel exists: `None` here means the
+        // channel was not created yet (an ordering regression upstream), and
+        // rewriting the field to absent would silently disable mirroring.
         let object = values.as_object_mut().ok_or("CONFIG_INVALID")?;
         let recorded = object.get("mirror").and_then(|value| value.as_str());
         if recorded != channel.as_deref() {
-            match &channel {
-                Some(name) => {
-                    object.insert("mirror".into(), serde_json::json!(name));
-                }
-                None => {
-                    object.remove("mirror");
-                }
+            if let Some(name) = &channel {
+                object.insert("mirror".into(), serde_json::json!(name));
+            } else {
+                object.remove("mirror");
             }
             // The engine reads the on-disk file, so the patch has to land
             // there even when no snapshot rewrite happens below. Failure is
