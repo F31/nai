@@ -47,6 +47,10 @@ pub struct Config {
     pub warmup_samples: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample_steps: Option<u32>,
+    /// Presentation crop for the native output window and independent OBS.
+    /// The model still generates the square source frames in `width`/`height`.
+    #[serde(default)]
+    pub output_ratio: crate::display::output::OutputRatio,
 }
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -91,6 +95,12 @@ impl Config {
             || !(1..=144000).contains(&self.warmup_samples)
             || (self.warmup_samples * 25).div_ceil(24000) < u64::from(self.frame_num)
             || self.sample_steps.is_some_and(|s| !(2..=4).contains(&s))
+            || crate::display::output::OutputGeometry::for_frame(
+                self.width,
+                self.height,
+                self.output_ratio,
+            )
+            .is_none()
         {
             return Err(Error::InvalidArgument);
         }
@@ -188,6 +198,7 @@ mod tests {
             maintenance_timeout_ms: 240000,
             warmup_samples: 76800,
             sample_steps: None,
+            output_ratio: Default::default(),
         }
     }
     #[test]

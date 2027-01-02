@@ -86,7 +86,7 @@ export function PlanPage() {
                 </Card>
                 <Card title="运行目标">
                     <Line label="当前状态"><Tag tone="vio">{s.sayState}</Tag></Line>
-                    <Choice title="主持人与声线" detail="直播肖像、裁剪与视频模型" onClick={() => go(9, 'video')} />
+                    <Choice title="主持人与声线" detail="直播肖像与视频模型" onClick={() => go(9, 'video')} />
                     <Choice title="直播平台" detail="本机弹幕桥与平台接入配置" onClick={() => go(8)} />
                     <Choice title="自主直播策略" detail="回复规则、互动策略与无人值守" onClick={() => go(3)} />
                     <Note>保存的场次草稿只包含讲稿；不保存已准备音画或运行许可。</Note>
@@ -207,7 +207,7 @@ export function PersonaPage() {
                     {preview
                         ? <img className="portrait" src={preview} alt="本场数字人形象预览" />
                         : <Note>尚未选择肖像；可在模型配置中选择并导入授权形象。</Note>}
-                    <Choice title="肖像与声音" detail="切换形象、裁剪与音色配置" onClick={() => go(9, 'video')} />
+                    <Choice title="肖像与声音" detail="切换形象与音色配置" onClick={() => go(9, 'video')} />
                     <Note>角色设定不覆盖授权、安全和事实要求。</Note>
                 </Card>
             </div>

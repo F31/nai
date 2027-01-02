@@ -119,10 +119,10 @@ fn play_script(
             &mut owned_window
         }
     };
-    let mut waiting_screen = standby.map(|view| {
-        let (w, h) = view.dimensions();
-        vec![0; w * h]
-    });
+    let geometry = session.output_geometry()?;
+    let (out_width, out_height) = geometry.output_size();
+    let (out_width, out_height) = (out_width as usize, out_height as usize);
+    let mut waiting_screen = standby.map(|_| vec![0; out_width * out_height]);
     let mut shared_audio = crate::live::continuous_session::Session::start_with_progress(
         audio,
         operation.clone(),
@@ -151,11 +151,12 @@ fn play_script(
                             .map_err(|_| nai_contracts::workbench::WorkbenchError::IoFailed)?;
                     }
                     if let (Some(view), Some(screen)) = (standby, waiting_screen.as_mut()) {
-                        crate::display::standby::fill(screen, Some(view));
-                        let (w, h) = view.dimensions();
-                        window.update_with_buffer(screen, w, h).map_err(|_| {
-                            nai_contracts::workbench::WorkbenchError::CapabilityUnavailable
-                        })?;
+                        geometry.fill_pixels(screen, view.pixels());
+                        window
+                            .update_with_buffer(screen, out_width, out_height)
+                            .map_err(|_| {
+                                nai_contracts::workbench::WorkbenchError::CapabilityUnavailable
+                            })?;
                     } else {
                         window.update();
                     }

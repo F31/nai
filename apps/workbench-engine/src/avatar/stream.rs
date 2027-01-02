@@ -662,6 +662,7 @@ mod tests {
             maintenance_timeout_ms: 240000,
             warmup_samples: 76800,
             sample_steps: None,
+            output_ratio: Default::default(),
         }
     }
     #[test]

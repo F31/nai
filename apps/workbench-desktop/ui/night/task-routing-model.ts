@@ -113,7 +113,7 @@ function videoRow(visual: VisualSnapshot | null, prepared: boolean): TaskRouting
         key: 'video',
         label: '数字人画面',
         value,
-        note: `画面准备：${prepared ? '已准备' : '未准备'}；纯语音模式不启用画面，模型目录与肖像裁剪在「视频模型」页签管理。`,
+        note: `画面准备：${prepared ? '已准备' : '未准备'}；纯语音模式不启用画面，模型目录与肖像在「视频模型」页签管理。`,
         tab: 'video',
     };
 }

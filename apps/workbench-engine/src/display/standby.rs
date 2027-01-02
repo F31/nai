@@ -70,9 +70,6 @@ pub(crate) struct View {
     enabled: AtomicBool,
 }
 impl View {
-    pub(crate) fn dimensions(&self) -> (usize, usize) {
-        (self.image.width as usize, self.image.height as usize)
-    }
     pub(crate) fn bind(
         image: Arc<Image>,
         generation: Arc<AtomicU64>,
@@ -103,6 +100,7 @@ impl View {
         Some(self.image.pixels.as_slice())
     }
 }
+#[cfg(test)]
 pub(crate) fn fill(screen: &mut [u32], view: Option<&View>) -> bool {
     if let Some(pixels) = view
         .and_then(View::pixels)

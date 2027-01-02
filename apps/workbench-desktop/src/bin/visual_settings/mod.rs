@@ -1,6 +1,7 @@
 use super::avatar_stage::{CropSetting, DEFAULT_FACE_RATIO, StageResources};
 use super::{Live, find_root, load, worker_assets_ready, worker_executable};
 use base64::Engine as _;
+use nai_workbench_engine::display::output::OutputRatio;
 use nai_workbench_engine::shell_storage::workbench_store::{
     AssetKind, DataRoot, ImportOptions, PORTRAIT_LICENSE_NOTE, WorkbenchSetting,
 };
@@ -18,6 +19,7 @@ pub(super) enum Request {
     SelectPortrait { id: String },
     DeletePortrait { id: String },
     SetCrop { face_ratio: f64 },
+    SetOutputRatio { ratio: OutputRatio },
 }
 
 #[derive(Serialize)]
@@ -31,6 +33,7 @@ pub(super) struct VisualView {
     preview: Option<String>,
     applied: bool,
     face_ratio: f64,
+    output_ratio: OutputRatio,
     blocker: Option<&'static str>,
 }
 
@@ -71,6 +74,8 @@ struct PortraitSelection {
     id: Option<String>,
     #[serde(default = "default_face_ratio")]
     face_ratio: f64,
+    #[serde(default)]
+    output_ratio: OutputRatio,
 }
 
 impl Default for PortraitSelection {
@@ -78,6 +83,7 @@ impl Default for PortraitSelection {
         Self {
             id: None,
             face_ratio: DEFAULT_FACE_RATIO,
+            output_ratio: OutputRatio::default(),
         }
     }
 }
@@ -239,12 +245,14 @@ fn activate(
     portrait: &Portrait,
     model: Option<PathBuf>,
     crop: CropSetting,
+    output_ratio: OutputRatio,
 ) -> Result<(), String> {
     nai_avatar_files::photo::read_stored_photo(data.root(), &portrait.hash)
         .map_err(|code| portrait_error(&code))?;
     let path = nai_avatar_files::photo::stored_photo_path(data.root(), &portrait.hash)
         .map_err(|code| portrait_error(&code))?;
-    let profile = super::default_config_for_portrait(live, false, Some(path), model, crop)?;
+    let profile =
+        super::default_config_for_portrait(live, false, Some(path), model, crop, output_ratio)?;
     load(live, profile)
 }
 
@@ -296,6 +304,7 @@ pub(super) fn operation(
             | Request::SelectPortrait { .. }
             | Request::DeletePortrait { .. }
             | Request::SetCrop { .. }
+            | Request::SetOutputRatio { .. }
     ) {
         if super::controller(live).is_ok_and(|controller| controller.status().busy) {
             return Err("BUSY".into());
@@ -323,6 +332,7 @@ pub(super) fn operation(
     let mut face_ratio = CropSetting::new(selection.face_ratio)
         .map_err(|_| "VIDEO_SETTINGS_IO")?
         .face_ratio;
+    let mut output_ratio = selection.output_ratio;
     let auto = find_root(&live.runtime)
         .map(|root| root.join("target-windows/models/SoulX-FlashHead-1_3B"));
     let mut candidates = portraits(data)?;
@@ -349,7 +359,7 @@ pub(super) fn operation(
                     .iter()
                     .find(|item| Some(&item.id) == selected.as_ref())
                 {
-                    activate(live, data, portrait, model_dir.clone(), crop)?;
+                    activate(live, data, portrait, model_dir.clone(), crop, output_ratio)?;
                     applied = true;
                 }
                 super::persist_setting_state(
@@ -392,12 +402,13 @@ pub(super) fn operation(
                 blocked = full_resources(data, live, effective_model.as_deref(), Some(portrait))
                     .blocker();
                 if blocked.is_none() {
-                    activate(live, data, portrait, effective_model, crop)?;
+                    activate(live, data, portrait, effective_model, crop, output_ratio)?;
                     applied = true;
                 }
                 selection = PortraitSelection {
                     id: Some(id.clone()),
                     face_ratio: crop.face_ratio,
+                    output_ratio,
                 };
                 super::persist_setting_state(
                     data,
@@ -426,6 +437,7 @@ pub(super) fn operation(
                 selection = PortraitSelection {
                     id: None,
                     face_ratio,
+                    output_ratio,
                 };
                 super::persist_setting_state(
                     data,
@@ -448,12 +460,13 @@ pub(super) fn operation(
             if blocked.is_none()
                 && let Some(portrait) = portrait
             {
-                activate(live, data, portrait, effective_model, crop)?;
+                activate(live, data, portrait, effective_model, crop, output_ratio)?;
                 applied = true;
             }
             selection = PortraitSelection {
                 id: selected.clone(),
                 face_ratio: crop.face_ratio,
+                output_ratio,
             };
             super::persist_setting_state(
                 data,
@@ -462,6 +475,32 @@ pub(super) fn operation(
                 &selection,
             )?;
             face_ratio = crop.face_ratio;
+        }
+        Request::SetOutputRatio { ratio } => {
+            let portrait = selected
+                .as_ref()
+                .and_then(|id| candidates.iter().find(|item| &item.id == id));
+            let effective_model = manual.clone().or(auto.clone());
+            blocked = full_resources(data, live, effective_model.as_deref(), portrait).blocker();
+            if blocked.is_none()
+                && let Some(portrait) = portrait
+            {
+                let crop = CropSetting::new(face_ratio)?;
+                activate(live, data, portrait, effective_model, crop, ratio)?;
+                applied = true;
+            }
+            selection = PortraitSelection {
+                id: selected.clone(),
+                face_ratio,
+                output_ratio: ratio,
+            };
+            super::persist_setting_state(
+                data,
+                WorkbenchSetting::LivePortrait,
+                portrait_state_before.as_ref(),
+                &selection,
+            )?;
+            output_ratio = ratio;
         }
     }
     let previews = candidates
@@ -486,6 +525,7 @@ pub(super) fn operation(
         preview,
         applied,
         face_ratio,
+        output_ratio,
         blocker: blocked,
     })
 }
@@ -661,6 +701,55 @@ mod tests {
         assert!(empty.portraits.is_empty());
         assert!(empty.previews.is_empty());
         assert_eq!(fs::read_dir(&photos).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn output_ratio_persists_with_selection_and_rejects_unknown_values() {
+        let workspace = tempfile::tempdir().unwrap();
+        let live = test_live(workspace.path());
+        let portrait = write_jpeg(workspace.path(), "portrait.jpg", 96, 96);
+        operation(&live, Request::ImportPortrait, Some(vec![portrait])).unwrap();
+        let id = operation(&live, Request::Read, None)
+            .unwrap()
+            .portraits
+            .first()
+            .unwrap()
+            .id
+            .clone();
+        let selected = operation(&live, Request::SelectPortrait { id: id.clone() }, None).unwrap();
+        assert_eq!(selected.output_ratio, OutputRatio::Landscape);
+        let switched = operation(
+            &live,
+            Request::SetOutputRatio {
+                ratio: OutputRatio::Portrait,
+            },
+            None,
+        )
+        .unwrap();
+        assert_eq!(switched.output_ratio, OutputRatio::Portrait);
+        assert_eq!(switched.selected, Some(id.clone()));
+        assert_eq!(switched.blocker, Some("MODEL_MISSING"));
+        assert!(!switched.applied);
+        let reopened_data = DataRoot::open(workspace.path().join("data")).unwrap();
+        let stored = selected_selection(portrait_state(&reopened_data).unwrap().as_ref()).unwrap();
+        assert_eq!(stored.output_ratio, OutputRatio::Portrait);
+        let reopened = operation(&live, Request::Read, None).unwrap();
+        assert_eq!(reopened.output_ratio, OutputRatio::Portrait);
+        let back = operation(
+            &live,
+            Request::SetOutputRatio {
+                ratio: OutputRatio::Landscape,
+            },
+            None,
+        )
+        .unwrap();
+        assert_eq!(back.output_ratio, OutputRatio::Landscape);
+        assert!(
+            serde_json::from_value::<Request>(serde_json::json!({
+                "action": "set_output_ratio", "ratio": "square"
+            }))
+            .is_err()
+        );
     }
 
     #[test]

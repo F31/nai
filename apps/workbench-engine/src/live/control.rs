@@ -57,6 +57,10 @@ pub struct Profile {
     pub tts_warmup_text: String,
     pub prepared_cache: crate::speech::prepared_asset::Policy,
     pub obs: Option<ObsProfile>,
+    /// Optional presentation ratio override; the avatar config carries the same
+    /// field for profiles written before this setting existed.
+    #[serde(default)]
+    pub output_ratio: Option<crate::display::output::OutputRatio>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -95,7 +99,10 @@ impl ObsProfile {
             .any(|name| self.ready.with_file_name(name).exists())
     }
 
-    fn start(&self, width: u32, height: u32) -> Result<crate::obs::encoder::Encoder, ()> {
+    fn start(
+        &self,
+        geometry: crate::display::output::OutputGeometry,
+    ) -> Result<crate::obs::encoder::Encoder, ()> {
         if self.recording_ended() {
             return Err(());
         }
@@ -108,7 +115,7 @@ impl ObsProfile {
         }
         let nonce = ready["media_nonce"].as_str().ok_or(())?;
         let mut encoder =
-            crate::obs::encoder::Encoder::start(&self.ffmpeg, width, height, self.port)
+            crate::obs::encoder::Encoder::start_with_geometry(&self.ffmpeg, geometry, self.port)
                 .map_err(|_| ())?;
         if self.recording_ended() {
             return Err(());
@@ -178,14 +185,15 @@ fn paint_idle(
     window: &mut minifb::Window,
     view: Option<&crate::display::standby::View>,
     screen: &mut Vec<u32>,
-    source_size: (usize, usize),
+    geometry: crate::display::output::OutputGeometry,
     witness: &mut crate::display::window_witness::Witness,
 ) -> Result<(), ()> {
     // Match the speaking renderer: the native window may have a different
-    // physical size after DPI scaling. It scales the canonical source buffer.
-    let (w, h) = source_size;
+    // physical size after DPI scaling. It scales the canonical output buffer.
+    let (w, h) = geometry.output_size();
+    let (w, h) = (w as usize, h as usize);
     screen.resize(w.checked_mul(h).ok_or(())?, 0);
-    crate::display::standby::fill(screen, view);
+    geometry.fill_pixels(screen, view.and_then(crate::display::standby::View::pixels));
     window.update_with_buffer(screen, w, h).map_err(|_| ())?;
     witness.observe(
         screen,
@@ -299,10 +307,23 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
     {
         reject!("session");
     }
-    let avatar: Config = stage!(
+    let mut avatar: Config = stage!(
         "avatar_json",
         serde_json::from_slice(&stage!("avatar_read", read(&p.avatar_config, 65536)))
     );
+    if let Some(ratio) = p.output_ratio {
+        avatar.output_ratio = ratio;
+    }
+    if avatar.validate().is_err() {
+        reject!("avatar_config");
+    }
+    let Some(geometry) = crate::display::output::OutputGeometry::for_frame(
+        avatar.width,
+        avatar.height,
+        avatar.output_ratio,
+    ) else {
+        reject!("output_geometry");
+    };
     let tts: nai_llm_openai::cosyvoice::Config = stage!(
         "tts_json",
         serde_json::from_slice(&stage!("tts_read", read(&p.tts_config, 32768)))
@@ -432,7 +453,6 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
     let mut idle_witness =
         crate::display::window_witness::Witness::new(artifacts.join("idle-window-pixels.json"));
     let mut idle_screen = Vec::new();
-    let source_size = (avatar.width as usize, avatar.height as usize);
     let send = |kind: Kind,
                 code: &str,
                 request: u64,
@@ -477,7 +497,7 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                         window,
                         standby.as_ref(),
                         &mut idle_screen,
-                        source_size,
+                        geometry,
                         &mut idle_witness,
                     )?;
                 } else {
@@ -498,13 +518,7 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                 questions.cancel();
                 content_ready.store(false, Ordering::Release);
                 if let Some(window) = public_window.as_mut() {
-                    paint_idle(
-                        window,
-                        None,
-                        &mut idle_screen,
-                        source_size,
-                        &mut idle_witness,
-                    )?;
+                    paint_idle(window, None, &mut idle_screen, geometry, &mut idle_witness)?;
                 }
                 send(
                     Kind::Unprepared,
@@ -553,13 +567,7 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                     view.revoke();
                 }
                 if let Some(window) = public_window.as_mut() {
-                    paint_idle(
-                        window,
-                        None,
-                        &mut idle_screen,
-                        source_size,
-                        &mut idle_witness,
-                    )?;
+                    paint_idle(window, None, &mut idle_screen, geometry, &mut idle_witness)?;
                 }
                 send(
                     Kind::Stopped,
@@ -890,7 +898,7 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                                 window,
                                 None,
                                 &mut idle_screen,
-                                source_size,
+                                geometry,
                                 &mut idle_witness,
                             )?;
                         }
@@ -933,7 +941,7 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                             window,
                             standby.as_ref(),
                             &mut idle_screen,
-                            source_size,
+                            geometry,
                             &mut idle_witness,
                         )?;
                     }
@@ -957,7 +965,7 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                             continue;
                         }
                         match p.obs.as_ref().ok_or(()).and_then(|obs| {
-                            obs.start(avatar.width, avatar.height)
+                            obs.start(geometry)
                                 .map(|encoder| (encoder, obs.repetitions, obs.extended_session))
                         }) {
                             Ok(output) => Some(output),
@@ -1074,7 +1082,7 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                                     window,
                                     None,
                                     &mut idle_screen,
-                                    source_size,
+                                    geometry,
                                     &mut idle_witness,
                                 )?;
                             }
@@ -1096,7 +1104,7 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                                     window,
                                     None,
                                     &mut idle_screen,
-                                    source_size,
+                                    geometry,
                                     &mut idle_witness,
                                 )?;
                             }
@@ -1316,7 +1324,7 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                                 window,
                                 None,
                                 &mut idle_screen,
-                                source_size,
+                                geometry,
                                 &mut idle_witness,
                             )?;
                         }
@@ -1454,13 +1462,7 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
         view.revoke();
     }
     if let Some(window) = public_window.as_mut() {
-        let _ = paint_idle(
-            window,
-            None,
-            &mut idle_screen,
-            source_size,
-            &mut idle_witness,
-        );
+        let _ = paint_idle(window, None, &mut idle_screen, geometry, &mut idle_witness);
     }
     drop(session);
     drop(output);

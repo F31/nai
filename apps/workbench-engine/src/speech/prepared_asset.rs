@@ -915,6 +915,7 @@ pub(crate) mod tests {
             warmup_samples: 76800,
             sample_steps: Some(4),
             safetensors_backend: Default::default(),
+            output_ratio: Default::default(),
         };
         let cfg = Config {
             endpoint: "http://127.0.0.1:50000/v1".into(),

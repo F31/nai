@@ -61,6 +61,9 @@ export function LiveDesk() {
     const preview = s.visual?.preview;
     const portraits = s.visual?.previews ?? [];
     const multiAvatar = portraits.length > 1;
+    const portraitStage = s.visual?.output_ratio === 'portrait';
+    const ratioLabel = portraitStage ? '9:16（适应手机）' : '16:9（适应电脑或电视）';
+    const nextRatioLabel = portraitStage ? '16:9（适应电脑或电视）' : '9:16（适应手机）';
     function switchAvatar(step: number) {
         if (s.visualBusy) return;
         const current = portraits.findIndex(portrait => portrait.id === s.visual?.selected);
@@ -84,11 +87,17 @@ export function LiveDesk() {
         const request = screenRef.current?.requestFullscreen?.();
         if (request) void request.catch(() => s.toast('浏览器未允许全屏'));
     }
+    function toggleOutputRatio() {
+        if (!native || busy || s.visualBusy) return;
+        void s.updateVisual({ action: 'set_output_ratio', ratio: portraitStage ? 'landscape' : 'portrait' });
+    }
     return <div className="desk">
         <div className="nightgrid">
             <div className="mainstage">
                 <div className="player">
-                    <section className="screen" id="screen" ref={screenRef} aria-label="舞台预览">
+                    <div className={'stage ' + (portraitStage ? 'portrait' : 'landscape')}>
+                    <section className={'screen ' + (portraitStage ? 'portrait' : 'landscape')} id="screen"
+                        data-ratio={portraitStage ? '9:16' : '16:9'} ref={screenRef} aria-label="舞台预览">
                         {audioOnly || !preview
                             ? <div className="audioStage"><strong>{audioOnly ? '语音模式 · 无画面' : '未选择肖像'}</strong><span className="levelTag" role="note">{level.text}</span></div>
                             : <img alt="本场数字人形象预览" src={preview} />}
@@ -98,9 +107,20 @@ export function LiveDesk() {
                                 {liveLabel}
                                 <span>{clampClock(seconds)}</span>
                             </div>
-                            <div className="row">
-                                <button className="glass" onClick={() => setModal('avatar')} title="数字人形象：选择、上传肖像与裁剪">
-                                    <Icon name="user" />数字人
+                            <div className="row avatarSwitch">
+                                <button className="glass square" onClick={() => setModal('avatar')}
+                                    aria-label="数字人形象" title="数字人形象：选择与上传肖像">
+                                    <Icon name="user" />
+                                </button>
+                                <button className="glass square" onClick={() => switchAvatar(-1)}
+                                    aria-label="上一位数字人" title="切换上一位数字人"
+                                    disabled={!multiAvatar || s.visualBusy || busy}>
+                                    <Icon name="left" />
+                                </button>
+                                <button className="glass square" onClick={() => switchAvatar(1)}
+                                    aria-label="下一位数字人" title="切换下一位数字人"
+                                    disabled={!multiAvatar || s.visualBusy || busy}>
+                                    <Icon name="right" />
                                 </button>
                                 <button className="glass" onClick={() => go(10)} title="画面与输出设置">
                                     <Icon name="tune" />
@@ -114,10 +134,21 @@ export function LiveDesk() {
                                     <b className="ellipsis">{voiceModeLabel(audioOnly)}</b>
                                     <small>第 {s.segmentIndex + 1} / {s.segments.length} 段</small>
                                 </div>
-                                <button className="plain" onClick={fullscreen} aria-label="全屏" title="全屏"><Icon name="full" /></button>
+                                <div className="row metaActions">
+                                    <button className="plain ratioBtn" type="button"
+                                        disabled={!native || s.visualBusy || busy}
+                                        aria-label={`当前 ${ratioLabel}，点击切换为 ${nextRatioLabel}`}
+                                        title={`当前 ${ratioLabel}，点击切换为 ${nextRatioLabel}`}
+                                        onClick={toggleOutputRatio}>
+                                        <b>{portraitStage ? '9:16' : '16:9'}</b>
+                                        <span>{portraitStage ? '适应手机' : '适应电脑或电视'}</span>
+                                    </button>
+                                    <button className="plain" onClick={fullscreen} aria-label="全屏" title="全屏"><Icon name="full" /></button>
+                                </div>
                             </div>
                         </div>
                     </section>
+                    </div>
                     <div className="playercontrols">
                         <div className="wavebox">
                             <time>{clampClock(seconds)}</time>
@@ -138,20 +169,14 @@ export function LiveDesk() {
                                 </button>
                             </div>
                             <div className="row move">
-                                <button className="plain" aria-label={multiAvatar ? '上一位数字人' : '上一段'}
-                                    title={multiAvatar ? '切换上一位数字人' : '上一段'}
-                                    disabled={busy || s.visualBusy || (!multiAvatar && s.segmentIndex === 0)}
-                                    onClick={() => multiAvatar ? switchAvatar(-1) : s.setSegmentIndex(s.segmentIndex - 1)}>
-                                    <Icon name="previous" /></button>
+                                <button className="plain" aria-label="上一段" title="上一段" disabled={busy || s.segmentIndex === 0}
+                                    onClick={() => s.setSegmentIndex(s.segmentIndex - 1)}><Icon name="previous" /></button>
                                 <button className="primaryplay" aria-label={busy ? '停止' : '开播'} title={busy ? '停止' : '开播'}
                                     disabled={!native || (!busy && !s.script.trim())} onClick={primary}>
                                     <Icon name={busy ? 'pause' : 'play'} />
                                 </button>
-                                <button className="plain" aria-label={multiAvatar ? '下一位数字人' : '下一段'}
-                                    title={multiAvatar ? '切换下一位数字人' : '下一段'}
-                                    disabled={busy || s.visualBusy || (!multiAvatar && s.segmentIndex >= s.segments.length - 1)}
-                                    onClick={() => multiAvatar ? switchAvatar(1) : s.setSegmentIndex(s.segmentIndex + 1)}>
-                                    <Icon name="next" /></button>
+                                <button className="plain" aria-label="下一段" title="下一段" disabled={busy || s.segmentIndex >= s.segments.length - 1}
+                                    onClick={() => s.setSegmentIndex(s.segmentIndex + 1)}><Icon name="next" /></button>
                             </div>
                             <div className="row rightops">
                                 <button className="insertBtn" disabled={!native} onClick={() => setModal('insert')} title="互动提问与插播">
@@ -293,7 +318,6 @@ function voiceModeLabel(audioOnly: boolean) {
     return audioOnly ? '纯语音模式' : '数字人音画';
 }
 
-const PORTRAIT_CROP = '裁剪比例（面部占比）：';
 const PORTRAIT_EMPTY = '尚未导入数字人形象。点击「+」上传一张或多张 JPG 后即可生成数字人音画。';
 const PORTRAIT_HINT = '支持 JPG，单张不超过 8 MiB，可一次选择多张，肖像库最多保留 64 张；双击卡片选用并关闭窗口，悬停卡片右上角可删除。';
 const PORTRAIT_GRID_LIMIT = 9;
@@ -304,7 +328,7 @@ const PORTRAIT_GRID_LIMIT = 9;
  *  `visual.preview`. */
 function AvatarModal({ onClose }: { onClose: () => void }) {
     const s = useSession();
-    const {visual, visualBusy, visualNotice, visualError, crop, setCrop, updateVisual, view} = s;
+    const {visual, visualBusy, visualNotice, visualError, updateVisual, view} = s;
     const [expanded, setExpanded] = useState(false);
     const previews = visual?.previews ?? [];
     const hidden = Math.max(0, previews.length - PORTRAIT_GRID_LIMIT);
@@ -347,14 +371,8 @@ function AvatarModal({ onClose }: { onClose: () => void }) {
             {expanded ? '收起' : `更多（还有 ${hidden} 张）`}
         </button>}
         <p className="hint">{PORTRAIT_HINT}</p>
-        <label htmlFor="portrait-crop">{PORTRAIT_CROP}{crop.toFixed(1)}</label>
-        <input id="portrait-crop" type="range" min="1.5" max="4" step="0.1" value={crop}
-            disabled={!native || visualBusy || view.busy}
-            onChange={event => setCrop(Number(event.target.value))} />
-        <button disabled={!native || visualBusy || view.busy || !visual || Math.abs(crop - visual.face_ratio) < 0.05}
-            onClick={() => void updateVisual({action: 'set_crop', face_ratio: crop})}>保存裁剪</button>
         {visual?.blocker && <p role="alert" className="error">资源不足，已阻断：{message(visual.blocker)}</p>}
         {visualNotice && <p role={visualError ? 'alert' : 'status'}>{visualNotice}</p>}
-        <p className="hint">选择或裁剪后立即应用并刷新舞台画面；视频模型目录仍在「设置 → 模型 → 视频模型」管理。</p>
+        <p className="hint">选择后立即应用并刷新舞台画面；视频模型目录仍在「设置 → 模型 → 视频模型」管理。</p>
     </Modal>;
 }

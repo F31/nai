@@ -1,4 +1,5 @@
 //! Local encoder with an inherited media input and loopback MPEG-TS output.
+use crate::display::output::OutputGeometry;
 use std::{
     io::{self, Write},
     os::windows::process::CommandExt,
@@ -29,6 +30,7 @@ pub struct Encoder {
     input: Option<mpsc::SyncSender<(Packet, Packet)>>,
     valid: Arc<AtomicBool>,
     frame_bytes: usize,
+    geometry: OutputGeometry,
     next_idle: Instant,
     lease: Option<RecordingLease>,
     stop_drill: Option<(
@@ -55,6 +57,17 @@ impl RecordingLease {
 
 impl Encoder {
     pub fn start(ffmpeg: &Path, width: u32, height: u32, port: u16) -> io::Result<Self> {
+        let geometry = OutputGeometry::identity(width, height)
+            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+        Self::start_with_geometry(ffmpeg, geometry, port)
+    }
+
+    pub fn start_with_geometry(
+        ffmpeg: &Path,
+        geometry: OutputGeometry,
+        port: u16,
+    ) -> io::Result<Self> {
+        let (width, height) = geometry.output_size();
         if !ffmpeg.is_absolute()
             || port < 1024
             || ![width, height]
@@ -114,6 +127,7 @@ impl Encoder {
             input: Some(input),
             valid,
             frame_bytes: width as usize * height as usize * 4,
+            geometry,
             next_idle: Instant::now(),
             lease: None,
             stop_drill: None,
@@ -203,6 +217,16 @@ impl Encoder {
         Ok(())
     }
 
+    /// Crop a full-size generated BGRA frame to the configured output ratio
+    /// before handing it to the encoder.
+    fn submit_source(&mut self, pixels: &[u8], pcm: Packet) -> io::Result<()> {
+        let Some(video) = self.geometry.crop_bgra(pixels) else {
+            self.stop();
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        self.submit(Zeroizing::new(video), pcm)
+    }
+
     pub fn stop(&mut self) {
         self.valid.store(false, Ordering::Release);
         if let Some(lease) = self.lease.take() {
@@ -232,14 +256,11 @@ impl Encoder {
     fn keep_silent_image(&mut self, pixels: Option<&[u32]>) -> io::Result<()> {
         let now = Instant::now();
         if now >= self.next_idle {
-            if let Some(pixels) = pixels.filter(|pixels| pixels.len() == self.frame_bytes / 4) {
-                let bytes = Zeroizing::new(
-                    pixels
-                        .iter()
-                        .flat_map(|pixel| pixel.to_le_bytes())
-                        .collect(),
-                );
-                self.submit(bytes, Zeroizing::new(vec![0; PCM_BYTES_PER_FRAME]))?;
+            if let Some(bytes) = pixels.and_then(|pixels| self.geometry.crop_u32_to_bgra(pixels)) {
+                self.submit(
+                    Zeroizing::new(bytes),
+                    Zeroizing::new(vec![0; PCM_BYTES_PER_FRAME]),
+                )?;
             } else {
                 self.submit_black_silence()?;
             }
@@ -418,7 +439,8 @@ pub(crate) fn forward_segment_with_standby(
         };
         let bytes = Zeroizing::new(pcm.iter().flat_map(|sample| sample.to_le_bytes()).collect());
         encoder.check_stop_drill()?;
-        encoder.submit(Zeroizing::new(frame.into_frame().pixels), bytes)?;
+        let source = frame.into_frame();
+        encoder.submit_source(&source.pixels, bytes)?;
         encoder.next_idle = Instant::now() + FRAME_PERIOD;
         if last_submit.is_none() {
             eprintln!(
@@ -444,7 +466,7 @@ pub(crate) fn forward_segment_with_standby(
                 .ok_or_else(|| io::Error::other("missing final OBS audio"))?;
             let pcm = timeline.take_until(total).map_err(invalid)?;
             let bytes = pad_tail(&pcm)?;
-            encoder.submit(frame, bytes)?;
+            encoder.submit_source(&frame, bytes)?;
             encoder.next_idle = Instant::now() + FRAME_PERIOD;
             frames += 1;
         }

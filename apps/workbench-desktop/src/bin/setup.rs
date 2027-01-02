@@ -1,4 +1,5 @@
 use super::*;
+use nai_workbench_engine::display::output::OutputRatio;
 use serde::Deserialize;
 
 pub(super) fn load(live: &Live, profile: PathBuf) -> Result<(), String> {
@@ -378,7 +379,14 @@ pub(super) fn write_json(path: &Path, value: &serde_json::Value) -> Result<(), S
     fs::write(path, bytes).map_err(|_| "DEFAULT_WRITE_FAILED".into())
 }
 pub(super) fn default_config(live: &Live, only_voice: bool) -> Result<PathBuf, String> {
-    default_config_for_portrait(live, only_voice, None, None, CropSetting::default())
+    default_config_for_portrait(
+        live,
+        only_voice,
+        None,
+        None,
+        CropSetting::default(),
+        OutputRatio::default(),
+    )
 }
 
 pub(super) fn default_config_for_portrait(
@@ -387,6 +395,7 @@ pub(super) fn default_config_for_portrait(
     selected_portrait: Option<PathBuf>,
     selected_model: Option<PathBuf>,
     crop: CropSetting,
+    output_ratio: OutputRatio,
 ) -> Result<PathBuf, String> {
     // Geometry and sentence length are shared by the avatar config, the TTS
     // limits and the prepared-cache budget; keeping them in one place stops the
@@ -485,6 +494,7 @@ pub(super) fn default_config_for_portrait(
             "frame_num": FRAME_NUM,
             "seed": 42,
             "face_ratio": crop.face_ratio,
+            "output_ratio": output_ratio,
             "timeout_ms": 45000,
             // First startup compiles Triton inference kernels (minutes); the
             // compile cache persists, so later sessions fit far shorter. 4

@@ -17,6 +17,8 @@ const PATHS: Record<string, string> = {
     add: 'M12 5v14 M5 12h14',
     close: 'M6 6l12 12 M6 18 18 6',
     go: 'm9 6 6 6-6 6',
+    left: 'M15 5 8 12l7 7',
+    right: 'M9 5l7 7-7 7',
     down: 'm6 9 6 6 6-6',
     edit: 'M4 16 17 3l4 4L8 20l-5 1z M14 6l4 4 M13 21h8',
     play: 'M6 4v16l14-8z',

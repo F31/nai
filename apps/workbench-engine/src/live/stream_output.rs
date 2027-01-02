@@ -37,11 +37,6 @@ pub(crate) fn prefill_budget(width: u32, height: u32, samples: u64) -> Option<(u
 const DEVICE_PCM_BLOCK_SAMPLES: usize = 4800;
 const DEVICE_PCM_BLOCK_BYTES: usize = DEVICE_PCM_BLOCK_SAMPLES * 2;
 
-fn copy_bgra_to_window(screen: &mut [u32], pixels: &[u8]) {
-    for (dst, pixel) in screen.iter_mut().zip(pixels.chunks_exact(4)) {
-        *dst = u32::from_le_bytes([pixel[0], pixel[1], pixel[2], 0]);
-    }
-}
 struct Sink {
     gate: PcmGate,
     audio: external_pcm::Sender,
@@ -314,6 +309,16 @@ impl PreparedSession {
             self.owner = Some(owner);
         }
     }
+    pub(crate) fn output_geometry(
+        &self,
+    ) -> Result<crate::display::output::OutputGeometry, &'static str> {
+        crate::display::output::OutputGeometry::for_frame(
+            self.config.width,
+            self.config.height,
+            self.config.output_ratio,
+        )
+        .ok_or("OUTPUT_GEOMETRY_UNAVAILABLE")
+    }
     pub fn script_window(&self) -> Result<Window, Box<dyn std::error::Error>> {
         self.output_window(true)
     }
@@ -321,21 +326,23 @@ impl PreparedSession {
         &self,
         view: Option<&crate::display::standby::View>,
     ) -> Result<Window, Box<dyn std::error::Error>> {
+        let geometry = self.output_geometry()?;
+        let (out_width, out_height) = geometry.output_size();
         let mut window = self.output_window(false)?;
-        let mut screen = vec![0; (self.config.width * self.config.height) as usize];
-        crate::display::standby::fill(&mut screen, view);
-        window.update_with_buffer(
-            &screen,
-            self.config.width as usize,
-            self.config.height as usize,
-        )?;
+        let mut screen = vec![0; (out_width * out_height) as usize];
+        geometry.fill_pixels(
+            &mut screen,
+            view.and_then(crate::display::standby::View::pixels),
+        );
+        window.update_with_buffer(&screen, out_width as usize, out_height as usize)?;
         Ok(window)
     }
     fn output_window(&self, topmost: bool) -> Result<Window, Box<dyn std::error::Error>> {
+        let (out_width, out_height) = self.output_geometry()?.output_size();
         let mut window = Window::new(
             "nai · 数字人讲解",
-            self.config.width as usize,
-            self.config.height as usize,
+            out_width as usize,
+            out_height as usize,
             WindowOptions {
                 topmost,
                 ..WindowOptions::default()
@@ -637,6 +644,7 @@ impl PreparedSession {
             return Err("avatar not prepared".into());
         }
         let config = self.config.clone();
+        let geometry = self.output_geometry()?;
         std::fs::create_dir_all(dir)?;
         let (pixel_bytes, capacity) = prefill_budget(config.width, config.height, prefill)
             .ok_or("prefill pixel budget")?;
@@ -653,6 +661,7 @@ impl PreparedSession {
         };
         let width = config.width;
         let height = config.height;
+        let (out_width, out_height) = geometry.output_size();
         let mut owned_window;
         let window = match shared_window {
             Some(window) => window,
@@ -661,11 +670,14 @@ impl PreparedSession {
                 &mut owned_window
             }
         };
-        let mut screen = vec![0u32; (width * height) as usize];
+        let mut screen = vec![0u32; (out_width * out_height) as usize];
         operation.check().map_err(|e| e.as_str_name())?;
         if standby.is_some() {
-            crate::display::standby::fill(&mut screen, standby);
-            window.update_with_buffer(&screen, width as usize, height as usize)?;
+            geometry.fill_pixels(
+                &mut screen,
+                standby.and_then(crate::display::standby::View::pixels),
+            );
+            window.update_with_buffer(&screen, out_width as usize, out_height as usize)?;
         }
         struct Cancel(Operation);
         impl Drop for Cancel {
@@ -860,8 +872,10 @@ impl PreparedSession {
                             return Err("clock rejected".into());
                         }
                         stopped = true;
-                        standby_paints +=
-                            u64::from(crate::display::standby::fill(&mut screen, standby));
+                        standby_paints += u64::from(geometry.fill_pixels(
+                            &mut screen,
+                            standby.and_then(crate::display::standby::View::pixels),
+                        ));
                         pixels_ready = false;
                         continue;
                     }
@@ -885,7 +899,7 @@ impl PreparedSession {
                         if let Some(frame) = presented {
                             if selected != frame.metadata.sequence {
                                 let conversion_began = Instant::now();
-                                copy_bgra_to_window(&mut screen, &frame.pixels);
+                                geometry.copy_bgra_to_window(&mut screen, &frame.pixels);
                                 let elapsed = conversion_began.elapsed().as_micros();
                                 pixel_conversion_us += elapsed;
                                 max_pixel_conversion_us = max_pixel_conversion_us.max(elapsed);
@@ -925,8 +939,10 @@ impl PreparedSession {
                                 }
                             }
                         } else {
-                            standby_paints +=
-                                u64::from(crate::display::standby::fill(&mut screen, standby));
+                            standby_paints += u64::from(geometry.fill_pixels(
+                                &mut screen,
+                                standby.and_then(crate::display::standby::View::pixels),
+                            ));
                             pixels_ready = false;
                         }
                     }
@@ -939,11 +955,11 @@ impl PreparedSession {
                     .check()
                     .map_err(|_| "cancelled before window submit")?;
                 let submit_began = Instant::now();
-                window.update_with_buffer(&screen, width as usize, height as usize)?;
+                window.update_with_buffer(&screen, out_width as usize, out_height as usize)?;
                 let elapsed = submit_began.elapsed().as_micros();
                 pixel_witness.observe(
                     &screen,
-                    (width as usize, height as usize),
+                    (out_width as usize, out_height as usize),
                     window.get_size(),
                     window.is_active(),
                     if pixels_ready {
@@ -976,7 +992,7 @@ impl PreparedSession {
         }
         if loop_result.is_err() || requested_stop || operation.check().is_err() {
             screen.fill(0);
-            let _ = window.update_with_buffer(&screen, width as usize, height as usize);
+            let _ = window.update_with_buffer(&screen, out_width as usize, out_height as usize);
         }
         let audio = audio_thread.join();
         if audio.is_err() {
@@ -989,15 +1005,18 @@ impl PreparedSession {
             && audio.as_ref().is_ok_and(|r| r.is_ok())
             && returned.is_ok();
         if safe_standby {
-            standby_paints += u64::from(crate::display::standby::fill(&mut screen, standby));
+            standby_paints += u64::from(geometry.fill_pixels(
+                &mut screen,
+                standby.and_then(crate::display::standby::View::pixels),
+            ));
         } else {
             screen.fill(0);
         }
-        let submitted = window.update_with_buffer(&screen, width as usize, height as usize);
+        let submitted = window.update_with_buffer(&screen, out_width as usize, out_height as usize);
         if submitted.is_ok() {
             pixel_witness.observe(
                 &screen,
-                (width as usize, height as usize),
+                (out_width as usize, out_height as usize),
                 window.get_size(),
                 window.is_active(),
                 if safe_standby {
@@ -1123,6 +1142,13 @@ impl PreparedSession {
         }
         report["task"] = epoch.into();
         report["epoch"] = epoch.into();
+        report["output_frame"] = serde_json::json!({
+            "ratio": config.output_ratio.label(),
+            "source_width": width,
+            "source_height": height,
+            "width": out_width,
+            "height": out_height
+        });
         report["avatar_available_after"] = self.available().into();
         report["worker_pid"] = self.worker_pid.into();
         serde_json::to_writer_pretty(
@@ -1148,11 +1174,14 @@ impl PreparedSession {
 #[cfg(test)]
 mod playback_profile_tests {
     use super::*;
+    use crate::display::output::OutputGeometry;
 
     #[test]
     fn window_pixels_preserve_bgr_channels_and_clear_alpha() {
         let mut screen = [0xffffffff; 2];
-        copy_bgra_to_window(&mut screen, &[1, 2, 3, 255, 254, 128, 64, 17]);
+        OutputGeometry::identity(2, 1)
+            .unwrap()
+            .copy_bgra_to_window(&mut screen, &[1, 2, 3, 255, 254, 128, 64, 17]);
         assert_eq!(screen, [0x00030201, 0x004080fe]);
     }
 
@@ -1161,10 +1190,11 @@ mod playback_profile_tests {
     fn profile_window_pixel_conversion() {
         let pixels = vec![137u8; 768 * 768 * 4];
         let mut screen = vec![0u32; 768 * 768];
+        let geometry = OutputGeometry::identity(768, 768).unwrap();
         let mut times = Vec::with_capacity(120);
         for _ in 0..120 {
             let began = Instant::now();
-            copy_bgra_to_window(
+            geometry.copy_bgra_to_window(
                 std::hint::black_box(&mut screen),
                 std::hint::black_box(&pixels),
             );

@@ -90,6 +90,7 @@ pub fn execute(
         ctx.slot
             .generate(ctx.task_id, ctx.expected, &authority(), Instant::now())
             .map_err(|_| "REPLY_CANCELLED")?;
+        let geometry = session.output_geometry()?;
         let view = ctx
             .plan
             .standby_view(ctx.generation.clone(), ctx.expected, worker.clone());
@@ -101,8 +102,9 @@ pub fn execute(
         let view = standby.as_ref().ok_or("OUTPUT_UNAVAILABLE")?;
         crate::display::presentation::require_render_area(output.get_size(), &op)?;
         let window_identity = format!("{:p}", output.get_window_handle());
-        let (w, h) = view.dimensions();
-        let mut screen = vec![0; w * h];
+        let (out_width, out_height) = geometry.output_size();
+        let (out_width, out_height) = (out_width as usize, out_height as usize);
+        let mut screen = vec![0; out_width * out_height];
         let mut waiting_updates = 0u64;
         let generated;
         let supplied = match ctx.answer {
@@ -122,9 +124,9 @@ pub fn execute(
                         .map_err(|e| e.to_string())
                     },
                     || {
-                        crate::display::standby::fill(&mut screen, Some(view));
+                        geometry.fill_pixels(&mut screen, view.pixels());
                         output
-                            .update_with_buffer(&screen, w, h)
+                            .update_with_buffer(&screen, out_width, out_height)
                             .map_err(|_| "OUTPUT_UNAVAILABLE".to_owned())?;
                         crate::display::presentation::require_render_area(output.get_size(), &op)
                             .map_err(str::to_owned)?;

@@ -21,6 +21,7 @@ export type VisualView = {
     preview: string | null;
     applied: boolean;
     face_ratio: number;
+    output_ratio: 'landscape' | 'portrait';
     blocker: string | null;
 };
 export type VisualRequest = { action: 'read' | 'choose_model' }
@@ -28,7 +29,7 @@ export type VisualRequest = { action: 'read' | 'choose_model' }
     | { action: 'import_portrait' }
     | { action: 'select_portrait'; id: string }
     | { action: 'delete_portrait'; id: string }
-    | { action: 'set_crop'; face_ratio: number };
+    | { action: 'set_output_ratio'; ratio: 'landscape' | 'portrait' };
 
 const visualErrors: Record<string, string> = {
     PORTRAIT_INVALID: '请选择不超过 8 MiB 的 JPG 图片。',
@@ -76,8 +77,6 @@ export type NightSession = {
     visualBusy: boolean;
     visualNotice: string;
     visualError: boolean;
-    crop: number;
-    setCrop: (value: number) => void;
     updateVisual: (request: VisualRequest) => Promise<boolean>;
     setupIssues: string[] | null;
     checkingSetup: boolean;
@@ -145,7 +144,6 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
     const [visualBusy, setVisualBusy] = useState(false);
     const [visualNotice, setVisualNotice] = useState('');
     const [visualError, setVisualError] = useState(false);
-    const [crop, setCrop] = useState(2);
     const [setupIssues, setSetupIssues] = useState<string[] | null>(null);
     const [checkingSetup, setCheckingSetup] = useState(false);
     const [audioFallback, setAudioFallback] = useState('');
@@ -383,7 +381,6 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         try {
             const result = await invoke<VisualView>('live_default_config', { request });
             setVisual(result);
-            setCrop(result.face_ratio);
             if (result.blocker) {
                 setVisualError(true);
                 setVisualNotice(`资源不足，已阻断：${visualErrors[result.blocker] ?? message(result.blocker)}`);
@@ -393,8 +390,9 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
                 setVisualNotice(result.applied ? '已切换本场肖像。' : '本场肖像已选。请到视频模型页保存设置。');
             } else if (request.action === 'delete_portrait') {
                 setVisualNotice('已删除该数字人形象。');
-            } else if (request.action === 'set_crop') {
-                setVisualNotice(result.applied ? `裁剪比例已保存并应用到本场（${result.face_ratio.toFixed(1)}）。` : `裁剪比例已保存（${result.face_ratio.toFixed(1)}），资源不足时尚未应用。`);
+            } else if (request.action === 'set_output_ratio') {
+                const label = result.output_ratio === 'portrait' ? '9:16（适应手机）' : '16:9（适应电脑或电视）';
+                setVisualNotice(result.applied ? `输出比例已切换为 ${label}。` : `输出比例已保存为 ${label}，资源不足时尚未应用。`);
             }
             if (result.applied) await refresh();
             if (request.action !== 'read') pushLog('视频与肖像配置', request.action);
@@ -442,7 +440,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         view, script, setScript, segments, segmentIndex: safeSegmentIndex, setSegmentIndex, segment, applyScene,
         error, preparedText, setPreparedText, question, setQuestion, participant, setParticipant,
         trial, trialResult, setTrialResult, enterTrial, closeTrial,
-        visual, visualBusy, visualNotice, visualError, crop, setCrop, updateVisual,
+        visual, visualBusy, visualNotice, visualError, updateVisual,
         setupIssues, checkingSetup, checkSetup,
         safety: safetyState, applySafety, applySafetyEnd,
         audioFallback, obs, setObs, repeat, setRepeat, looping, rounds,

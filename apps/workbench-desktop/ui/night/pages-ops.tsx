@@ -290,7 +290,7 @@ export function SettingsPage() {
                             <p role="status" className="hint">{s.obsStatus}{OBS_HINT}</p>
                         </div>
                         : <Note>{OBS_MISSING}</Note>}
-                    <Choice title="视频模型与肖像" detail="FlashHead 目录、肖像导入与面部裁剪" onClick={() => go(9, 'video')} />
+                    <Choice title="视频模型与肖像" detail="FlashHead 目录与肖像导入" onClick={() => go(9, 'video')} />
                 </Card>
                 <Card title="快捷键" ariaLabel="快捷键">
                     {SHORTCUT_ROWS.map(row => <div key={row.keys}>
