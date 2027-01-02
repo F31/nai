@@ -8,6 +8,7 @@
 
 - 真机反馈修复一（同日晚）：旧 `live-session.json` 永不重生成导致引擎拿不到 `mirror` 通道名（主舞台/独立舞台全无实时帧的根因）——`setup::load` 就地补丁 profile 的 `mirror` 字段（每次启动 pid 变化即更新）；「独立舞台」点击静默失败改三层兜底（`getByLabel.show` → `emit('stage-show')` Rust 侧 show → JS 建窗）并在失败时 toast 原因；E2E 种子即旧 profile 验证自动补丁生效；桌面 89/0/6、clippy 0、E2E 9/9、命令 39 零漂移；原生 minifb 输出窗本轮保留（引擎帧见证），是否隐藏待操作员确认。
 - 真机反馈修复二（同日晚）：泵线程死锁——ffmpeg stdout 同步读阻塞在第一帧（image2pipe muxer 等下一包才 flush），泵停止轮询、JPEG 永不产出（真泵测试诊断 `frames_seen=1, output_frames=0` 实证）；修复为 stdout 独立读取线程 + `-flush_packets 1`，真泵测试 0.16s 出帧；新增 `stage://status` JSON 诊断端点（channel/framesSeen/encoderFailures/outputFrames）便于真机定位断链环节；桌面 89/0/7、clippy 0、E2E 9/9。
+- 真机反馈修复三（同日晚）：profile 补丁时序自我抵消——`Live::new`（load 补丁 profile）先于 builder setup 闭包的 `stage_mirror::install()` 执行，`channel_name()` 为 None 致 loader 把 mirror 字段改缺失（操作员默认数据根实测 `mirror=null`）；修复：`install()` 提前到 `main` 中 `setup()` 之前，loader 仅在通道存在时改写字段；操作员数据根副本 smoke 验证启动即补丁为 `nai-stage-mirror-{pid}`；桌面 89/0/7、clippy 0、fmt 0、E2E 9/9。
 
 ## 2027-01-02 V6.1 安全控制下沉、语音对话与数字人切换提速（[本轮报告](reports/2027-01-02-v61-voice-dialog-and-avatar-switch.md)）
 

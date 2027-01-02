@@ -100,6 +100,14 @@
 - 排障记录：复测时本机残留 6 个 nai-workbench 进程（用户测试实例）锁住 exe 导致链接失败，Stop-Process 清理后构建恢复。
 - 门控：桌面 89/0/7（新增真泵测试 ignored）、clippy 0、fmt 0、E2E 9/9、profile 自动补丁复验（`nai-stage-mirror-41328`）。
 
+## 真机反馈修复三：profile 补丁时序（同日晚）
+
+操作员复测「主舞台视频还是静止画面」（实为预览图）。直接对运行中的进程做现场诊断：默认数据根（`%LOCALAPPDATA%\nai-workbench`）的 session profile 里 `mirror = null`——**启动时序 bug**：`Live::new`（内部 `setup::load` 补丁 profile）在 `tauri::Builder` 的 setup 闭包**之前**执行，此刻 `stage_mirror::install()` 尚未运行，`channel_name()` 返回 None，loader 按「通道不可用」分支把字段改成缺失——上一轮的补丁在启动路径上自我抵消。E2E 再次被掩盖（脚本中的 `select_portrait` 触发二次 load 时通道已就绪）。
+
+- 修复：`stage_mirror::install()` 提前到 `main` 里 `setup()` 之前（通道创建不依赖 Tauri，`get_or_init` 幂等，builder 闭包内调用复用）；loader 改为**仅在通道存在时**改写 mirror 字段，时序回归不再可能静默删除该字段。
+- 验证：以操作员数据根副本 smoke 启动，profile 启动后即携带 `nai-stage-mirror-{pid}` 且与进程 pid 一致；E2E 9/9；桌面 89/0/7、clippy 0、fmt 0。
+- 现场诊断方法（存档）：`Get-Process nai-workbench` 取桌面 pid → 对照 `%LOCALAPPDATA%\nai-workbench\cache\live-session.json` 的 `mirror` 名是否为 `nai-stage-mirror-{pid}`；`stage://status` 返回泵侧四项计数（channel/framesSeen/encoderFailures/outputFrames）。
+
 ## 遗留与待验证
 
 - **真机实时画面端到端**：E2E 验证了协议/窗口/回退/就绪信号全链路，但真实视频模型出帧下的镜像观感（帧率、JPEG 质量 `-q:v 4`、延迟 ≈ 泵 20 ms + 编码 + 轮询 120 ms）需操作员真机确认。
