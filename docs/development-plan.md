@@ -1,3 +1,11 @@
+## 2027-01-02 V6.1 数字人形象弹层卡片网格、删除与快捷切换（[本轮报告](reports/2027-01-02-v61-avatar-card-grid.md)）
+
+- 弹层改为 3 列卡片网格（最多 3 行共 9 张，超出「更多/收起」），末尾 `+` 上传卡片（JPG、≤8 MiB、可多选、≤64 张）；移除授权复选框、肖像 `IMPORT_CONFIRM_REQUIRED` 分支与下方上传按钮；悬停/聚焦卡片右上角显示删除按钮；双击卡片选用并关闭弹层。
+- 后端 `Request::ImportPortrait` 去 `authorized`、新增 `DeletePortrait { id }`；存储层新增 `DataRoot::remove_portrait`（按许可备注删除行，无引用时清理内容寻址照片）；删除选中肖像清空并持久化选择。
+- 主界面 transport 在多个数字人时改为上一位/下一位数字人（循环），单形象保持上一段/下一段。
+- 门控：前端门控 4 步通过；桌面 **84/0/6**；clippy（桌面 bins、存储 lib）0；存储 workbench_store 15 过 + 1 既有 symlink 1314；格式新增行零重叠；隔离数据根真机 CDP 端到端 **15/15**（`target-windows/tmp/avatar-cards-e2e`）。
+- 未改命令面、权限、proto 与既有契约；操作员侧混合场、TTS 听感、推流与账户侧验收仍待完成。
+
 ## 2027-01-02 V6.1 S1 第六刀：审核确认、队列提升前置与错误分类迁入 `nai-composer`（[本轮报告](reports/2027-01-02-v61-s1-composer-sixth-cut.md)）
 
 - composer 新增 `social_preview_admission`/`faq_preview_admission`、`smart_review_admission`、`auto_speak_ready`/`ReviewQueue::auto_speak_candidate`、`AutoSpeakFailure`/`auto_speak_failure`、`confirm_source_admission`/`social_confirm_admission`/`faq_confirm_admission`/`avatar_confirm_admission`/`visual_confirm_admission`、`social_answer` 与 `playback_view`；桌面 `review_live_comment`/`dispatch_review`/`advance_smart_review` 改走纯策略。
