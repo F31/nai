@@ -125,10 +125,7 @@ impl AvatarStage {
     }
 
     pub fn release(&mut self, permit_id: u64) {
-        if self
-            .bound
-            .is_some_and(|bound| bound.permit_id == permit_id)
-        {
+        if self.bound.is_some_and(|bound| bound.permit_id == permit_id) {
             self.bound = None;
         }
     }
@@ -165,14 +162,8 @@ mod tests {
         assert_eq!(CropSetting::default().face_ratio, 2.0);
         assert_eq!(CropSetting::new(1.5).unwrap().face_ratio, 1.5);
         assert_eq!(CropSetting::new(4.0).unwrap().face_ratio, 4.0);
-        assert_eq!(
-            CropSetting::new(1.49).unwrap_err(),
-            "PORTRAIT_CROP_INVALID"
-        );
-        assert_eq!(
-            CropSetting::new(4.01).unwrap_err(),
-            "PORTRAIT_CROP_INVALID"
-        );
+        assert_eq!(CropSetting::new(1.49).unwrap_err(), "PORTRAIT_CROP_INVALID");
+        assert_eq!(CropSetting::new(4.01).unwrap_err(), "PORTRAIT_CROP_INVALID");
         assert_eq!(
             CropSetting::new(f64::NAN).unwrap_err(),
             "PORTRAIT_CROP_INVALID"

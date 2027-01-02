@@ -193,12 +193,17 @@ pub fn read_document(path: &Path) -> Result<Option<Document>, &'static str> {
     if bytes.len() as u64 > LIMIT {
         return Err("FAQ_CONFIG_INVALID");
     }
-    serde_json::from_slice(&bytes).map(Some).map_err(|_| "FAQ_CONFIG_INVALID")
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|_| "FAQ_CONFIG_INVALID")
 }
 
 #[cfg(any(test, feature = "test-support"))]
 pub fn load(path: &Path) -> Result<ConfirmedFaq, &'static str> {
-    read_document(path)?.map(compile).transpose().map(Option::unwrap_or_default)
+    read_document(path)?
+        .map(compile)
+        .transpose()
+        .map(Option::unwrap_or_default)
 }
 
 #[cfg(test)]

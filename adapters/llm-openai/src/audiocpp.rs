@@ -370,13 +370,21 @@ mod tests {
                 .unwrap();
         assert!(!supports_streaming(&legacy));
         // An existing settings file round-trips without gaining a new field.
-        assert!(!serde_json::to_string(&legacy).unwrap().contains("streaming"));
+        assert!(
+            !serde_json::to_string(&legacy)
+                .unwrap()
+                .contains("streaming")
+        );
         let declared: AudiocppVoice = serde_json::from_str(
             r#"{"model":"qwen3-base-stream","voice":"","language":"chinese","streaming":true}"#,
         )
         .unwrap();
         assert!(supports_streaming(&declared));
-        assert!(serde_json::to_string(&declared).unwrap().contains("\"streaming\":true"));
+        assert!(
+            serde_json::to_string(&declared)
+                .unwrap()
+                .contains("\"streaming\":true")
+        );
     }
 
     #[test]

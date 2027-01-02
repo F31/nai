@@ -15,7 +15,9 @@ pub fn wall_time_ms() -> Option<u64> {
 
 pub fn viewer_key(room: &str, uid: &str) -> String {
     Sha256::digest(format!("nai:viewer-gift:v1\0douyin\0{room}\0{uid}"))
-        .iter().map(|byte| format!("{byte:02x}")).collect()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 impl GiftMemory {
@@ -24,8 +26,11 @@ impl GiftMemory {
     }
 
     pub fn refresh(&mut self, facts: impl IntoIterator<Item = (String, u64)>, now: u64) {
-        self.0.retain(|key, at| key.len() == 64
-            && key.bytes().all(|byte| byte.is_ascii_hexdigit()) && valid_time(*at, now));
+        self.0.retain(|key, at| {
+            key.len() == 64
+                && key.bytes().all(|byte| byte.is_ascii_hexdigit())
+                && valid_time(*at, now)
+        });
         for (key, at) in facts {
             if valid_time(at, now) {
                 let last = self.0.entry(key).or_default();
@@ -33,7 +38,12 @@ impl GiftMemory {
             }
         }
         while self.0.len() > MAX_VIEWERS {
-            let Some(key) = self.0.iter().min_by_key(|(_, at)| *at).map(|(key, _)| key.clone()) else {
+            let Some(key) = self
+                .0
+                .iter()
+                .min_by_key(|(_, at)| *at)
+                .map(|(key, _)| key.clone())
+            else {
                 break;
             };
             self.0.remove(&key);
@@ -42,7 +52,10 @@ impl GiftMemory {
 }
 
 fn valid_time(occurred: u64, now: u64) -> bool {
-    occurred > 0 && now.checked_sub(occurred).is_some_and(|age| age < RETENTION_MS)
+    occurred > 0
+        && now
+            .checked_sub(occurred)
+            .is_some_and(|age| age < RETENTION_MS)
 }
 
 #[cfg(test)]

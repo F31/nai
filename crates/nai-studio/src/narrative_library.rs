@@ -596,11 +596,7 @@ impl<S: LibraryStore> NarrativeLibrary<S> {
         None
     }
 
-    pub fn mark_pending(
-        &mut self,
-        candidate: &Candidate,
-        sentence_index: usize,
-    ) -> Result<()> {
+    pub fn mark_pending(&mut self, candidate: &Candidate, sentence_index: usize) -> Result<()> {
         self.state.snapshot.checkpoint = Some(Checkpoint {
             content_id: candidate.content_id.clone(),
             version: candidate.version.clone(),

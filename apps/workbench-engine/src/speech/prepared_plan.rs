@@ -541,7 +541,8 @@ mod tests {
         let plan = Plan::new("原稿", assets.clone(), policy(), &op).unwrap();
         let changed = Plan::new("改稿", assets, policy(), &op).unwrap();
         assert_ne!(plan.identity(), changed.identity());
-        let mut cursor = crate::live::question::Cursor::new(plan.identity().to_vec(), 7, 2).unwrap();
+        let mut cursor =
+            crate::live::question::Cursor::new(plan.identity().to_vec(), 7, 2).unwrap();
         cursor.complete(0, 24000, 24000, true).unwrap();
         assert_eq!(cursor.position(), 1);
         assert!(cursor.matches(&plan.identity(), 2));

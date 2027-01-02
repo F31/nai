@@ -46,13 +46,19 @@ fn main() {
         &fs::read_to_string(&catalog_path).expect("read workbench command catalog"),
     )
     .expect("parse workbench command catalog");
-    assert_eq!(catalog["schema_version"], 1, "unsupported command catalog schema");
+    assert_eq!(
+        catalog["schema_version"], 1,
+        "unsupported command catalog schema"
+    );
     let mut commands: Vec<&'static str> = Vec::new();
     for item in catalog["commands"]
         .as_array()
         .expect("workbench command catalog commands array")
     {
-        let name = item["name"].as_str().expect("workbench command name").to_owned();
+        let name = item["name"]
+            .as_str()
+            .expect("workbench command name")
+            .to_owned();
         assert!(!name.is_empty(), "workbench command name must not be empty");
         assert!(
             !commands.contains(&name.as_str()),
@@ -61,7 +67,10 @@ fn main() {
         let leaked: &'static str = String::leak(name);
         commands.push(leaked);
     }
-    assert!(!commands.is_empty(), "workbench command catalog must not be empty");
+    assert!(
+        !commands.is_empty(),
+        "workbench command catalog must not be empty"
+    );
     let manifest_commands: &'static [&'static str] = Box::leak(commands.into_boxed_slice());
     tauri_build::try_build(
         tauri_build::Attributes::new()

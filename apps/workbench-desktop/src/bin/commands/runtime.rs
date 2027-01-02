@@ -32,11 +32,7 @@ pub(super) fn save_playback_checkpoint(
 ) -> std::result::Result<(), String> {
     let value = checkpoint.persist().map_err(|code| code.to_owned())?;
     if !data
-        .compare_workbench_setting(
-            WorkbenchSetting::PlaybackCheckpoint,
-            expected,
-            &value,
-        )
+        .compare_workbench_setting(WorkbenchSetting::PlaybackCheckpoint, expected, &value)
         .map_err(|_| "CHECKPOINT_IO".to_owned())?
     {
         return Err("CHECKPOINT_CONFLICT".to_owned());
@@ -64,11 +60,7 @@ pub(super) fn save_unattended_safety(
 ) -> std::result::Result<(), String> {
     let value = safety.persist().map_err(|code| code.to_owned())?;
     if !data
-        .compare_workbench_setting(
-            WorkbenchSetting::UnattendedSafety,
-            expected,
-            &value,
-        )
+        .compare_workbench_setting(WorkbenchSetting::UnattendedSafety, expected, &value)
         .map_err(|_| "SAFETY_IO".to_owned())?
     {
         return Err("SAFETY_CONFLICT".to_owned());
@@ -96,11 +88,7 @@ pub(super) fn save_session_evidence(
 ) -> std::result::Result<(), String> {
     let value = evidence.persist().map_err(|code| code.to_owned())?;
     if !data
-        .compare_workbench_setting(
-            WorkbenchSetting::SessionEvidence,
-            expected,
-            &value,
-        )
+        .compare_workbench_setting(WorkbenchSetting::SessionEvidence, expected, &value)
         .map_err(|_| "EVIDENCE_IO".to_owned())?
     {
         return Err("EVIDENCE_CONFLICT".to_owned());
@@ -113,15 +101,16 @@ pub(super) struct ConfiguredStoryGenerator<'a> {
     pub(super) data: &'a DataRoot,
 }
 
-pub(super) fn story_model(
-    data: &DataRoot,
-) -> std::result::Result<semantic::Config, &'static str> {
+pub(super) fn story_model(data: &DataRoot) -> std::result::Result<semantic::Config, &'static str> {
     active_text_model(data)
         .map_err(|_| "STORY_GENERATION_FAILED")?
         .ok_or("STORY_GENERATION_FAILED")
 }
 
-pub(super) fn parse_story_items(raw: &str, key: &str) -> std::result::Result<Vec<String>, &'static str> {
+pub(super) fn parse_story_items(
+    raw: &str,
+    key: &str,
+) -> std::result::Result<Vec<String>, &'static str> {
     let value: serde_json::Value =
         serde_json::from_str(raw).map_err(|_| "STORY_GENERATION_FAILED")?;
     let items = value
@@ -193,7 +182,11 @@ pub(super) fn story_paragraph_prompt() -> String {
 }
 
 impl StoryGenerator for ConfiguredStoryGenerator<'_> {
-    fn outline(&mut self, topic: &str, version: u64) -> std::result::Result<Vec<String>, &'static str> {
+    fn outline(
+        &mut self,
+        topic: &str,
+        version: u64,
+    ) -> std::result::Result<Vec<String>, &'static str> {
         let config = story_model(self.data)?;
         let system = "你是直播故事电台的大纲编辑。只输出 JSON 对象 {\"items\":[\"...\"]}，给出 3 到 8 个中文段落标题，内容原创、不含未确认业务事实。不要输出其它文字。".to_owned();
         let input = serde_json::json!({"topic": topic, "branch_version": version}).to_string();
@@ -231,7 +224,10 @@ impl StoryGenerator for ConfiguredStoryGenerator<'_> {
             eprintln!(
                 "STORY_PARAGRAPH sentences={} char_lens={:?}",
                 sentences.len(),
-                sentences.iter().map(|s| s.chars().count()).collect::<Vec<_>>()
+                sentences
+                    .iter()
+                    .map(|s| s.chars().count())
+                    .collect::<Vec<_>>()
             );
         }
         Ok(sentences)
@@ -278,9 +274,7 @@ pub(super) fn speech_model_state(data: &DataRoot) -> Result<Option<serde_json::V
     })
 }
 
-pub(super) fn active_text_model(
-    data: &DataRoot,
-) -> Result<Option<semantic::Config>, String> {
+pub(super) fn active_text_model(data: &DataRoot) -> Result<Option<semantic::Config>, String> {
     text_model_state(data)?
         .map(semantic::Catalog::from_value)
         .transpose()
@@ -290,9 +284,7 @@ pub(super) fn active_text_model(
 
 /// Explicit proxy for external requests, read from the network-proxy
 /// setting row. `None` when disabled or unset.
-pub(super) fn proxy_setting(
-    data: &DataRoot,
-) -> std::result::Result<Option<String>, String> {
+pub(super) fn proxy_setting(data: &DataRoot) -> std::result::Result<Option<String>, String> {
     let stored = setting_state(data, WorkbenchSetting::NetworkProxy, || Ok(None))?;
     let Some(value) = stored else {
         return Ok(None);
@@ -310,14 +302,20 @@ pub(super) async fn network_proxy(
     match request {
         crate::proxy::Action::Read => {
             let stored = setting_state(data, WorkbenchSetting::NetworkProxy, || Ok(None))?;
-            Ok(Some(stored.unwrap_or(serde_json::json!({"enabled": false, "url": ""}))))
+            Ok(Some(stored.unwrap_or(
+                serde_json::json!({"enabled": false, "url": ""}),
+            )))
         }
         crate::proxy::Action::Save { enabled, url } => {
             let state = crate::proxy::State { enabled, url };
             state.validate().map_err(str::to_owned)?;
             let stored = setting_state(data, WorkbenchSetting::NetworkProxy, || Ok(None))?;
-            let saved =
-                persist_setting_state(data, WorkbenchSetting::NetworkProxy, stored.as_ref(), &state)?;
+            let saved = persist_setting_state(
+                data,
+                WorkbenchSetting::NetworkProxy,
+                stored.as_ref(),
+                &state,
+            )?;
             Ok(Some(saved))
         }
     }
@@ -673,7 +671,11 @@ pub(super) fn stage_bridge_reply(
     .to_string())
 }
 
-pub(super) async fn preview_bridge_reply(live: &Live, epoch: u32, request: u32) -> Result<String, String> {
+pub(super) async fn preview_bridge_reply(
+    live: &Live,
+    epoch: u32,
+    request: u32,
+) -> Result<String, String> {
     use semantic;
     use std::time::Instant;
 
@@ -807,11 +809,7 @@ pub(super) async fn trial_control(
                 let address = inbox.bridge_address(&live)?;
                 let log = bridge_log(&live);
                 danmaku_bridge::log_line(log.as_ref(), "command: trial_control bridge_start");
-                trial.bridge = Some(danmaku_bridge::Bridge::start_with(
-                    address,
-                    false,
-                    log,
-                )?);
+                trial.bridge = Some(danmaku_bridge::Bridge::start_with(address, false, log)?);
             }
         }
         "bridge_stop" => {
@@ -950,6 +948,9 @@ mod tests {
             ]),
             vec!["没有句末标点的第一句。", "第二句，也没有句号。"]
         );
-        assert_eq!(normalize_story_sentences(vec!["   ".into()]), Vec::<String>::new());
+        assert_eq!(
+            normalize_story_sentences(vec!["   ".into()]),
+            Vec::<String>::new()
+        );
     }
 }

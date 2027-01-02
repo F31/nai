@@ -184,7 +184,8 @@ fn verify_local_stop(delay_ms: u64, require_progress: bool) {
     if require_progress {
         let dir = artifacts.join(format!("play-{}/sentence-1", starting.request_sequence));
         let read = |name: &str| {
-            serde_json::from_slice::<serde_json::Value>(&std::fs::read(dir.join(name)).unwrap()).unwrap()
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(dir.join(name)).unwrap())
+                .unwrap()
         };
         let failure = read("failure.json");
         assert_eq!(failure["audio_code"], "WORKBENCH_ERROR_CANCELLED");

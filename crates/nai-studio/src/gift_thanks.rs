@@ -26,15 +26,31 @@ pub struct Policy {
     pub like_secs: u8,
 }
 
-fn default_merge_secs() -> u8 { 3 }
+fn default_merge_secs() -> u8 {
+    3
+}
 
-fn default_merged() -> String { "谢谢大家送来的{礼物}，共{数量}份！".into() }
-fn default_welcome() -> String { "欢迎{昵称}进入直播间！".into() }
-fn default_follow() -> String { "感谢{昵称}的关注！".into() }
-fn default_follow_secs() -> u8 { 5 }
-fn default_like() -> String { "谢谢大家的点赞，已经{数量}个啦，喜欢就点个关注！".into() }
-fn default_like_min() -> u32 { 20 }
-fn default_like_secs() -> u8 { 20 }
+fn default_merged() -> String {
+    "谢谢大家送来的{礼物}，共{数量}份！".into()
+}
+fn default_welcome() -> String {
+    "欢迎{昵称}进入直播间！".into()
+}
+fn default_follow() -> String {
+    "感谢{昵称}的关注！".into()
+}
+fn default_follow_secs() -> u8 {
+    5
+}
+fn default_like() -> String {
+    "谢谢大家的点赞，已经{数量}个啦，喜欢就点个关注！".into()
+}
+fn default_like_min() -> u32 {
+    20
+}
+fn default_like_secs() -> u8 {
+    20
+}
 
 impl Default for Policy {
     fn default() -> Self {
@@ -59,20 +75,29 @@ impl Policy {
     pub fn check(&self) -> Result<(), &'static str> {
         // Social rows expire 30 s after the first event; a longer窗口 could
         // never elapse before the row (and its like total) is dropped.
-        if self.merge_secs > 10 || self.welcome_secs > 10
-            || self.follow_secs > 25 || !(1..=25).contains(&self.like_secs)
+        if self.merge_secs > 10
+            || self.welcome_secs > 10
+            || self.follow_secs > 25
+            || !(1..=25).contains(&self.like_secs)
             || !(1..=100_000).contains(&self.like_min)
             || self.priority_gifts.len() > 16
-            || self.priority_gifts.iter().enumerate().any(|(index, label)| {
-                label.is_empty() || label.trim() != label || label.chars().count() > 32
-                    || label.chars().any(char::is_control)
-                    || self.priority_gifts[..index].contains(label)
-            })
+            || self
+                .priority_gifts
+                .iter()
+                .enumerate()
+                .any(|(index, label)| {
+                    label.is_empty()
+                        || label.trim() != label
+                        || label.chars().count() > 32
+                        || label.chars().any(char::is_control)
+                        || self.priority_gifts[..index].contains(label)
+                })
         {
             return Err("GIFT_POLICY_INVALID");
         }
         for template in [&self.ordinary, &self.priority, &self.merged] {
-            if template.trim().is_empty() || template.chars().count() > 96
+            if template.trim().is_empty()
+                || template.chars().count() > 96
                 || template.chars().any(char::is_control)
                 || !template.contains("{礼物}")
             {
@@ -80,20 +105,26 @@ impl Policy {
             }
             render(template, "观众", "礼物", "1")?;
         }
-        if self.welcome.trim().is_empty() || self.welcome.chars().count() > 96
-            || self.welcome.chars().any(char::is_control) || self.welcome.contains("{礼物}")
+        if self.welcome.trim().is_empty()
+            || self.welcome.chars().count() > 96
+            || self.welcome.chars().any(char::is_control)
+            || self.welcome.contains("{礼物}")
         {
             return Err("GIFT_POLICY_INVALID");
         }
         render(&self.welcome, "大家", "", "2")?;
-        if self.follow.trim().is_empty() || self.follow.chars().count() > 96
-            || self.follow.chars().any(char::is_control) || self.follow.contains("{礼物}")
+        if self.follow.trim().is_empty()
+            || self.follow.chars().count() > 96
+            || self.follow.chars().any(char::is_control)
+            || self.follow.contains("{礼物}")
         {
             return Err("GIFT_POLICY_INVALID");
         }
         render(&self.follow, "大家", "", "2")?;
-        if self.like.trim().is_empty() || self.like.chars().count() > 96
-            || self.like.chars().any(char::is_control) || self.like.contains("{礼物}")
+        if self.like.trim().is_empty()
+            || self.like.chars().count() > 96
+            || self.like.chars().any(char::is_control)
+            || self.like.contains("{礼物}")
             || !self.like.contains("{数量}")
         {
             return Err("GIFT_POLICY_INVALID");
@@ -119,7 +150,9 @@ impl Policy {
         &self,
         events: &[&crate::danmaku_bridge::Comment],
     ) -> Result<String, &'static str> {
-        let (nick, item, units) = events.first().and_then(|event| event.gift())
+        let (nick, item, units) = events
+            .first()
+            .and_then(|event| event.gift())
             .ok_or("BRIDGE_COMMENT_STALE")?;
         if events.len() == 1 {
             return self.answer(nick, item, units);
@@ -142,7 +175,10 @@ impl Policy {
         &self,
         events: &[&crate::danmaku_bridge::Comment],
     ) -> Result<String, &'static str> {
-        let first = events.first().and_then(|event| event.join()).ok_or("BRIDGE_COMMENT_STALE")?;
+        let first = events
+            .first()
+            .and_then(|event| event.join())
+            .ok_or("BRIDGE_COMMENT_STALE")?;
         if events.iter().any(|event| event.join().is_none()) {
             return Err("LIVE_REVIEW_STALE");
         }
@@ -154,7 +190,10 @@ impl Policy {
         &self,
         events: &[&crate::danmaku_bridge::Comment],
     ) -> Result<String, &'static str> {
-        let first = events.first().and_then(|event| event.follow()).ok_or("BRIDGE_COMMENT_STALE")?;
+        let first = events
+            .first()
+            .and_then(|event| event.follow())
+            .ok_or("BRIDGE_COMMENT_STALE")?;
         if events.iter().any(|event| event.follow().is_none()) {
             return Err("LIVE_REVIEW_STALE");
         }
@@ -207,7 +246,10 @@ mod tests {
             ..Policy::default()
         };
         policy.check().unwrap();
-        assert_eq!(policy.answer("{数量}", "鲜花", 2).unwrap(), "{数量}，谢谢2份鲜花");
+        assert_eq!(
+            policy.answer("{数量}", "鲜花", 2).unwrap(),
+            "{数量}，谢谢2份鲜花"
+        );
         assert_eq!(policy.answer("观众", "星星", 1).unwrap(), "谢谢星星");
         policy.priority = "{未知}{礼物}".into();
         assert!(policy.check().is_err());
@@ -220,7 +262,10 @@ mod tests {
         assert_eq!(policy.follow_secs, 5);
         assert_eq!(policy.like_min, 20);
         assert_eq!(policy.like_secs, 20);
-        assert_eq!(policy.like_answer(66).unwrap(), "谢谢大家的点赞，已经66个啦，喜欢就点个关注！");
+        assert_eq!(
+            policy.like_answer(66).unwrap(),
+            "谢谢大家的点赞，已经66个啦，喜欢就点个关注！"
+        );
         policy.follow = "感谢{礼物}".into();
         assert!(policy.check().is_err());
         policy.follow = "感谢{昵称}".into();

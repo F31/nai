@@ -1,5 +1,5 @@
 //! Semantic script coordination. GPU/voice/device implementations stay separate.
-use crate::{speech::script_source::Pipeline, live::stream_output::PreparedSession};
+use crate::{live::stream_output::PreparedSession, speech::script_source::Pipeline};
 use nai_llm_openai::cosyvoice::Config;
 use nai_runtime_core::foundation::Operation;
 use std::{
@@ -160,10 +160,11 @@ fn play_script(
                     } else {
                         window.update();
                     }
-                    crate::display::presentation::require_render_area(window.get_size(), &operation)
-                        .map_err(|_| {
-                            nai_contracts::workbench::WorkbenchError::CapabilityUnavailable
-                        })?;
+                    crate::display::presentation::require_render_area(
+                        window.get_size(),
+                        &operation,
+                    )
+                    .map_err(|_| nai_contracts::workbench::WorkbenchError::CapabilityUnavailable)?;
                     if !window.is_open() || window.is_key_down(minifb::Key::Escape) {
                         return Err(nai_contracts::workbench::WorkbenchError::Cancelled);
                     }
@@ -190,9 +191,7 @@ fn play_script(
                 let forwarder = observer
                     .zip(encoder.as_deref_mut())
                     .map(|(observer, encoder)| {
-                        scope.spawn(move || {
-                            crate::obs::encoder::forward_segment(observer, encoder)
-                        })
+                        scope.spawn(move || crate::obs::encoder::forward_segment(observer, encoder))
                     });
                 let playback = session.play_source(
                     source,

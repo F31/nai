@@ -98,7 +98,13 @@ fn workbench_checks(root: &Path) -> Result<(), String> {
     run(root, &["test", "-p", "nai-composer", "--locked"])?;
     run(
         root,
-        &["test", "-p", "nai-foundation-sqlite", "workbench_store", "--locked"],
+        &[
+            "test",
+            "-p",
+            "nai-foundation-sqlite",
+            "workbench_store",
+            "--locked",
+        ],
     )?;
     // Real Windows credential-store and audio-device tests cannot share one
     // test-binary batch: concurrent batches make different tests fail with

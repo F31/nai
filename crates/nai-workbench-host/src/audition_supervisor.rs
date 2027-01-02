@@ -306,9 +306,9 @@ fn is_voice_check_line(line: &str) -> bool {
     };
     id.chars().all(|c| c.is_ascii_digit())
         && !rest.is_empty()
-        && rest.chars().all(|c| {
-            c.is_ascii_alphanumeric() || matches!(c, '_' | '=' | '(' | ')' | ' ' | ':')
-        })
+        && rest
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '=' | '(' | ')' | ' ' | ':'))
 }
 
 fn forward_diagnostics(input: impl std::io::BufRead, mut out: impl Write) {

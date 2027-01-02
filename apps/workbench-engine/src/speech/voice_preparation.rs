@@ -60,9 +60,12 @@ pub fn prepare_with(
     // sentence-verified rule (the clip must hold the sentence) stays.
     let (summary, _) = crate::speech::tts::verified(text, &operation, |operation| {
         *attempts += 1;
-        discard(config, text, operation.clone(), |config, text, op, accept| {
-            synth(config, text, op, accept)
-        })
+        discard(
+            config,
+            text,
+            operation.clone(),
+            |config, text, op, accept| synth(config, text, op, accept),
+        )
     })?;
     Ok(summary)
 }

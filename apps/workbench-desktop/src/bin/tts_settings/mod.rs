@@ -103,9 +103,7 @@ impl Catalog {
     /// profile; voice presets are model-scoped in the server config.
     pub fn active_audiocpp_model(&self) -> Option<String> {
         match &self.active()?.provider {
-            Some(ProviderSpec::Audiocpp(voice)) => {
-                Some(voice.model.clone())
-            }
+            Some(ProviderSpec::Audiocpp(voice)) => Some(voice.model.clone()),
             _ => None,
         }
     }
@@ -146,10 +144,7 @@ impl Draft {
     }
 }
 
-pub fn staged(
-    dir: &Path,
-    value: &impl Serialize,
-) -> Result<tempfile::NamedTempFile, &'static str> {
+pub fn staged(dir: &Path, value: &impl Serialize) -> Result<tempfile::NamedTempFile, &'static str> {
     let io = "TTS_CONFIG_IO";
     let mut temporary = tempfile::NamedTempFile::new_in(dir).map_err(|_| io)?;
     serde_json::to_writer(&mut temporary, value).map_err(|_| io)?;
@@ -182,7 +177,10 @@ mod tests {
             "endpoint": "http://127.0.0.1:50000/v1"
         }))
         .unwrap();
-        assert_eq!(incomplete.list_voices().unwrap_err(), "TTS_CONFIG_INCOMPLETE");
+        assert_eq!(
+            incomplete.list_voices().unwrap_err(),
+            "TTS_CONFIG_INCOMPLETE"
+        );
         // Nothing listens on the discard port: the probe must fail honestly,
         // never fabricate a voice list.
         let audiocpp: Draft = serde_json::from_value(serde_json::json!({
@@ -190,7 +188,10 @@ mod tests {
             "provider": {"audiocpp": {"model": "cosyvoice3", "voice": "", "language": "chinese"}}
         }))
         .unwrap();
-        assert_eq!(audiocpp.list_voices().unwrap_err(), "TTS_AUDIOCPP_CHECK_FAILED");
+        assert_eq!(
+            audiocpp.list_voices().unwrap_err(),
+            "TTS_AUDIOCPP_CHECK_FAILED"
+        );
         let qwen: Draft = serde_json::from_value(serde_json::json!({
             "endpoint": "http://127.0.0.1:9/v1",
             "provider": {"qwen": {"model": "qwen3-tts", "voice": "vivian", "language": "chinese"}}
@@ -235,7 +236,10 @@ mod tests {
             Some(ProviderSpec::Audiocpp(_))
         ));
         let local = catalog.active().unwrap();
-        assert_eq!(local.session_config(false).unwrap(), local.config().unwrap());
+        assert_eq!(
+            local.session_config(false).unwrap(),
+            local.config().unwrap()
+        );
         let voice = local.session_config(true).unwrap();
         assert_eq!(voice["max_samples"], 480000);
         assert_eq!(voice["lookahead"]["max_sentence_samples"], 240000);
@@ -256,7 +260,10 @@ mod tests {
             Some(ProviderSpec::Qwen(_))
         ));
         let hosted = reopened.active().unwrap();
-        assert_eq!(hosted.session_config(true).unwrap(), hosted.config().unwrap());
+        assert_eq!(
+            hosted.session_config(true).unwrap(),
+            hosted.config().unwrap()
+        );
         assert_eq!(reopened.models.len(), 2);
     }
 }

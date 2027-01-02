@@ -5,8 +5,7 @@
 
 use crate::workbench_store::{DataRoot, WorkbenchSetting};
 use nai_studio::{
-    narrative_library::LibraryStore,
-    seven_domain_memory::MemoryStore as SevenDomainMemoryStore,
+    narrative_library::LibraryStore, seven_domain_memory::MemoryStore as SevenDomainMemoryStore,
     storytelling_skill::StoryStore,
 };
 use std::path::PathBuf;

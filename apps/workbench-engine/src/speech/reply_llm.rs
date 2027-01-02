@@ -191,7 +191,11 @@ mod tests {
         let mut config: Config = serde_json::from_value(value).unwrap();
         for accepted in [256, 1024, 2048, 4096] {
             config.max_output_tokens = accepted;
-            assert_eq!(config.validate(), Ok(()), "budget {accepted} must match the live-session schema");
+            assert_eq!(
+                config.validate(),
+                Ok(()),
+                "budget {accepted} must match the live-session schema"
+            );
         }
         for rejected in [0, 255, 4097] {
             config.max_output_tokens = rejected;

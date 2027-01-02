@@ -744,48 +744,47 @@ fn run_source(
                     .ok();
                 send(Event::Data(data.to_vec()))
             };
-            let result = match input {
-                SourceInput::External(source, _) => {
-                    source
-                        .consume(&mut push)
-                        .map(|samples| crate::speech::narration::Production {
+            let result =
+                match input {
+                    SourceInput::External(source, _) => source.consume(&mut push).map(|samples| {
+                        crate::speech::narration::Production {
                             samples,
                             transport_eof_at: Instant::now(),
                             sentences: 1,
                             overlap_prefetches: 0,
                             model_calls: 0,
-                        })
-                }
-                SourceInput::Narration(config, plan) => crate::speech::narration::produce(
-                    config,
-                    plan,
-                    worker_op.clone(),
-                    source_played,
-                    &mut push,
-                ),
-                SourceInput::Prepared(bytes, _, ready) => (|| {
-                    if let Some(ready) = ready {
-                        loop {
-                            worker_op.check()?;
-                            match ready.recv_timeout(Duration::from_millis(10)) {
-                                Ok(()) => break,
-                                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                                Err(_) => return Err(Error::Cancelled),
+                        }
+                    }),
+                    SourceInput::Narration(config, plan) => crate::speech::narration::produce(
+                        config,
+                        plan,
+                        worker_op.clone(),
+                        source_played,
+                        &mut push,
+                    ),
+                    SourceInput::Prepared(bytes, _, ready) => (|| {
+                        if let Some(ready) = ready {
+                            loop {
+                                worker_op.check()?;
+                                match ready.recv_timeout(Duration::from_millis(10)) {
+                                    Ok(()) => break,
+                                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                                    Err(_) => return Err(Error::Cancelled),
+                                }
                             }
                         }
-                    }
-                    for part in bytes.chunks(9600) {
-                        push(part)?;
-                    }
-                    Ok(crate::speech::narration::Production {
-                        samples: (bytes.len() / 2) as u64,
-                        transport_eof_at: Instant::now(),
-                        sentences: 1,
-                        overlap_prefetches: 0,
-                        model_calls: 0,
-                    })
-                })(),
-            };
+                        for part in bytes.chunks(9600) {
+                            push(part)?;
+                        }
+                        Ok(crate::speech::narration::Production {
+                            samples: (bytes.len() / 2) as u64,
+                            transport_eof_at: Instant::now(),
+                            sentences: 1,
+                            overlap_prefetches: 0,
+                            model_calls: 0,
+                        })
+                    })(),
+                };
             if let Ok(summary) = &result {
                 // Keep the transport metric distinct from the later completion receipt.
                 eof.store(

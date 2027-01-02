@@ -882,21 +882,22 @@ mod tests {
     fn persisted_rollback_restores_previous_commit_and_keeps_facts_across_reopen() {
         let mut mem = memory();
         let u1 = subject("uid-1");
-        let write_entry = |mem: &mut SevenDomainMemory<MemoryMemoryStore>, key: &str, content: &str| {
-            mem.remember(
-                write(
-                    MemoryDomain::Program,
-                    u1.clone(),
-                    key,
-                    "operator:rollback-drill",
-                    MemoryScope::Summary,
-                    content,
-                    None,
-                ),
-                100,
-            )
-            .unwrap();
-        };
+        let write_entry =
+            |mem: &mut SevenDomainMemory<MemoryMemoryStore>, key: &str, content: &str| {
+                mem.remember(
+                    write(
+                        MemoryDomain::Program,
+                        u1.clone(),
+                        key,
+                        "operator:rollback-drill",
+                        MemoryScope::Summary,
+                        content,
+                        None,
+                    ),
+                    100,
+                )
+                .unwrap();
+            };
         write_entry(&mut mem, "base", "基线条目");
         write_entry(&mut mem, "added", "追加条目");
         mem.record_played_fact(fact(u1.clone(), 2, "回滚前事实"), 110)
@@ -909,21 +910,40 @@ mod tests {
         assert_eq!(rolled.entries.len(), 2);
         assert_eq!(rolled.played_fact_count, 1);
         assert_eq!(rolled.prefetch_epoch, epoch_before_scratch);
-        assert!(!rolled.entries.iter().any(|entry| entry.logical_key == "scratch"));
-        assert!(rolled.entries.iter().any(|entry| entry.logical_key == "base"));
-        assert!(rolled.entries.iter().any(|entry| entry.logical_key == "added"));
+        assert!(
+            !rolled
+                .entries
+                .iter()
+                .any(|entry| entry.logical_key == "scratch")
+        );
+        assert!(
+            rolled
+                .entries
+                .iter()
+                .any(|entry| entry.logical_key == "base")
+        );
+        assert!(
+            rolled
+                .entries
+                .iter()
+                .any(|entry| entry.logical_key == "added")
+        );
 
         // 重新打开（等价于真实宿主每次命令/重启后的新实例）后仍可回滚并保留新事实。
         let persisted = mem.store.value.clone();
-        let mut reopened =
-            SevenDomainMemory::open(MemoryMemoryStore { value: persisted }).unwrap();
+        let mut reopened = SevenDomainMemory::open(MemoryMemoryStore { value: persisted }).unwrap();
         reopened
             .record_played_fact(fact(u1.clone(), 3, "重开后事实"), 120)
             .unwrap();
         let rolled_again = reopened.rollback().unwrap();
         assert_eq!(rolled_again.entries.len(), 2);
         assert_eq!(rolled_again.played_fact_count, 2);
-        assert!(!rolled_again.entries.iter().any(|entry| entry.logical_key == "scratch"));
+        assert!(
+            !rolled_again
+                .entries
+                .iter()
+                .any(|entry| entry.logical_key == "scratch")
+        );
     }
 
     #[test]

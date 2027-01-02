@@ -2,13 +2,14 @@ use super::*;
 
 use nai_studio::live_director::DirectorPolicy;
 
-
-
 #[test]
 fn avatar_requires_prepared_round_and_binds_review_to_request() {
     let mut view = Event {
-        busy: true, epoch: 4, request_sequence: 9,
-        code: "PLAYING_PREPARED".into(), ..Default::default()
+        busy: true,
+        epoch: 4,
+        request_sequence: 9,
+        code: "PLAYING_PREPARED".into(),
+        ..Default::default()
     };
     assert!(AvatarBinding::capture(3, &view).is_none());
     view.content_prepared = true;
@@ -16,31 +17,37 @@ fn avatar_requires_prepared_round_and_binds_review_to_request() {
     let mut inbox = LiveInbox {
         avatar_round: Some(3),
         avatar_binding: AvatarBinding::capture(3, &view),
-        smart_review: true, auto_speak: true, mixed: true, conversation: true,
+        smart_review: true,
+        auto_speak: true,
+        mixed: true,
+        conversation: true,
         ..Default::default()
     };
     let now = std::time::Instant::now();
-    inbox.enqueue_smart_review(LiveReview {
-        review_window: None,
-        id: 1,
-        comment_id: 1,
-        revision: 1,
-        answer: "答复".into(),
-        event: danmaku_bridge::Comment::pending(1),
-        round: 0,
-        epoch: 0,
-        request_sequence: 0,
-        voice_only: true,
-        semantic_question: None,
-        origin: ReplyOrigin::Faq,
-        conversation: false,
-        gift: false,
-        welcome: false,
-        follow: false,
-        like: false,
-        social_members: Vec::new(),
-        smart_managed: true,
-    }, now);
+    inbox.enqueue_smart_review(
+        LiveReview {
+            review_window: None,
+            id: 1,
+            comment_id: 1,
+            revision: 1,
+            answer: "答复".into(),
+            event: danmaku_bridge::Comment::pending(1),
+            round: 0,
+            epoch: 0,
+            request_sequence: 0,
+            voice_only: true,
+            semantic_question: None,
+            origin: ReplyOrigin::Faq,
+            conversation: false,
+            gift: false,
+            welcome: false,
+            follow: false,
+            like: false,
+            social_members: Vec::new(),
+            smart_managed: true,
+        },
+        now,
+    );
     let review = inbox.reviews.current().unwrap();
     assert!(!review.voice_only && review.matches(1, 4, 9, 3, now));
     assert!(!review.matches(1, 4, 10, 3, now));
@@ -88,7 +95,7 @@ fn review_wait_pumps_before_completion_and_stops_without_extra_dispatch() {
 
 #[test]
 fn timing_keeps_child_offsets_unknown_and_queue_separate() {
-    use std::time::{Instant, Duration};
+    use std::time::{Duration, Instant};
     let at = Instant::now();
     let ms = Duration::from_millis;
     let t = ReplyTiming::new(7, Some(at), (at + ms(10), at + ms(110)), at + ms(135));
@@ -110,11 +117,18 @@ fn review_spacing_only_accelerates_an_idle_burst() {
 fn voice_results_require_completion_and_preserve_source() {
     use ReplyOrigin::*;
     for (origin, expected) in [
-        (Faq, "answered"), (Model, "model_answered"),
-        (HumanFallback, "human_fallback"), (ModelFallback, "model_fallback"),
-        (Thanks, "thanked"), (Welcome, "welcomed"),
+        (Faq, "answered"),
+        (Model, "model_answered"),
+        (HumanFallback, "human_fallback"),
+        (ModelFallback, "model_fallback"),
+        (Thanks, "thanked"),
+        (Welcome, "welcomed"),
     ] {
-        let mut receipt = LiveVoiceView { busy: false, completed: true, code: "COMPLETED".into() };
+        let mut receipt = LiveVoiceView {
+            busy: false,
+            completed: true,
+            code: "COMPLETED".into(),
+        };
         assert_eq!(origin.result(&receipt), expected);
         receipt.completed = false;
         assert_eq!(origin.result(&receipt), "playback_failed");
@@ -125,7 +139,6 @@ fn voice_results_require_completion_and_preserve_source() {
     }
 }
 
-
 #[test]
 #[ignore = "one real configured LLM call; requires explicit acceptance data root"]
 fn configured_chat_decision_once() {
@@ -134,8 +147,16 @@ fn configured_chat_decision_once() {
     let config = active_text_model(&data).unwrap().expect("configured model");
     let op = nai_runtime_core::foundation::Operation::model_task(15000).unwrap();
     let decision = semantic::chat(
-        config, "早安，主播".into(), vec![], String::new(), String::new(), None, op, None,
-    ).unwrap();
+        config,
+        "早安，主播".into(),
+        vec![],
+        String::new(),
+        String::new(),
+        None,
+        op,
+        None,
+    )
+    .unwrap();
     assert!(matches!(decision, semantic::ChatDecision::Reply { .. }));
 }
 
@@ -147,10 +168,23 @@ fn configured_business_reference_once() {
     let config = active_text_model(&data).unwrap().expect("configured model");
     let op = nai_runtime_core::foundation::Operation::model_task(15000).unwrap();
     let decision = semantic::chat(
-        config, "请问订单发出后怎么查看快递进度？".into(), vec![], String::new(), String::new(),
-        Some(vec!["如何选择衣服尺码？".into(), "发货后如何查询订单物流？".into()]), op, None,
-    ).unwrap();
-    assert!(matches!(decision, semantic::ChatDecision::Business { id: Some(1) }));
+        config,
+        "请问订单发出后怎么查看快递进度？".into(),
+        vec![],
+        String::new(),
+        String::new(),
+        Some(vec![
+            "如何选择衣服尺码？".into(),
+            "发货后如何查询订单物流？".into(),
+        ]),
+        op,
+        None,
+    )
+    .unwrap();
+    assert!(matches!(
+        decision,
+        semantic::ChatDecision::Business { id: Some(1) }
+    ));
 }
 
 #[test]
@@ -203,7 +237,9 @@ fn inbox_notification_coalesces_and_recovers_from_send_failure() {
     clock.notify(|| true);
     assert!(clock.pending.load(std::sync::atomic::Ordering::Acquire));
     clock.notify(|| panic!("duplicate signal while view suspended"));
-    clock.pending.store(false, std::sync::atomic::Ordering::Release);
+    clock
+        .pending
+        .store(false, std::sync::atomic::Ordering::Release);
     clock.notify(|| true);
     assert!(clock.pending.load(std::sync::atomic::Ordering::Acquire));
 }
@@ -230,7 +266,10 @@ fn safety_mute_and_takeover_are_independent_and_revoke_active_permit() {
     use super::*;
     let mut inbox = LiveInbox::default();
     let request = request_director_permit(&mut inbox, DirectorTask::Reply, false).unwrap();
-    let permit = inbox.director.commit_grant(director_now(), request).unwrap();
+    let permit = inbox
+        .director
+        .commit_grant(director_now(), request)
+        .unwrap();
     assert_eq!(
         inbox.director.active_permit().map(|active| active.id),
         Some(permit.id)
@@ -261,7 +300,10 @@ fn safety_resume_releases_both_latches_without_fabricating_a_permit() {
     // Narration avoids reply-spacing throttling so the post-resume grant check
     // isolates the safety latches only.
     let request = request_director_permit(&mut inbox, DirectorTask::Narration, false).unwrap();
-    let permit = inbox.director.commit_grant(director_now(), request).unwrap();
+    let permit = inbox
+        .director
+        .commit_grant(director_now(), request)
+        .unwrap();
 
     let receipt = inbox.apply_safety(LiveSafetyAction::Mute);
     assert_eq!((receipt.muted, receipt.takeover), (true, false));
@@ -277,7 +319,10 @@ fn safety_resume_releases_both_latches_without_fabricating_a_permit() {
     assert_eq!((receipt.muted, receipt.takeover), (false, false));
     assert!(inbox.director.active_permit().is_none());
     assert!(inbox.director.can_grant(director_now(), request).is_ok());
-    let resumed = inbox.director.commit_grant(director_now(), request).unwrap();
+    let resumed = inbox
+        .director
+        .commit_grant(director_now(), request)
+        .unwrap();
     assert_ne!(resumed.id, permit.id);
 
     // Resume is idempotent and never re-arms auto-speak or automatic voice.
@@ -390,12 +435,24 @@ fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
 
     {
         let mut inbox = live.live_inbox.lock().unwrap();
-        inbox.save_conversation_preferences(&live, ConversationPreferences {
-            remember_gifters: true,
-            ..ConversationPreferences::default()
-        }).unwrap();
+        inbox
+            .save_conversation_preferences(
+                &live,
+                ConversationPreferences {
+                    remember_gifters: true,
+                    ..ConversationPreferences::default()
+                },
+            )
+            .unwrap();
         inbox.refresh_gift_memory(&live).unwrap();
-        assert!(live.data.as_ref().unwrap().workbench_setting(WorkbenchSetting::ViewerGiftMemory).unwrap().is_none());
+        assert!(
+            live.data
+                .as_ref()
+                .unwrap()
+                .workbench_setting(WorkbenchSetting::ViewerGiftMemory)
+                .unwrap()
+                .is_none()
+        );
     }
     event["generation"] = 1.into();
     event["event_id"] = "gift-after-opt-in".into();
@@ -404,9 +461,14 @@ fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
         let mut inbox = live.live_inbox.lock().unwrap();
         inbox.refresh_gift_memory(&live).unwrap();
         let data = DataRoot::open(root.path()).unwrap();
-        let stored = data.workbench_setting(WorkbenchSetting::ViewerGiftMemory).unwrap().unwrap();
+        let stored = data
+            .workbench_setting(WorkbenchSetting::ViewerGiftMemory)
+            .unwrap()
+            .unwrap();
         let body = stored.to_string();
-        assert!(!body.contains("same-viewer") && !body.contains("小心心") && !body.contains("room1"));
+        assert!(
+            !body.contains("same-viewer") && !body.contains("小心心") && !body.contains("room1")
+        );
         let memory: viewer_memory::GiftMemory = serde_json::from_value(stored).unwrap();
         let now = viewer_memory::wall_time_ms().unwrap();
         assert!(memory.active(&viewer_memory::viewer_key("room1", "same-viewer"), now));
@@ -428,35 +490,56 @@ fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
     assert!(gift_review.gift);
     assert!(gift_review.answer.contains("小心心"));
     assert!(live_inbox_action(&live, LiveInboxAction::PreviewGift, Some(gift_id), None).is_err());
-    let enabled_gifts = live_inbox_action(&live, LiveInboxAction::EnableAutoGifts, None, None).unwrap();
+    let enabled_gifts =
+        live_inbox_action(&live, LiveInboxAction::EnableAutoGifts, None, None).unwrap();
     assert!(enabled_gifts.auto_gifts);
-    assert!(!advance_auto_social(&live), "must leave the manual gift candidate untouched");
-    let disabled_gifts = live_inbox_action(&live, LiveInboxAction::DisableAutoGifts, None, None).unwrap();
+    assert!(
+        !advance_auto_social(&live),
+        "must leave the manual gift candidate untouched"
+    );
+    let disabled_gifts =
+        live_inbox_action(&live, LiveInboxAction::DisableAutoGifts, None, None).unwrap();
     assert!(!disabled_gifts.auto_gifts && disabled_gifts.review.is_some());
     live.live_inbox.lock().unwrap().reviews.clear();
     let join_id = connected.comments[1].event.id;
-    let welcome = live_inbox_action(&live, LiveInboxAction::PreviewWelcome, Some(join_id), None).unwrap();
-    assert!(welcome.review.as_ref().is_some_and(|review| review.welcome && review.answer.contains("示例")));
-    let enabled_welcome = live_inbox_action(&live, LiveInboxAction::EnableAutoWelcome, None, None).unwrap();
+    let welcome =
+        live_inbox_action(&live, LiveInboxAction::PreviewWelcome, Some(join_id), None).unwrap();
+    assert!(
+        welcome
+            .review
+            .as_ref()
+            .is_some_and(|review| review.welcome && review.answer.contains("示例"))
+    );
+    let enabled_welcome =
+        live_inbox_action(&live, LiveInboxAction::EnableAutoWelcome, None, None).unwrap();
     assert!(enabled_welcome.auto_welcome && !enabled_welcome.auto_gifts);
     assert!(!advance_auto_social(&live));
     live_inbox_action(&live, LiveInboxAction::DisableAutoWelcome, None, None).unwrap();
-    let enabled_follow = live_inbox_action(&live, LiveInboxAction::EnableAutoFollow, None, None).unwrap();
+    let enabled_follow =
+        live_inbox_action(&live, LiveInboxAction::EnableAutoFollow, None, None).unwrap();
     assert!(enabled_follow.auto_follow && !enabled_follow.auto_like);
-    let enabled_likes = live_inbox_action(&live, LiveInboxAction::EnableAutoLikes, None, None).unwrap();
+    let enabled_likes =
+        live_inbox_action(&live, LiveInboxAction::EnableAutoLikes, None, None).unwrap();
     assert!(enabled_likes.auto_like && enabled_likes.auto_follow);
-    let disabled_follow = live_inbox_action(&live, LiveInboxAction::DisableAutoFollow, None, None).unwrap();
+    let disabled_follow =
+        live_inbox_action(&live, LiveInboxAction::DisableAutoFollow, None, None).unwrap();
     assert!(!disabled_follow.auto_follow && disabled_follow.auto_like);
     live_inbox_action(&live, LiveInboxAction::DisableAutoLikes, None, None).unwrap();
     live.live_inbox.lock().unwrap().reviews.clear();
     let enabled = live_inbox_action(&live, LiveInboxAction::EnableSmart, None, None).unwrap();
     assert!(enabled.smart_review && !enabled.auto_speak);
     let snapshot = live_inbox_action(&live, LiveInboxAction::Tick, None, None).unwrap();
-    assert!(snapshot.review.is_none(), "snapshot must not run a decision");
+    assert!(
+        snapshot.review.is_none(),
+        "snapshot must not run a decision"
+    );
     tauri::async_runtime::block_on(advance_inbox(&live));
     let reviewed = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
     assert_eq!(reviewed.review.as_ref().unwrap().answer, "测试答复");
-    assert_eq!(serde_json::to_value(&reviewed.comments).unwrap()[0]["state"], "candidate");
+    assert_eq!(
+        serde_json::to_value(&reviewed.comments).unwrap()[0]["state"],
+        "candidate"
+    );
     assert!(reviewed.voice.is_none());
     assert!(reviewed.review.as_ref().unwrap().review_window.is_some());
     pump_ready_voice(&live);
@@ -475,8 +558,18 @@ fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
     let reviewed = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
     assert_eq!(reviewed.queued_reviews, 1);
     assert_eq!(reviewed.review.as_ref().unwrap().answer, "测试答复");
-    assert_eq!(serde_json::to_value(&reviewed.comments).unwrap()[3]["state"], "queued_review");
-    live.live_inbox.lock().unwrap().reviews.current_mut().unwrap().event.expires = std::time::Instant::now();
+    assert_eq!(
+        serde_json::to_value(&reviewed.comments).unwrap()[3]["state"],
+        "queued_review"
+    );
+    live.live_inbox
+        .lock()
+        .unwrap()
+        .reviews
+        .current_mut()
+        .unwrap()
+        .event
+        .expires = std::time::Instant::now();
     let promoted = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
     assert_eq!(promoted.queued_reviews, 0);
     assert_eq!(promoted.review.as_ref().unwrap().answer, "第二条答复");
@@ -517,7 +610,8 @@ fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
         live_action(&live, |_| panic!("AV callback must not run")),
         Err("LIVE_VOICE_ACTIVE".into())
     );
-    live.controller.lock().unwrap().as_mut().unwrap().faq = Ok(confirmed_faq::ConfirmedFaq::default());
+    live.controller.lock().unwrap().as_mut().unwrap().faq =
+        Ok(confirmed_faq::ConfirmedFaq::default());
     let chat = live_inbox_action(&live, LiveInboxAction::StartChat, None, None).unwrap();
     assert!(chat.conversation && chat.voice_mode && chat.listening);
     assert!(chat.review.is_none() && chat.comments.is_empty());
@@ -525,11 +619,18 @@ fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
     live.controller.lock().unwrap().as_mut().unwrap().faq = confirmed_faq::load(&faq_path);
     let mixed = live_inbox_action(&live, LiveInboxAction::StartMixed, None, None).unwrap();
     assert!(mixed.mixed && mixed.conversation && mixed.voice_mode && !mixed.auto_speak);
-    assert_eq!(send(r#"{"platform":"抖音","content":"直播页样例"}"#)["queued"], true);
+    assert_eq!(
+        send(r#"{"platform":"抖音","content":"直播页样例"}"#)["queued"],
+        true
+    );
     live_inbox_action(&live, LiveInboxAction::EnableSmart, None, None).unwrap();
     tauri::async_runtime::block_on(advance_smart_review(&live));
     let mixed = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
-    assert!(mixed.review.is_some_and(|candidate| !candidate.conversation && candidate.answer == "测试答复"));
+    assert!(
+        mixed
+            .review
+            .is_some_and(|candidate| !candidate.conversation && candidate.answer == "测试答复")
+    );
     for index in 0..=DirectorPolicy::DEFAULT.spoken_queue_limit {
         let comment = serde_json::json!({
             "platform": "抖音", "content": "直播页样例", "uid": format!("queue-{index}"),
@@ -540,17 +641,34 @@ fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
     }
     let full = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
     assert!(full.review_queue_full);
-    assert_eq!(full.queued_reviews, DirectorPolicy::DEFAULT.spoken_queue_limit);
+    assert_eq!(
+        full.queued_reviews,
+        DirectorPolicy::DEFAULT.spoken_queue_limit
+    );
     let rows = serde_json::to_value(&full.comments).unwrap();
     assert_eq!(rows.as_array().unwrap().last().unwrap()["state"], "pending");
-    live.live_inbox.lock().unwrap().reviews.current_mut().unwrap().event.expires = std::time::Instant::now();
+    live.live_inbox
+        .lock()
+        .unwrap()
+        .reviews
+        .current_mut()
+        .unwrap()
+        .event
+        .expires = std::time::Instant::now();
     let freed = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
     assert!(!freed.review_queue_full);
-    assert_eq!(freed.queued_reviews, DirectorPolicy::DEFAULT.spoken_queue_limit - 1);
+    assert_eq!(
+        freed.queued_reviews,
+        DirectorPolicy::DEFAULT.spoken_queue_limit - 1
+    );
     assert_eq!(freed.review.unwrap().comment_id, full.comments[1].event.id);
     live.live_inbox.lock().unwrap().last_smart_review = None;
     tauri::async_runtime::block_on(advance_smart_review(&live));
-    assert!(live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap().review_queue_full);
+    assert!(
+        live_inbox_action(&live, LiveInboxAction::Status, None, None)
+            .unwrap()
+            .review_queue_full
+    );
     let stopped = live_inbox_action(&live, LiveInboxAction::Stop, None, None).unwrap();
     assert!(
         !stopped.listening
@@ -564,24 +682,36 @@ fn live_inbox_receives_stops_and_excludes_private_rehearsal() {
         let mut inbox = live.live_inbox.lock().unwrap();
         inbox.conversation = true;
         inbox.smart_review = true;
-        inbox.save_conversation_preferences(&live, ConversationPreferences {
-            mode: ConversationMode::Mixed,
-            persona: "  简洁友好  ".into(),
-            remember_gifters: false,
-            ..ConversationPreferences::default()
-        }).unwrap();
+        inbox
+            .save_conversation_preferences(
+                &live,
+                ConversationPreferences {
+                    mode: ConversationMode::Mixed,
+                    persona: "  简洁友好  ".into(),
+                    remember_gifters: false,
+                    ..ConversationPreferences::default()
+                },
+            )
+            .unwrap();
         assert!(!inbox.smart_review);
         let mut reopened = LiveInbox::default();
         reopened.load_conversation_preferences(&live).unwrap();
         let prefs = reopened.conversation_preferences.unwrap();
         assert!(matches!(prefs.mode, ConversationMode::Mixed));
         assert_eq!(prefs.persona, "简洁友好");
-        assert!(inbox.save_conversation_preferences(&live, ConversationPreferences {
-            mode: ConversationMode::Business,
-            persona: "字".repeat(241),
-            remember_gifters: false,
-            ..ConversationPreferences::default()
-        }).is_err());
+        assert!(
+            inbox
+                .save_conversation_preferences(
+                    &live,
+                    ConversationPreferences {
+                        mode: ConversationMode::Business,
+                        persona: "字".repeat(241),
+                        remember_gifters: false,
+                        ..ConversationPreferences::default()
+                    }
+                )
+                .is_err()
+        );
         inbox.close();
     }
     live.trial.lock().unwrap().enter().unwrap();
@@ -618,8 +748,16 @@ fn status_ignores_a_held_trial_lock_while_listening_changes_wait() {
     // read/stop paths that never consult the rehearsal state.
     let status = live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap();
     assert!(!status.listening);
-    assert!(!live_inbox_action(&live, LiveInboxAction::Tick, None, None).unwrap().listening);
-    assert!(!live_inbox_action(&live, LiveInboxAction::Stop, None, None).unwrap().listening);
+    assert!(
+        !live_inbox_action(&live, LiveInboxAction::Tick, None, None)
+            .unwrap()
+            .listening
+    );
+    assert!(
+        !live_inbox_action(&live, LiveInboxAction::Stop, None, None)
+            .unwrap()
+            .listening
+    );
     // Actions that consult the rehearsal stay serialized with it.
     for action in [
         LiveInboxAction::Start,
@@ -672,7 +810,11 @@ fn enable_smart_reports_trial_active_inside_trial() {
             "expected TRIAL_ACTIVE for {label} while rehearsal is open"
         );
     }
-    assert!(!live_inbox_action(&live, LiveInboxAction::Status, None, None).unwrap().listening);
+    assert!(
+        !live_inbox_action(&live, LiveInboxAction::Status, None, None)
+            .unwrap()
+            .listening
+    );
 }
 
 #[test]
@@ -753,9 +895,15 @@ fn begin_audio_validates_text_and_excludes_busy_sessions() {
         drill: Mutex::default(),
         recording: Mutex::default(),
     };
-    assert_eq!(begin_audio_live(&live, "  ".into()), Err("TEXT_INVALID".into()));
+    assert_eq!(
+        begin_audio_live(&live, "  ".into()),
+        Err("TEXT_INVALID".into())
+    );
     let oversized = "字".repeat(1025);
-    assert_eq!(begin_audio_live(&live, oversized), Err("TEXT_INVALID".into()));
+    assert_eq!(
+        begin_audio_live(&live, oversized),
+        Err("TEXT_INVALID".into())
+    );
     assert_eq!(
         begin_audio_live(&live, "大家好。".into()),
         Err("CONFIG_REQUIRED".into())
@@ -819,7 +967,10 @@ fn program_start_entry_guard_does_not_mask_library_state_with_voice_active() {
     assert_eq!(narration_available(&live), Err("LIVE_VOICE_ACTIVE".into()));
     // `begin_program_live` must reach library resolution: the entry guard does
     // not mask library state with LIVE_VOICE_ACTIVE (next stop: CONFIG_REQUIRED).
-    assert_eq!(narration_entry_available(&live), Err("CONFIG_REQUIRED".into()));
+    assert_eq!(
+        narration_entry_available(&live),
+        Err("CONFIG_REQUIRED".into())
+    );
     assert_eq!(begin_program_live(&live), Err("CONFIG_REQUIRED".into()));
     // Trial occupancy remains the first rejection even when the slot is busy.
     live.trial.lock().unwrap().enter().unwrap();
@@ -830,7 +981,10 @@ fn program_start_entry_guard_does_not_mask_library_state_with_voice_active() {
 fn conversation_defaults_are_mixed_and_auto_fallback() {
     let prefs = ConversationPreferences::default();
     assert!(matches!(prefs.mode, ConversationMode::Mixed));
-    assert!(prefs.speak_refusal, "LLM failures must speak a fallback by default");
+    assert!(
+        prefs.speak_refusal,
+        "LLM failures must speak a fallback by default"
+    );
     let legacy: ConversationPreferences = serde_json::from_str("{}").unwrap();
     assert!(matches!(legacy.mode, ConversationMode::Mixed));
     assert!(legacy.speak_refusal);
@@ -838,9 +992,7 @@ fn conversation_defaults_are_mixed_and_auto_fallback() {
 
 #[test]
 fn llm_failure_stages_refusal_candidate_instead_of_needs_human() {
-    let bridge = danmaku_bridge::Bridge::test_bridge(vec![
-        danmaku_bridge::Comment::pending(9),
-    ]);
+    let bridge = danmaku_bridge::Bridge::test_bridge(vec![danmaku_bridge::Comment::pending(9)]);
     let mut inbox = LiveInbox {
         bridge: Some(bridge),
         conversation_preferences: Some(ConversationPreferences::default()),
@@ -877,19 +1029,54 @@ fn reply_rules_validate_bounds_and_guard_output() {
     }
     .normalize()
     .unwrap();
-    assert_eq!(blocked.blocked_words, vec!["加微信".to_owned(), "刷单".to_owned()]);
+    assert_eq!(
+        blocked.blocked_words,
+        vec!["加微信".to_owned(), "刷单".to_owned()]
+    );
     assert!(!blocked.reply_permitted("请加微信有优惠"));
     assert!(blocked.blocks("私聊加微信"));
     assert!(!blocked.blocks("正常使用"));
 
-    assert!(ConversationPreferences { max_reply_chars: Some(97), ..Default::default() }.normalize().is_err());
-    assert!(ConversationPreferences { max_reply_chars: Some(15), ..Default::default() }.normalize().is_err());
-    assert!(ConversationPreferences { rules: "字".repeat(481), ..Default::default() }.normalize().is_err());
-    assert!(ConversationPreferences { refusal: "字".repeat(97), ..Default::default() }.normalize().is_err());
-    assert!(ConversationPreferences {
-        blocked_words: vec!["词".repeat(33)],
-        ..Default::default()
-    }.normalize().is_err());
+    assert!(
+        ConversationPreferences {
+            max_reply_chars: Some(97),
+            ..Default::default()
+        }
+        .normalize()
+        .is_err()
+    );
+    assert!(
+        ConversationPreferences {
+            max_reply_chars: Some(15),
+            ..Default::default()
+        }
+        .normalize()
+        .is_err()
+    );
+    assert!(
+        ConversationPreferences {
+            rules: "字".repeat(481),
+            ..Default::default()
+        }
+        .normalize()
+        .is_err()
+    );
+    assert!(
+        ConversationPreferences {
+            refusal: "字".repeat(97),
+            ..Default::default()
+        }
+        .normalize()
+        .is_err()
+    );
+    assert!(
+        ConversationPreferences {
+            blocked_words: vec!["词".repeat(33)],
+            ..Default::default()
+        }
+        .normalize()
+        .is_err()
+    );
     let custom = ConversationPreferences {
         refusal: "稍后请主播解答。".into(),
         speak_refusal: true,
@@ -966,23 +1153,38 @@ fn policy_revisions_reject_stale_writes_and_persist() {
         inbox.apply_gift_policy(&live, policy.clone(), None),
         Err("POLICY_REVISION_REQUIRED".into())
     );
-    assert_eq!(inbox.apply_gift_policy(&live, policy.clone(), Some(0)), Ok(0));
+    assert_eq!(
+        inbox.apply_gift_policy(&live, policy.clone(), Some(0)),
+        Ok(0)
+    );
     let changed: gift_thanks::Policy = serde_json::from_value(serde_json::json!({
         "priority_gifts": [],
         "ordinary": "谢谢{昵称}送来的{礼物}！！",
         "priority": "{昵称}，谢谢你送来的{礼物}，这份支持我收到了！"
     }))
     .unwrap();
-    assert_eq!(inbox.apply_gift_policy(&live, changed.clone(), Some(0)), Ok(1));
-    assert_eq!(inbox.apply_gift_policy(&live, changed.clone(), Some(1)), Ok(1));
+    assert_eq!(
+        inbox.apply_gift_policy(&live, changed.clone(), Some(0)),
+        Ok(1)
+    );
+    assert_eq!(
+        inbox.apply_gift_policy(&live, changed.clone(), Some(1)),
+        Ok(1)
+    );
     assert_eq!(
         inbox.apply_gift_policy(&live, changed.clone(), Some(0)),
         Err("POLICY_REVISION_STALE".into())
     );
-    assert_eq!(inbox.apply_gift_policy(&live, policy.clone(), Some(1)), Ok(2));
+    assert_eq!(
+        inbox.apply_gift_policy(&live, policy.clone(), Some(1)),
+        Ok(2)
+    );
     assert_eq!(
         inbox.load_policy_revisions(&live).unwrap(),
-        PolicyRevisions { conversation: 2, gift: 2 }
+        PolicyRevisions {
+            conversation: 2,
+            gift: 2
+        }
     );
 
     // A reopened inbox reads the persisted revisions back from the data root.
@@ -990,7 +1192,10 @@ fn policy_revisions_reject_stale_writes_and_persist() {
     assert!(reopened.policy_revisions.is_none());
     assert_eq!(
         reopened.load_policy_revisions(&live).unwrap(),
-        PolicyRevisions { conversation: 2, gift: 2 }
+        PolicyRevisions {
+            conversation: 2,
+            gift: 2
+        }
     );
     reopened.bridge_address(&live).unwrap();
     let view = live_inbox_view(&reopened, std::time::Instant::now()).unwrap();
@@ -1087,7 +1292,10 @@ fn policy_revision_mode_applies_to_next_decision_without_interrupting_in_flight(
     assert_eq!(inbox.reviews.current().map(|review| review.id), Some(11));
     assert_eq!(inbox.reviews.queued_len(), 1);
     let request = request_director_permit(&mut inbox, DirectorTask::Reply, true).unwrap();
-    let permit = inbox.director.commit_grant(director_now(), request).unwrap();
+    let permit = inbox
+        .director
+        .commit_grant(director_now(), request)
+        .unwrap();
     let epoch = inbox.director.epoch();
 
     // Switching to Business is applied to the routing flags for the next
@@ -1108,7 +1316,10 @@ fn policy_revision_mode_applies_to_next_decision_without_interrupting_in_flight(
     assert_eq!(inbox.recent_chat.len(), 1);
     assert!(inbox.narration.is_some());
     assert_eq!(inbox.director.epoch(), epoch);
-    assert_eq!(inbox.director.active_permit().map(|active| active.id), Some(permit.id));
+    assert_eq!(
+        inbox.director.active_permit().map(|active| active.id),
+        Some(permit.id)
+    );
 
     // A stale draft cannot switch routing or overwrite the persisted mode.
     let mut mixed = business.clone();
@@ -1120,7 +1331,10 @@ fn policy_revision_mode_applies_to_next_decision_without_interrupting_in_flight(
     assert!(!inbox.conversation && !inbox.mixed);
     assert_eq!(
         inbox.load_policy_revisions(&live).unwrap(),
-        PolicyRevisions { conversation: 3, gift: 0 }
+        PolicyRevisions {
+            conversation: 3,
+            gift: 0
+        }
     );
     let stored = DataRoot::open(root.path())
         .unwrap()
@@ -1142,30 +1356,48 @@ fn policy_revision_mode_applies_to_next_decision_without_interrupting_in_flight(
     assert_eq!(inbox.reviews.current().map(|review| review.id), Some(11));
     assert_eq!(inbox.reviews.queued_len(), 1);
     assert_eq!(inbox.director.epoch(), epoch);
-    assert_eq!(inbox.director.active_permit().map(|active| active.id), Some(permit.id));
+    assert_eq!(
+        inbox.director.active_permit().map(|active| active.id),
+        Some(permit.id)
+    );
 
     // A gift revision clears a pending social preview (stale wording) but
     // never interrupts in-flight playback or the conversation routing.
     inbox.reviews.set(candidate(21, false, true));
     let policy = gift_thanks::Policy::default();
-    assert_eq!(inbox.apply_gift_policy(&live, policy.clone(), Some(0)), Ok(0));
+    assert_eq!(
+        inbox.apply_gift_policy(&live, policy.clone(), Some(0)),
+        Ok(0)
+    );
     let changed: gift_thanks::Policy = serde_json::from_value(serde_json::json!({
         "priority_gifts": [],
         "ordinary": "谢谢{昵称}送来的{礼物}！！",
         "priority": "{昵称}，谢谢你送来的{礼物}，这份支持我收到了！"
     }))
     .unwrap();
-    assert_eq!(inbox.apply_gift_policy(&live, changed.clone(), Some(0)), Ok(1));
-    assert!(!inbox.reviews.is_occupied(), "pending social preview must be cleared");
+    assert_eq!(
+        inbox.apply_gift_policy(&live, changed.clone(), Some(0)),
+        Ok(1)
+    );
+    assert!(
+        !inbox.reviews.is_occupied(),
+        "pending social preview must be cleared"
+    );
     assert!(inbox.smart_review && inbox.auto_speak && inbox.automatic_voice);
     assert!(inbox.automatic_gift_in_flight && inbox.auto_gifts);
     assert_eq!(inbox.spoken_event, Some((7, ReplyOrigin::Faq)));
     assert!(inbox.conversation && inbox.mixed);
     assert_eq!(inbox.director.epoch(), epoch);
-    assert_eq!(inbox.director.active_permit().map(|active| active.id), Some(permit.id));
+    assert_eq!(
+        inbox.director.active_permit().map(|active| active.id),
+        Some(permit.id)
+    );
     assert_eq!(
         inbox.load_policy_revisions(&live).unwrap(),
-        PolicyRevisions { conversation: 4, gift: 1 }
+        PolicyRevisions {
+            conversation: 4,
+            gift: 1
+        }
     );
 
     // Changing the host style keeps the documented behavior (pauses smart
@@ -1186,13 +1418,19 @@ fn policy_revision_mode_applies_to_next_decision_without_interrupting_in_flight(
     assert!(inbox.conversation && inbox.mixed);
     assert_eq!(
         inbox.load_policy_revisions(&live).unwrap(),
-        PolicyRevisions { conversation: 5, gift: 1 }
+        PolicyRevisions {
+            conversation: 5,
+            gift: 1
+        }
     );
 
     let mut reopened = LiveInbox::default();
     assert_eq!(
         reopened.load_policy_revisions(&live).unwrap(),
-        PolicyRevisions { conversation: 5, gift: 1 }
+        PolicyRevisions {
+            conversation: 5,
+            gift: 1
+        }
     );
     reopened.load_conversation_preferences(&live).unwrap();
     let prefs = reopened.conversation_preferences.unwrap();

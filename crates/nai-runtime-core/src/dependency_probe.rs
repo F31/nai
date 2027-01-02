@@ -238,8 +238,7 @@ struct WorkerBackend {
     entry: PathBuf,
 }
 
-const BACKEND_FIX: &str =
-    "重新执行首次配置，由 scripts/avatar-backend.json 解析出 cache/default-avatar.json 的 backend（可执行文件与入口）";
+const BACKEND_FIX: &str = "重新执行首次配置，由 scripts/avatar-backend.json 解析出 cache/default-avatar.json 的 backend（可执行文件与入口）";
 
 fn worker_backend(root: &Path) -> Result<WorkerBackend, String> {
     let path = root.join("cache/default-avatar.json");

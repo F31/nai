@@ -60,7 +60,6 @@ struct PortraitPreview {
     image: Option<String>,
 }
 
-
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ModelDirectory {
@@ -230,13 +229,7 @@ pub(super) fn blocker(live: &Live) -> Option<&'static str> {
     let portrait = selected
         .as_ref()
         .and_then(|id| candidates.iter().find(|item| &item.id == id));
-    full_resources(
-        data,
-        live,
-        model.as_deref().or(auto.as_deref()),
-        portrait,
-    )
-    .blocker()
+    full_resources(data, live, model.as_deref().or(auto.as_deref()), portrait).blocker()
 }
 
 fn activate(
@@ -455,8 +448,7 @@ pub(super) fn operation(
                 .as_ref()
                 .and_then(|id| candidates.iter().find(|item| &item.id == id));
             let effective_model = manual.clone().or(auto.clone());
-            blocked =
-                full_resources(data, live, effective_model.as_deref(), portrait).blocker();
+            blocked = full_resources(data, live, effective_model.as_deref(), portrait).blocker();
             if blocked.is_none()
                 && let Some(portrait) = portrait
             {
@@ -775,7 +767,14 @@ mod tests {
         assert!(!cropped.applied);
 
         for boundary in [1.5, 4.0] {
-            let result = operation(&live, Request::SetCrop { face_ratio: boundary }, None).unwrap();
+            let result = operation(
+                &live,
+                Request::SetCrop {
+                    face_ratio: boundary,
+                },
+                None,
+            )
+            .unwrap();
             assert_eq!(result.face_ratio, boundary);
         }
         let settled = operation(&live, Request::SetCrop { face_ratio: 3.2 }, None).unwrap();
@@ -783,9 +782,15 @@ mod tests {
 
         for invalid in [1.49, 4.01, f64::NAN, f64::INFINITY] {
             assert_eq!(
-                operation(&live, Request::SetCrop { face_ratio: invalid }, None)
-                    .err()
-                    .as_deref(),
+                operation(
+                    &live,
+                    Request::SetCrop {
+                        face_ratio: invalid
+                    },
+                    None
+                )
+                .err()
+                .as_deref(),
                 Some("PORTRAIT_CROP_INVALID")
             );
         }

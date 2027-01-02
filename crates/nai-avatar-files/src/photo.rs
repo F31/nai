@@ -12,7 +12,10 @@
 //! `PHOTO_STORE_FAILED` and `PHOTO_INTEGRITY_FAILED` (stored bytes differ from
 //! their digest).
 use sha2::{Digest, Sha256};
-use std::{io::Read, path::{Path, PathBuf}};
+use std::{
+    io::Read,
+    path::{Path, PathBuf},
+};
 
 pub const MAX_PHOTO_BYTES: usize = 8 * 1024 * 1024;
 const MAX_DIMENSION: u32 = 4096;
@@ -315,14 +318,19 @@ mod tests {
         assert_eq!((meta.width, meta.height), (640, 480));
         assert_eq!(
             stored_photo_path(dir.path(), &meta.sha256).unwrap(),
-            dir.path().join("avatar-photos").join(format!("{}.jpg", meta.sha256))
+            dir.path()
+                .join("avatar-photos")
+                .join(format!("{}.jpg", meta.sha256))
         );
         assert_eq!(
             stored_photo_path(dir.path(), "not-a-digest").unwrap_err(),
             "PHOTO_IDENTITY_REJECTED"
         );
         let relative = std::path::Path::new("portrait.jpg");
-        assert_eq!(read_photo_file(relative).unwrap_err(), "PHOTO_PATH_REJECTED");
+        assert_eq!(
+            read_photo_file(relative).unwrap_err(),
+            "PHOTO_PATH_REJECTED"
+        );
         assert_eq!(
             read_photo_file(&dir.path().join("absent.jpg")).unwrap_err(),
             "PHOTO_MISSING"
@@ -337,17 +345,14 @@ mod tests {
         let mut big = bytes.clone();
         big.resize(MAX_PHOTO_BYTES + 1, 0);
         std::fs::write(&oversized, &big).unwrap();
-        assert_eq!(read_photo_file(&oversized).unwrap_err(), "PHOTO_SIZE_REJECTED");
         assert_eq!(
-            read_photo_file(dir.path()).unwrap_err(),
-            "PHOTO_INVALID"
+            read_photo_file(&oversized).unwrap_err(),
+            "PHOTO_SIZE_REJECTED"
         );
+        assert_eq!(read_photo_file(dir.path()).unwrap_err(), "PHOTO_INVALID");
         let stored = store_photo(dir.path(), &bytes).unwrap();
         assert_eq!(stored, meta);
-        assert_eq!(
-            read_stored_photo(dir.path(), &meta.sha256).unwrap().1,
-            meta
-        );
+        assert_eq!(read_stored_photo(dir.path(), &meta.sha256).unwrap().1, meta);
         assert_eq!(
             read_stored_photo(dir.path(), &"0".repeat(64)).unwrap_err(),
             "PHOTO_MISSING"

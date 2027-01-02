@@ -132,7 +132,9 @@ enum SocialKind {
         gift_group: Option<String>,
     },
     Follow,
-    Like { count: u32 },
+    Like {
+        count: u32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -190,9 +192,14 @@ pub struct Comment {
 impl Comment {
     pub fn join(&self) -> Option<&str> {
         matches!(self.social, Some(SocialKind::Join)).then_some(self.nick.as_str())
-    }    pub fn gift(&self) -> Option<(&str, &str, u32)> {
+    }
+    pub fn gift(&self) -> Option<(&str, &str, u32)> {
         match self.social.as_ref()? {
-            SocialKind::Gift { gift_item, gift_num, .. } => Some((&self.nick, gift_item, *gift_num)),
+            SocialKind::Gift {
+                gift_item,
+                gift_num,
+                ..
+            } => Some((&self.nick, gift_item, *gift_num)),
             SocialKind::Join | SocialKind::Follow | SocialKind::Like { .. } => None,
         }
     }
@@ -380,7 +387,9 @@ impl Inbox {
     }
 
     fn welcome_cooling(&self, row: &Recent, now: Instant) -> bool {
-        let Some(uid) = row.event.uid.as_deref() else { return false };
+        let Some(uid) = row.event.uid.as_deref() else {
+            return false;
+        };
         self.welcome_cooldown
             .get(&self.welcome_key(uid))
             .is_some_and(|at| now.saturating_duration_since(*at) < WELCOME_COOLDOWN)
@@ -444,14 +453,20 @@ impl Inbox {
         if !self.allow_social && !self.show_direct_comments {
             return;
         }
-        let limit = if self.show_direct_comments { 200 } else { RECENT_LIMIT };
+        let limit = if self.show_direct_comments {
+            200
+        } else {
+            RECENT_LIMIT
+        };
         if self.recent.len() >= limit {
             // Review and social selection read recent rows. Keep live queue entries
             // reachable even if display-only traffic rotates the entire history.
             // Both history limits are greater than LIMIT.
-            let oldest_free = self.recent.iter().position(|row| {
-                !self.pending.iter().any(|item| item.id == row.event.id)
-            }).unwrap_or(0);
+            let oldest_free = self
+                .recent
+                .iter()
+                .position(|row| !self.pending.iter().any(|item| item.id == row.event.id))
+                .unwrap_or(0);
             self.recent.remove(oldest_free);
         }
         let received_at_ms = SystemTime::now()
@@ -473,7 +488,11 @@ impl Inbox {
     /// subscription adapter produces, so both bridges render identically.
     fn record_with_display(&mut self, event: &Comment, display: StreamDisplay, now: Instant) {
         self.record(event, now);
-        if let Some(row) = self.recent.back_mut().filter(|row| row.event.id == event.id) {
+        if let Some(row) = self
+            .recent
+            .back_mut()
+            .filter(|row| row.event.id == event.id)
+        {
             row.display = Some(display);
         }
     }
@@ -481,19 +500,25 @@ impl Inbox {
     // Only rank unreviewed comments. min_by_key preserves arrival order on ties.
     fn review_head(&self, now: Instant) -> Option<(u32, usize)> {
         let mut count = 0;
-        let row = self.recent.iter().filter(|row| {
-            row.disposition.is_none() && !row.submitted && row.event.social.is_none()
-                && row.event.expires > now
-        }).min_by_key(|row| {
-            count += 1;
-            if now.saturating_duration_since(row.received) >= QUESTION_WINDOW {
-                0
-            } else if row.event.content.contains(['?', '？']) {
-                1
-            } else {
-                2
-            }
-        })?;
+        let row = self
+            .recent
+            .iter()
+            .filter(|row| {
+                row.disposition.is_none()
+                    && !row.submitted
+                    && row.event.social.is_none()
+                    && row.event.expires > now
+            })
+            .min_by_key(|row| {
+                count += 1;
+                if now.saturating_duration_since(row.received) >= QUESTION_WINDOW {
+                    0
+                } else if row.event.content.contains(['?', '？']) {
+                    1
+                } else {
+                    2
+                }
+            })?;
         Some((row.event.id, count))
     }
 
@@ -506,10 +531,13 @@ impl Inbox {
                 received_at_ms: row.received_at_ms,
                 expired: row.event.expires <= now,
                 display: row.display.clone(),
-                state: if row.event.expires <= now && matches!(row.disposition, Some("candidate" | "queued_review")) {
+                state: if row.event.expires <= now
+                    && matches!(row.disposition, Some("candidate" | "queued_review"))
+                {
                     "review_expired"
                 } else if row.event.expires <= now
-                    && row.disposition.is_none() && row.event.social.is_some()
+                    && row.disposition.is_none()
+                    && row.event.social.is_some()
                 {
                     "expired"
                 } else if let Some(state) = row.disposition {
@@ -564,7 +592,12 @@ impl Inbox {
         self.enqueue_chat(payload, now, None)
     }
 
-    fn enqueue_chat(&mut self, payload: Payload, now: Instant, stream: Option<(&str, u32)>) -> &'static str {
+    fn enqueue_chat(
+        &mut self,
+        payload: Payload,
+        now: Instant,
+        stream: Option<(&str, u32)>,
+    ) -> &'static str {
         self.prune(now);
         let content = payload.content.trim();
         let nick = payload.nick.trim();
@@ -604,14 +637,23 @@ impl Inbox {
         }) {
             return "duplicate";
         }
-        let question = self.smart_words.as_ref()
+        let question = self
+            .smart_words
+            .as_ref()
             .filter(|words| self.show_direct_comments && !words.iter().any(|w| content.contains(w)))
             .and_then(|_| question_key(content));
         if let (Some(key), Some((room, generation))) = (question, stream)
-            && self.recent.iter().rev().take_while(|r| now.saturating_duration_since(r.received) < QUESTION_WINDOW)
+            && self
+                .recent
+                .iter()
+                .rev()
+                .take_while(|r| now.saturating_duration_since(r.received) < QUESTION_WINDOW)
                 .any(|r| {
-                    r.question_scope.as_ref().is_some_and(|(name, gen_id)| name == room && *gen_id == generation)
-                        && !r.submitted && r.event.expires > now
+                    r.question_scope
+                        .as_ref()
+                        .is_some_and(|(name, gen_id)| name == room && *gen_id == generation)
+                        && !r.submitted
+                        && r.event.expires > now
                         && matches!(r.disposition, None | Some("candidate" | "queued_review"))
                         && question_key(&r.event.content) == Some(key)
                         && self.pending.iter().any(|item| item.id == r.event.id)
@@ -627,12 +669,16 @@ impl Inbox {
                 return "full";
             }
             let Some(index) = self.recent.iter().rposition(|row| {
-                row.disposition.is_none() && !row.submitted && row.event.social.is_none()
+                row.disposition.is_none()
+                    && !row.submitted
+                    && row.event.social.is_none()
                     && self.reviewing != Some(row.event.id)
                     && now.saturating_duration_since(row.received) < QUESTION_WINDOW
                     && !row.event.content.contains(['?', '？'])
                     && self.pending.iter().any(|item| item.id == row.event.id)
-            }) else { return "full" };
+            }) else {
+                return "full";
+            };
             Some(index)
         } else {
             None
@@ -673,7 +719,9 @@ impl Inbox {
         };
         self.observe_viewer(&mut comment, now);
         self.record_with_display(&comment, display, now);
-        if question.is_some() && let Some(row) = self.recent.back_mut() {
+        if question.is_some()
+            && let Some(row) = self.recent.back_mut()
+        {
             row.question_scope = stream.map(|(room, generation)| (room.to_owned(), generation));
         }
         self.pending.push_back(comment.clone());
@@ -778,7 +826,12 @@ impl Inbox {
                 nick: Some(row.nick.clone()),
                 uid: None,
             }),
-            Some(SocialKind::Gift { gift_item, gift_num, gift_value, .. }) => {
+            Some(SocialKind::Gift {
+                gift_item,
+                gift_num,
+                gift_value,
+                ..
+            }) => {
                 let mut body = format!("送出 {gift_item} × {gift_num}");
                 if let Some(value) = gift_value {
                     body.push_str(&format!("（{value} 钻）"));
@@ -811,18 +864,20 @@ impl Inbox {
         uid: Option<String>,
         now: Instant,
     ) -> SocialEnqueue {
-        let nick = nick.filter(|nick| valid_label(nick)).unwrap_or_else(|| "朋友".into());
+        let nick = nick
+            .filter(|nick| valid_label(nick))
+            .unwrap_or_else(|| "朋友".into());
         self.prune(now);
         if let SocialKind::Like { count } = &social
             && let Some(position) = self.pending.iter().position(|row| row.like().is_some())
         {
             let id = self.pending[position].id;
-            let open = self.recent.iter().any(|row| {
-                row.event.id == id && row.disposition.is_none() && !row.submitted
-            });
+            let open = self
+                .recent
+                .iter()
+                .any(|row| row.event.id == id && row.disposition.is_none() && !row.submitted);
             if open {
-                if let Some(SocialKind::Like { count: total }) =
-                    &mut self.pending[position].social
+                if let Some(SocialKind::Like { count: total }) = &mut self.pending[position].social
                 {
                     *total = total.saturating_add(*count).min(999_999);
                 }
@@ -832,12 +887,20 @@ impl Inbox {
         // Per-user idempotency (uid, else nick) lives in the stream router;
         // this only enforces queue capacity.
         if self.pending.len() >= LIMIT
-            || self.pending.iter().filter(|row| row.social.is_some()).count() >= LIMIT / 2
+            || self
+                .pending
+                .iter()
+                .filter(|row| row.social.is_some())
+                .count()
+                >= LIMIT / 2
         {
             return SocialEnqueue::Rejected;
         }
-        let Ok(id) = NEXT_ID.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
-        else { return SocialEnqueue::Rejected };
+        let Ok(id) =
+            NEXT_ID.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+        else {
+            return SocialEnqueue::Rejected;
+        };
         let mut row = Comment {
             id,
             content: String::new(),
@@ -918,7 +981,9 @@ impl Bridge {
         let inbox = bridge.inbox.clone();
         std::thread::Builder::new()
             .name("nai-danmaku-stream".into())
-            .spawn(move || run_subscription(base_port, fixed, port_file, log, &connection, &inbox, &stop))
+            .spawn(move || {
+                run_subscription(base_port, fixed, port_file, log, &connection, &inbox, &stop)
+            })
             .map_err(|_| "BRIDGE_BIND_FAILED")?;
         Ok(bridge)
     }
@@ -949,16 +1014,21 @@ impl Bridge {
         std::thread::Builder::new()
             .name("nai-danmaku-stream".into())
             .spawn(move || {
-                run_subscription(Some(base_port), None, port_file, log, &connection, &inbox, &stop)
+                run_subscription(
+                    Some(base_port),
+                    None,
+                    port_file,
+                    log,
+                    &connection,
+                    &inbox,
+                    &stop,
+                )
             })
             .map_err(|_| "BRIDGE_BIND_FAILED")?;
         Ok(bridge)
     }
 
-    pub fn start_listener(
-        listener: TcpListener,
-        allow_social: bool,
-    ) -> Result<Self, &'static str> {
+    pub fn start_listener(listener: TcpListener, allow_social: bool) -> Result<Self, &'static str> {
         listener
             .set_nonblocking(true)
             .map_err(|_| "BRIDGE_BIND_FAILED")?;
@@ -1020,7 +1090,10 @@ impl Bridge {
     }
 
     pub fn stats(&self) -> StreamStats {
-        self.inbox.lock().map(|inbox| inbox.stats).unwrap_or_default()
+        self.inbox
+            .lock()
+            .map(|inbox| inbox.stats)
+            .unwrap_or_default()
     }
 
     pub fn room(&self) -> RoomState {
@@ -1038,7 +1111,11 @@ impl Bridge {
             0 => None,
             port => u16::try_from(port).ok(),
         };
-        let latest = self.inbox.lock().ok().and_then(|inbox| inbox.last_stream_event_ms);
+        let latest = self
+            .inbox
+            .lock()
+            .ok()
+            .and_then(|inbox| inbox.last_stream_event_ms);
         Some((connected, generation, latest, port))
     }
 
@@ -1099,8 +1176,12 @@ impl Bridge {
             (row.disposition.is_none() && !row.submitted && row.event.expires > now)
                 .then_some((row, item))
         });
-        let Some((first, item)) = gifts.clone().min_by_key(|(_, item)| !policy.is_priority(item))
-        else { return Ok(Vec::new()) };
+        let Some((first, item)) = gifts
+            .clone()
+            .min_by_key(|(_, item)| !policy.is_priority(item))
+        else {
+            return Ok(Vec::new());
+        };
         if policy.merge_secs == 0 || policy.is_priority(item) {
             return Ok(vec![first.event.id]);
         }
@@ -1117,16 +1198,22 @@ impl Bridge {
 
     pub fn gift_memory_facts(&self, after: u32) -> Result<Vec<(u32, String, u64)>, &'static str> {
         let inbox = self.inbox.lock().map_err(|_| "STATE_FAILED")?;
-        let Some((room, _)) = &inbox.social_scope else { return Ok(Vec::new()) };
-        Ok(inbox.recent.iter().filter_map(|row| {
-            let event = &row.event;
-            if event.id <= after {
-                return None;
-            }
-            event.gift()?;
-            let key = crate::viewer_memory::viewer_key(room, event.uid.as_deref()?);
-            Some((event.id, key, event.social_occurred_ms?))
-        }).collect())
+        let Some((room, _)) = &inbox.social_scope else {
+            return Ok(Vec::new());
+        };
+        Ok(inbox
+            .recent
+            .iter()
+            .filter_map(|row| {
+                let event = &row.event;
+                if event.id <= after {
+                    return None;
+                }
+                event.gift()?;
+                let key = crate::viewer_memory::viewer_key(room, event.uid.as_deref()?);
+                Some((event.id, key, event.social_occurred_ms?))
+            })
+            .collect())
     }
 
     pub fn next_joins(
@@ -1138,18 +1225,31 @@ impl Bridge {
         let mut inbox = self.inbox.lock().map_err(|_| "STATE_FAILED")?;
         inbox.prune(now);
         let priority = |row: &Recent| {
-            row.event.previous_activity.is_some_and(|activity| activity.gifts > 0)
-                || inbox.social_scope.as_ref().zip(row.event.uid.as_deref())
-                    .is_some_and(|((room, _), uid)| remembered(&crate::viewer_memory::viewer_key(room, uid)))
+            row.event
+                .previous_activity
+                .is_some_and(|activity| activity.gifts > 0)
+                || inbox
+                    .social_scope
+                    .as_ref()
+                    .zip(row.event.uid.as_deref())
+                    .is_some_and(|((room, _), uid)| {
+                        remembered(&crate::viewer_memory::viewer_key(room, uid))
+                    })
         };
         let joins = inbox.recent.iter().filter(|row| {
-            row.event.join().is_some() && row.disposition.is_none() && !row.submitted
+            row.event.join().is_some()
+                && row.disposition.is_none()
+                && !row.submitted
                 && row.event.expires > now
-                && row.event.previous_activity.is_none_or(|activity| activity.joins == 0)
+                && row
+                    .event
+                    .previous_activity
+                    .is_none_or(|activity| activity.joins == 0)
                 && !inbox.welcome_cooling(row, now)
         });
-        let Some(first) = joins.clone().min_by_key(|row| !priority(row))
-        else { return Ok(Vec::new()) };
+        let Some(first) = joins.clone().min_by_key(|row| !priority(row)) else {
+            return Ok(Vec::new());
+        };
         let duration = Duration::from_secs(u64::from(window));
         let until = first.received + duration;
         if now < until && until < first.event.expires {
@@ -1157,11 +1257,17 @@ impl Bridge {
         }
         let mut ids = vec![first.event.id];
         if window > 0 && !priority(first) {
-            ids.extend(joins.filter(|row| row.event.id != first.event.id
-                && !priority(row)
-                && row.received.saturating_duration_since(first.received) <= duration
-                && first.received.saturating_duration_since(row.received) <= duration)
-                .take(3).map(|row| row.event.id));
+            ids.extend(
+                joins
+                    .filter(|row| {
+                        row.event.id != first.event.id
+                            && !priority(row)
+                            && row.received.saturating_duration_since(first.received) <= duration
+                            && first.received.saturating_duration_since(row.received) <= duration
+                    })
+                    .take(3)
+                    .map(|row| row.event.id),
+            );
         }
         Ok(ids)
     }
@@ -1170,10 +1276,14 @@ impl Bridge {
         let mut inbox = self.inbox.lock().map_err(|_| "STATE_FAILED")?;
         inbox.prune(now);
         let follows = inbox.recent.iter().filter(|row| {
-            row.event.follow().is_some() && row.disposition.is_none() && !row.submitted
+            row.event.follow().is_some()
+                && row.disposition.is_none()
+                && !row.submitted
                 && row.event.expires > now
         });
-        let Some(first) = follows.clone().next() else { return Ok(Vec::new()) };
+        let Some(first) = follows.clone().next() else {
+            return Ok(Vec::new());
+        };
         let duration = Duration::from_secs(u64::from(window));
         let until = first.received + duration;
         if now < until && until < first.event.expires {
@@ -1181,10 +1291,16 @@ impl Bridge {
         }
         let mut ids = vec![first.event.id];
         if window > 0 {
-            ids.extend(follows.filter(|row| row.event.id != first.event.id
-                && row.received.saturating_duration_since(first.received) <= duration
-                && first.received.saturating_duration_since(row.received) <= duration)
-                .take(3).map(|row| row.event.id));
+            ids.extend(
+                follows
+                    .filter(|row| {
+                        row.event.id != first.event.id
+                            && row.received.saturating_duration_since(first.received) <= duration
+                            && first.received.saturating_duration_since(row.received) <= duration
+                    })
+                    .take(3)
+                    .map(|row| row.event.id),
+            );
         }
         Ok(ids)
     }
@@ -1197,14 +1313,26 @@ impl Bridge {
     ) -> Result<Vec<u32>, &'static str> {
         let mut inbox = self.inbox.lock().map_err(|_| "STATE_FAILED")?;
         inbox.prune(now);
-        let likes: Vec<&Recent> = inbox.recent.iter().filter(|row| {
-            row.event.like().is_some() && row.disposition.is_none() && !row.submitted
-                && row.event.expires > now
-        }).collect();
-        let Some(first) = likes.first() else { return Ok(Vec::new()) };
-        let total = likes.iter().filter_map(|row| row.event.like()).fold(0u32, u32::saturating_add);
+        let likes: Vec<&Recent> = inbox
+            .recent
+            .iter()
+            .filter(|row| {
+                row.event.like().is_some()
+                    && row.disposition.is_none()
+                    && !row.submitted
+                    && row.event.expires > now
+            })
+            .collect();
+        let Some(first) = likes.first() else {
+            return Ok(Vec::new());
+        };
+        let total = likes
+            .iter()
+            .filter_map(|row| row.event.like())
+            .fold(0u32, u32::saturating_add);
         let windowed_out = window == 0
-            || now.saturating_duration_since(first.received) >= Duration::from_secs(u64::from(window));
+            || now.saturating_duration_since(first.received)
+                >= Duration::from_secs(u64::from(window));
         if total < min_count && !windowed_out {
             return Ok(Vec::new());
         }
@@ -1212,12 +1340,19 @@ impl Bridge {
     }
 
     pub fn received_at(&self, id: u32) -> Option<Instant> {
-        self.inbox.lock().ok()?.recent.iter()
-            .find(|row| row.event.id == id).map(|row| row.received)
+        self.inbox
+            .lock()
+            .ok()?
+            .recent
+            .iter()
+            .find(|row| row.event.id == id)
+            .map(|row| row.received)
     }
 
     pub fn smart_admission(&self, words: Option<&[String]>) {
-        if !self.direct { return; }
+        if !self.direct {
+            return;
+        }
         if let Ok(mut inbox) = self.inbox.lock() {
             inbox.smart_words = words.map(<[String]>::to_vec);
             if words.is_none() {
@@ -1230,8 +1365,14 @@ impl Bridge {
     }
 
     pub fn reserve_review(&self, id: u32, now: Instant) -> bool {
-        let Ok(mut inbox) = self.inbox.lock() else { return false };
-        if !inbox.pending.iter().any(|item| item.id == id && item.expires > now) {
+        let Ok(mut inbox) = self.inbox.lock() else {
+            return false;
+        };
+        if !inbox
+            .pending
+            .iter()
+            .any(|item| item.id == id && item.expires > now)
+        {
             return false;
         }
         inbox.reviewing = Some(id);
@@ -1239,7 +1380,9 @@ impl Bridge {
     }
 
     pub fn release_review(&self, id: u32) {
-        if let Ok(mut inbox) = self.inbox.lock() && inbox.reviewing == Some(id) {
+        if let Ok(mut inbox) = self.inbox.lock()
+            && inbox.reviewing == Some(id)
+        {
             inbox.reviewing = None;
         }
     }
@@ -1265,7 +1408,8 @@ impl Bridge {
     /// automatic welcome skips the same UID until the cooldown elapses.
     pub fn note_welcome(&self, ids: &[u32], now: Instant) -> Result<(), &'static str> {
         let mut inbox = self.inbox.lock().map_err(|_| "STATE_FAILED")?;
-        inbox.welcome_cooldown
+        inbox
+            .welcome_cooldown
             .retain(|_, at| now.saturating_duration_since(*at) < WELCOME_COOLDOWN);
         for &id in ids {
             let uid = inbox
@@ -1309,11 +1453,15 @@ const PROBE: Duration = Duration::from_millis(1500);
 
 fn stream_socket(stream: &TcpStream) -> Result<(), ()> {
     use socket2::{SockRef, TcpKeepalive};
-    let keepalive = TcpKeepalive::new().with_time(Duration::from_secs(5))
+    let keepalive = TcpKeepalive::new()
+        .with_time(Duration::from_secs(5))
         .with_interval(Duration::from_secs(2));
-    SockRef::from(stream).set_tcp_keepalive(&keepalive)
+    SockRef::from(stream)
+        .set_tcp_keepalive(&keepalive)
         .map_err(|_| ())?;
-    stream.set_read_timeout(Some(Duration::from_millis(250))).map_err(|_| ())
+    stream
+        .set_read_timeout(Some(Duration::from_millis(250)))
+        .map_err(|_| ())
 }
 
 /// Danmaku event-port file. The layout is danmaku's, so the path is explicit
@@ -1387,7 +1535,9 @@ fn adopt_stream(
             return None;
         }
         let Ok(mut stream) = TcpStream::connect_timeout(&endpoint, Duration::from_millis(250))
-        else { continue };
+        else {
+            continue;
+        };
         if stream_socket(&stream).is_err() {
             continue;
         }
@@ -1404,7 +1554,9 @@ fn adopt_stream(
                     break 'probe;
                 }
                 Ok(count) => count,
-                Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                Err(error)
+                    if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+                {
                     if !probe || Instant::now() >= deadline {
                         break 'probe;
                     }
@@ -1469,7 +1621,8 @@ fn run_subscription(
                 inbox.pending.clear();
                 inbox.seen.clear();
                 for row in &mut inbox.recent {
-                    if !row.submitted && matches!(row.disposition, None | Some("candidate" | "queued_review"))
+                    if !row.submitted
+                        && matches!(row.disposition, None | Some("candidate" | "queued_review"))
                         && row.event.expires > Instant::now()
                     {
                         row.disposition = Some("received");
@@ -1481,8 +1634,14 @@ fn run_subscription(
                     log.as_ref(),
                     &format!(
                         "disconnected port {port}: lines={} parsed={} parse_errors={} duplicate_ids={} stale_generation={} raw_gifts={} settled_gifts={} dropped={}",
-                        stats.lines, stats.parsed, stats.parse_errors, stats.duplicate_ids,
-                        stats.stale_generation, stats.raw_gifts, stats.settled_gifts, stats.dropped
+                        stats.lines,
+                        stats.parsed,
+                        stats.parse_errors,
+                        stats.duplicate_ids,
+                        stats.stale_generation,
+                        stats.raw_gifts,
+                        stats.settled_gifts,
+                        stats.dropped
                     ),
                 );
             }
@@ -1492,7 +1651,9 @@ fn run_subscription(
             delay = 1;
         }
         for _ in 0..delay * 10 {
-            if stop.load(Ordering::Acquire) { return; }
+            if stop.load(Ordering::Acquire) {
+                return;
+            }
             std::thread::sleep(Duration::from_millis(100));
         }
         delay = (delay + 1).min(5);
@@ -1717,7 +1878,9 @@ fn route_like(inbox: &mut Inbox, event: &adapter::Envelope, now: Instant) -> Pla
         return Placement::DisplayOnly;
     }
     match inbox.enqueue_stream_social(
-        SocialKind::Like { count: event.like_count() },
+        SocialKind::Like {
+            count: event.like_count(),
+        },
         event.nick(),
         event.uid(),
         now,
@@ -1751,9 +1914,15 @@ fn finish_display(
 ) {
     match placement {
         Placement::Hidden => return,
-        Placement::DisplayOnly | Placement::ChatFull | Placement::ChatRepeat | Placement::ChatGrouped => {
-            let Ok(id) = NEXT_ID.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
-            else { return };
+        Placement::DisplayOnly
+        | Placement::ChatFull
+        | Placement::ChatRepeat
+        | Placement::ChatGrouped => {
+            let Ok(id) =
+                NEXT_ID.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            else {
+                return;
+            };
             let event = Comment {
                 id,
                 content: String::new(),
@@ -1811,7 +1980,9 @@ fn read_event_stream(
         let count = match stream.read(&mut block) {
             Ok(0) => return,
             Ok(count) => count,
-            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => continue,
+            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                continue;
+            }
             Err(_) => return,
         };
         for &byte in &block[..count] {
@@ -1851,17 +2022,33 @@ fn subscription_accepts_fragmented_douyin_comments_only() {
     let bridge = Bridge::connect_subscription(server.local_addr().unwrap(), true).unwrap();
     let (mut sender, _) = server.accept().unwrap();
     assert!(bridge.direct());
-    writeln!(sender, "{}", serde_json::json!({"v":1,"id":"enter-1","platform":"抖音","kind":"EnterRoom",
-        "room":{"id":"12345","generation":1},"actor":{"nick":"visitor","uid":"u-1"},"data":{}})).unwrap();
-    writeln!(sender, "{}", serde_json::json!({"v":1,"id":"chat-kuaishou","platform":"快手","kind":"Chat",
-        "actor":{"nick":"visitor"},"data":{"content":"other"}})).unwrap();
-    let line = serde_json::json!({"v":1,"id":"chat-1","ts":1760000000.5,"platform":"抖音","kind":"Chat",
+    writeln!(
+        sender,
+        "{}",
+        serde_json::json!({"v":1,"id":"enter-1","platform":"抖音","kind":"EnterRoom",
+        "room":{"id":"12345","generation":1},"actor":{"nick":"visitor","uid":"u-1"},"data":{}})
+    )
+    .unwrap();
+    writeln!(
+        sender,
+        "{}",
+        serde_json::json!({"v":1,"id":"chat-kuaishou","platform":"快手","kind":"Chat",
+        "actor":{"nick":"visitor"},"data":{"content":"other"}})
+    )
+    .unwrap();
+    let line =
+        serde_json::json!({"v":1,"id":"chat-1","ts":1760000000.5,"platform":"抖音","kind":"Chat",
         "room":{"id":"12345","generation":1},"actor":{"nick":"viewer","uid":"uid-1"},
-        "data":{"content":"hello"}}).to_string();
+        "data":{"content":"hello"}})
+        .to_string();
     sender.write_all(line.as_bytes()).unwrap();
     let pending = |bridge: &Bridge| {
-        bridge.list(Instant::now()).unwrap().into_iter()
-            .filter(|comment| comment.social.is_none()).collect::<Vec<_>>()
+        bridge
+            .list(Instant::now())
+            .unwrap()
+            .into_iter()
+            .filter(|comment| comment.social.is_none())
+            .collect::<Vec<_>>()
     };
     assert!(pending(&bridge).is_empty());
     sender.write_all(b"\n").unwrap();
@@ -1883,7 +2070,10 @@ fn subscription_accepts_fragmented_douyin_comments_only() {
             assert_eq!(bridge.next_for_review(Instant::now()).unwrap(), Some(id));
             bridge.disposition(id, "needs_clarification");
             assert_eq!(bridge.next_for_review(Instant::now()).unwrap(), None);
-            assert_eq!(bridge.recent(Instant::now()).unwrap()[2].state, "needs_clarification");
+            assert_eq!(
+                bridge.recent(Instant::now()).unwrap()[2].state,
+                "needs_clarification"
+            );
             let parsed = bridge.stats().parsed;
             bridge.clear_for_mode_change().unwrap();
             let rows = bridge.recent(Instant::now()).unwrap();
@@ -1975,8 +2165,17 @@ fn subscription_maps_all_kinds_and_thanks_only_settled_gifts() {
             assert_eq!(stats.live_updates, 1);
             assert_eq!(bridge.room().live, Some(true));
             assert_eq!(bridge.room().name.as_deref(), Some("测试直播间"));
-            assert!(bridge.caps().is_some_and(|caps| caps.gift && !caps.gift_raw));
-            assert!(bridge.stream_status().and_then(|(_, _, latest, _)| latest).is_some());
+            assert!(
+                bridge
+                    .caps()
+                    .is_some_and(|caps| caps.gift && !caps.gift_raw)
+            );
+            assert!(
+                bridge
+                    .stream_status()
+                    .and_then(|(_, _, latest, _)| latest)
+                    .is_some()
+            );
             break;
         }
         assert!(Instant::now() < deadline);
@@ -1991,8 +2190,13 @@ fn subscription_reconnect_revokes_stale_candidates() {
     let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let bridge = Bridge::connect_subscription(server.local_addr().unwrap(), true).unwrap();
     let (mut first, _) = server.accept().unwrap();
-    writeln!(first, "{}", serde_json::json!({"v":1,"id":"chat-old","platform":"抖音","kind":"Chat",
-        "actor":{"nick":"viewer"},"data":{"content":"旧连接评论"}})).unwrap();
+    writeln!(
+        first,
+        "{}",
+        serde_json::json!({"v":1,"id":"chat-old","platform":"抖音","kind":"Chat",
+        "actor":{"nick":"viewer"},"data":{"content":"旧连接评论"}})
+    )
+    .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     let stale_id = loop {
         if let Some(id) = bridge.next_for_review(Instant::now()).unwrap() {
@@ -2016,8 +2220,13 @@ fn subscription_reconnect_revokes_stale_candidates() {
     let rows = bridge.recent(Instant::now()).unwrap();
     let stale = rows.iter().find(|row| row.event.id == stale_id).unwrap();
     assert_eq!(stale.state, "received");
-    writeln!(second, "{}", serde_json::json!({"v":1,"id":"chat-new","platform":"抖音","kind":"Chat",
-        "actor":{"nick":"viewer"},"data":{"content":"新连接评论"}})).unwrap();
+    writeln!(
+        second,
+        "{}",
+        serde_json::json!({"v":1,"id":"chat-new","platform":"抖音","kind":"Chat",
+        "actor":{"nick":"viewer"},"data":{"content":"新连接评论"}})
+    )
+    .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         if let Some(id) = bridge.next_for_review(Instant::now()).unwrap() {
@@ -2030,7 +2239,9 @@ fn subscription_reconnect_revokes_stale_candidates() {
             bridge.stream_status(),
             bridge.stats(),
             bridge.recent(Instant::now()).map(|rows| {
-                rows.iter().map(|row| (row.event.id, row.state)).collect::<Vec<_>>()
+                rows.iter()
+                    .map(|row| (row.event.id, row.state))
+                    .collect::<Vec<_>>()
             })
         );
         std::thread::sleep(Duration::from_millis(10));
@@ -2072,8 +2283,13 @@ fn scan_subscription_rejects_impostor_and_adopts_shifted_port() {
     });
     let bridge = Bridge::scan_subscription(base, true, None).unwrap();
     let (mut sender, _) = shifted.accept().unwrap();
-    writeln!(sender, "{}", serde_json::json!({"v":1,"id":"chat-shifted","platform":"抖音","kind":"Chat",
-        "actor":{"nick":"viewer"},"data":{"content":"顺延端口评论"}})).unwrap();
+    writeln!(
+        sender,
+        "{}",
+        serde_json::json!({"v":1,"id":"chat-shifted","platform":"抖音","kind":"Chat",
+        "actor":{"nick":"viewer"},"data":{"content":"顺延端口评论"}})
+    )
+    .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         let comments = bridge.list(Instant::now()).unwrap();
@@ -2104,12 +2320,20 @@ fn port_file_discovery_reconnects_to_new_port() {
     std::fs::write(&port_file, first_port.to_string()).unwrap();
     let bridge = Bridge::scan_port_file(port_file.clone(), true).unwrap();
     let (mut sender, _) = first.accept().unwrap();
-    writeln!(sender, "{}", serde_json::json!({"v":1,"id":"chat-port-1","platform":"抖音","kind":"Chat",
-        "actor":{"nick":"viewer"},"data":{"content":"first-port"}})).unwrap();
+    writeln!(
+        sender,
+        "{}",
+        serde_json::json!({"v":1,"id":"chat-port-1","platform":"抖音","kind":"Chat",
+        "actor":{"nick":"viewer"},"data":{"content":"first-port"}})
+    )
+    .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         let comments = bridge.list(Instant::now()).unwrap();
-        if comments.iter().any(|comment| comment.content == "first-port") {
+        if comments
+            .iter()
+            .any(|comment| comment.content == "first-port")
+        {
             assert_eq!(bridge.stream_status().unwrap().3, Some(first_port));
             break;
         }
@@ -2134,11 +2358,19 @@ fn port_file_discovery_reconnects_to_new_port() {
             Err(_) => panic!("accept failed"),
         }
     };
-    writeln!(sender, "{}", serde_json::json!({"v":1,"id":"chat-port-2","platform":"抖音","kind":"Chat",
-        "actor":{"nick":"viewer"},"data":{"content":"second-port"}})).unwrap();
+    writeln!(
+        sender,
+        "{}",
+        serde_json::json!({"v":1,"id":"chat-port-2","platform":"抖音","kind":"Chat",
+        "actor":{"nick":"viewer"},"data":{"content":"second-port"}})
+    )
+    .unwrap();
     loop {
         let comments = bridge.list(Instant::now()).unwrap();
-        if comments.iter().any(|comment| comment.content == "second-port") {
+        if comments
+            .iter()
+            .any(|comment| comment.content == "second-port")
+        {
             assert_eq!(bridge.stream_status().unwrap().3, Some(second_port));
             break;
         }
@@ -2166,14 +2398,23 @@ fn stop_does_not_reopen_subscription_bridge() {
     )
     .unwrap();
     let (mut sender, _) = first.accept().unwrap();
-    writeln!(sender, "{}", serde_json::json!({"v":1,"id":"chat-stop-probe","platform":"抖音","kind":"Chat",
-        "actor":{"nick":"viewer"},"data":{"content":"首条"}})).unwrap();
+    writeln!(
+        sender,
+        "{}",
+        serde_json::json!({"v":1,"id":"chat-stop-probe","platform":"抖音","kind":"Chat",
+        "actor":{"nick":"viewer"},"data":{"content":"首条"}})
+    )
+    .unwrap();
     drop(sender);
     drop(first);
     let read_log = || std::fs::read_to_string(&log_path).unwrap_or_default();
     let deadline = Instant::now() + Duration::from_secs(5);
     while !read_log().contains("disconnected port") {
-        assert!(Instant::now() < deadline, "bridge never disconnected: {}", read_log());
+        assert!(
+            Instant::now() < deadline,
+            "bridge never disconnected: {}",
+            read_log()
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
     // A live port file still pointing at an accepting listener must not revive
@@ -2188,9 +2429,15 @@ fn stop_does_not_reopen_subscription_bridge() {
         "stopped bridge must not reconnect to the port file"
     );
     let log = read_log();
-    assert_eq!(log.matches("command: test_start").count(), 1, "unexpected restart: {log}");
     assert_eq!(
-        log.lines().filter(|line| line.contains(" connected port ")).count(),
+        log.matches("command: test_start").count(),
+        1,
+        "unexpected restart: {log}"
+    );
+    assert_eq!(
+        log.lines()
+            .filter(|line| line.contains(" connected port "))
+            .count(),
         1,
         "unexpected reconnect: {log}"
     );
@@ -2204,17 +2451,34 @@ fn bad_json_line_is_skipped_without_breaking_the_stream() {
     let bridge = Bridge::connect_subscription(server.local_addr().unwrap(), true).unwrap();
     let (mut sender, _) = server.accept().unwrap();
     let mut batch = Vec::new();
-    writeln!(batch, "{}", serde_json::json!({"v":1,"id":"chat-before-bad","platform":"抖音","kind":"Chat",
-        "actor":{"nick":"viewer"},"data":{"content":"before-bad-line"}})).unwrap();
+    writeln!(
+        batch,
+        "{}",
+        serde_json::json!({"v":1,"id":"chat-before-bad","platform":"抖音","kind":"Chat",
+        "actor":{"nick":"viewer"},"data":{"content":"before-bad-line"}})
+    )
+    .unwrap();
     batch.write_all(b"{\"not\":\"an envelope\"}\n").unwrap();
-    writeln!(batch, "{}", serde_json::json!({"v":1,"id":"chat-after-bad","platform":"抖音","kind":"Chat",
-        "actor":{"nick":"viewer"},"data":{"content":"after-bad-line"}})).unwrap();
+    writeln!(
+        batch,
+        "{}",
+        serde_json::json!({"v":1,"id":"chat-after-bad","platform":"抖音","kind":"Chat",
+        "actor":{"nick":"viewer"},"data":{"content":"after-bad-line"}})
+    )
+    .unwrap();
     sender.write_all(&batch).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         let comments = bridge.list(Instant::now()).unwrap();
-        if comments.iter().any(|comment| comment.content == "after-bad-line") {
-            assert!(comments.iter().any(|comment| comment.content == "before-bad-line"));
+        if comments
+            .iter()
+            .any(|comment| comment.content == "after-bad-line")
+        {
+            assert!(
+                comments
+                    .iter()
+                    .any(|comment| comment.content == "before-bad-line")
+            );
             assert!(bridge.stats().parse_errors >= 1);
             break;
         }
@@ -2332,27 +2596,46 @@ mod tests {
     #[test]
     fn review_priority_ages_without_renewing_expiry() {
         let now = Instant::now();
-        let mut inbox = Inbox { allow_social: true, ..Inbox::default() };
+        let mut inbox = Inbox {
+            allow_social: true,
+            ..Inbox::default()
+        };
         for (offset, content) in [(0, "你好"), (1, "可以吗？"), (2, "why?")] {
             let payload = Payload {
-                platform: "抖音".into(), content: content.into(), nick: String::new(),
-                kind: String::new(), uid: None, room: None, generation: None,
+                platform: "抖音".into(),
+                content: content.into(),
+                nick: String::new(),
+                kind: String::new(),
+                uid: None,
+                room: None,
+                generation: None,
             };
-            assert_eq!(inbox.enqueue(payload, now + Duration::from_secs(offset)), "queued");
+            assert_eq!(
+                inbox.enqueue(payload, now + Duration::from_secs(offset)),
+                "queued"
+            );
         }
         let first = inbox.recent[0].event.id;
         let second = inbox.recent[1].event.id;
-        assert_eq!(inbox.review_head(now + Duration::from_secs(9)), Some((second, 3)));
-        assert_eq!(inbox.review_head(now + Duration::from_secs(10)), Some((first, 3)));
+        assert_eq!(
+            inbox.review_head(now + Duration::from_secs(9)),
+            Some((second, 3))
+        );
+        assert_eq!(
+            inbox.review_head(now + Duration::from_secs(10)),
+            Some((first, 3))
+        );
         inbox.recent[1].disposition = Some("queued_review");
         inbox.recent[2].submitted = true;
-        assert_eq!(inbox.review_head(now + Duration::from_secs(10)), Some((first, 1)));
+        assert_eq!(
+            inbox.review_head(now + Duration::from_secs(10)),
+            Some((first, 1))
+        );
         assert_eq!(inbox.review_head(now + TTL), None);
         let rows = inbox.recent_rows(now + TTL + Duration::from_secs(2));
         assert_eq!(rows[0].state, "expired");
         assert_eq!(rows[1].state, "review_expired");
         assert_eq!(rows[2].state, "submitted");
-
     }
 
     #[test]
@@ -2508,10 +2791,7 @@ mod tests {
             if index == 1 {
                 event.gift_item = Some("鲜花".into());
             }
-            assert_eq!(
-                inbox.enqueue_social(event, now, unix),
-                "queued"
-            );
+            assert_eq!(inbox.enqueue_social(event, now, unix), "queued");
         }
         assert_eq!(
             inbox.enqueue_social(payload("overflow", 1, true), now, unix),
@@ -2540,24 +2820,38 @@ mod tests {
             direct: false,
             connection: None,
         };
-        let policy = serde_json::from_str(r#"{"priority_gifts":["鲜花"],"ordinary":"谢谢{礼物}","priority":"特别感谢{礼物}"}"#).unwrap();
+        let policy = serde_json::from_str(
+            r#"{"priority_gifts":["鲜花"],"ordinary":"谢谢{礼物}","priority":"特别感谢{礼物}"}"#,
+        )
+        .unwrap();
         assert_eq!(bridge.next_gifts(now, &policy).unwrap(), vec![priority]);
         bridge.disposition(priority, "speaking");
         assert!(bridge.next_gifts(now, &policy).unwrap().is_empty());
-        let group = bridge.next_gifts(now + Duration::from_secs(3), &policy).unwrap();
+        let group = bridge
+            .next_gifts(now + Duration::from_secs(3), &policy)
+            .unwrap();
         assert_eq!(group.len(), 4);
         assert_eq!(group[0], ordinary);
         assert!(!group.contains(&priority));
         let pending = bridge.list(now).unwrap();
-        let events: Vec<_> = pending.iter().filter(|event| group.contains(&event.id)).collect();
-        assert_eq!(policy.group_answer(&events).unwrap(), "谢谢大家送来的小心心，共20份！");
+        let events: Vec<_> = pending
+            .iter()
+            .filter(|event| group.contains(&event.id))
+            .collect();
+        assert_eq!(
+            policy.group_answer(&events).unwrap(),
+            "谢谢大家送来的小心心，共20份！"
+        );
         assert!(bridge.next_gifts(now + TTL, &policy).unwrap().is_empty());
     }
 
     #[test]
     fn follow_and_like_batches_wait_for_window_or_threshold() {
         let now = Instant::now();
-        let mut inbox = Inbox { show_direct_comments: true, ..Inbox::default() };
+        let mut inbox = Inbox {
+            show_direct_comments: true,
+            ..Inbox::default()
+        };
         assert_eq!(
             inbox.enqueue_stream_social(SocialKind::Follow, Some("甲".into()), None, now),
             SocialEnqueue::New
@@ -2581,43 +2875,125 @@ mod tests {
             direct: true,
             connection: None,
         };
-        assert!(bridge.next_follows(now + Duration::from_secs(4), 5).unwrap().is_empty());
-        assert_eq!(bridge.next_follows(now + Duration::from_secs(5), 5).unwrap().len(), 2);
-        assert!(bridge.next_likes(now + Duration::from_secs(10), 20, 20).unwrap().is_empty());
-        assert_eq!(bridge.next_likes(now + Duration::from_secs(10), 10, 20).unwrap().len(), 1);
-        assert_eq!(bridge.next_likes(now + Duration::from_secs(21), 20, 20).unwrap().len(), 1);
-        let first = bridge.next_follows(now + Duration::from_secs(5), 5).unwrap()[0];
+        assert!(
+            bridge
+                .next_follows(now + Duration::from_secs(4), 5)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            bridge
+                .next_follows(now + Duration::from_secs(5), 5)
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(
+            bridge
+                .next_likes(now + Duration::from_secs(10), 20, 20)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            bridge
+                .next_likes(now + Duration::from_secs(10), 10, 20)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            bridge
+                .next_likes(now + Duration::from_secs(21), 20, 20)
+                .unwrap()
+                .len(),
+            1
+        );
+        let first = bridge
+            .next_follows(now + Duration::from_secs(5), 5)
+            .unwrap()[0];
         bridge.disposition(first, "thanked");
-        assert_eq!(bridge.next_follows(now + Duration::from_secs(8), 5).unwrap().len(), 1);
-        assert!(bridge.next_follows(now + TTL + Duration::from_secs(2), 5).unwrap().is_empty());
+        assert_eq!(
+            bridge
+                .next_follows(now + Duration::from_secs(8), 5)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            bridge
+                .next_follows(now + TTL + Duration::from_secs(2), 5)
+                .unwrap()
+                .is_empty()
+        );
         assert!(bridge.next_likes(now + TTL, 1, 30).unwrap().is_empty());
     }
 
     #[test]
     fn welcome_prioritizes_recent_gifter_then_groups_and_skips_repeat_joins() {
         let now = Instant::now();
-        let mut inbox = Inbox { allow_social: true, ..Inbox::default() };
+        let mut inbox = Inbox {
+            allow_social: true,
+            ..Inbox::default()
+        };
         for (id, activity) in [
             (1, ViewerActivity::default()),
-            (2, ViewerActivity { joins: 1, ..ViewerActivity::default() }),
-            (3, ViewerActivity { gifts: 1, ..ViewerActivity::default() }),
+            (
+                2,
+                ViewerActivity {
+                    joins: 1,
+                    ..ViewerActivity::default()
+                },
+            ),
+            (
+                3,
+                ViewerActivity {
+                    gifts: 1,
+                    ..ViewerActivity::default()
+                },
+            ),
             (4, ViewerActivity::default()),
         ] {
-            inbox.record(&Comment {
-                id, nick: "观众".into(), content: String::new(), social: Some(SocialKind::Join),
-                uid: Some(id.to_string()), scoped: true, previous_activity: Some(activity),
-                social_occurred_ms: None,
-                expires: now + TTL,
-            }, now);
+            inbox.record(
+                &Comment {
+                    id,
+                    nick: "观众".into(),
+                    content: String::new(),
+                    social: Some(SocialKind::Join),
+                    uid: Some(id.to_string()),
+                    scoped: true,
+                    previous_activity: Some(activity),
+                    social_occurred_ms: None,
+                    expires: now + TTL,
+                },
+                now,
+            );
         }
         let bridge = Bridge {
-            stop: Arc::new(AtomicBool::new(false)), inbox: Arc::new(Mutex::new(inbox)), direct: false, connection: None,
+            stop: Arc::new(AtomicBool::new(false)),
+            inbox: Arc::new(Mutex::new(inbox)),
+            direct: false,
+            connection: None,
         };
         assert!(bridge.next_joins(now, 3, |_| false).unwrap().is_empty());
-        assert_eq!(bridge.next_joins(now + Duration::from_secs(3), 3, |_| false).unwrap(), vec![3]);
+        assert_eq!(
+            bridge
+                .next_joins(now + Duration::from_secs(3), 3, |_| false)
+                .unwrap(),
+            vec![3]
+        );
         bridge.disposition(3, "welcomed");
-        assert_eq!(bridge.next_joins(now + Duration::from_secs(3), 3, |_| false).unwrap(), vec![1, 4]);
-        assert!(bridge.next_joins(now + TTL, 3, |_| false).unwrap().is_empty());
+        assert_eq!(
+            bridge
+                .next_joins(now + Duration::from_secs(3), 3, |_| false)
+                .unwrap(),
+            vec![1, 4]
+        );
+        assert!(
+            bridge
+                .next_joins(now + TTL, 3, |_| false)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -2634,7 +3010,10 @@ mod tests {
             social_occurred_ms: None,
             expires: now + TTL,
         };
-        let mut inbox = Inbox { allow_social: true, ..Inbox::default() };
+        let mut inbox = Inbox {
+            allow_social: true,
+            ..Inbox::default()
+        };
         inbox.record(&join(1, "u-a"), now);
         inbox.record(&join(2, "u-b"), now);
         let bridge = Bridge {
@@ -2656,35 +3035,96 @@ mod tests {
             guard.record(&join(4, "u-c"), now);
         }
         // u-a is cooling; u-b and the never-greeted u-c are still selected.
-        assert_eq!(bridge.next_joins(now + Duration::from_secs(3), 3, |_| false).unwrap(), vec![2, 4]);
+        assert_eq!(
+            bridge
+                .next_joins(now + Duration::from_secs(3), 3, |_| false)
+                .unwrap(),
+            vec![2, 4]
+        );
         bridge.disposition(2, "welcomed");
         bridge.disposition(4, "welcomed");
-        assert!(bridge.next_joins(now + Duration::from_secs(6), 3, |_| false).unwrap().is_empty());
+        assert!(
+            bridge
+                .next_joins(now + Duration::from_secs(6), 3, |_| false)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
     fn http_ingress_rows_carry_display_shape_without_uid() {
         let now = Instant::now();
-        let unix = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
-        let mut inbox = Inbox { allow_social: true, ..Inbox::default() };
-        assert_eq!(inbox.enqueue(Payload {
-            platform: "抖音".into(), content: "你好".into(), nick: "观众".into(),
-            kind: String::new(), uid: Some("u-1".into()), room: Some("room1".into()), generation: Some(1),
-        }, now), "queued");
-        assert_eq!(inbox.enqueue_social(SocialPayload {
-            version: 1, source: "danmaku".into(), platform: "抖音".into(),
-            room: "room1".into(), generation: 1, event_id: "row-join".into(),
-            occurred_at_ms: unix, nick: "观众".into(), uid: Some("u-1".into()),
-            kind: "join".into(), gift_item: None, gift_num: None, gift_value: None,
-            gift_group: None, settled: None,
-        }, now, unix), "queued");
-        assert_eq!(inbox.enqueue_social(SocialPayload {
-            version: 1, source: "danmaku".into(), platform: "抖音".into(),
-            room: "room1".into(), generation: 1, event_id: "row-gift".into(),
-            occurred_at_ms: unix, nick: "观众".into(), uid: Some("u-1".into()),
-            kind: "gift".into(), gift_item: Some("小心心".into()), gift_num: Some(2),
-            gift_value: Some(10), gift_group: None, settled: Some(true),
-        }, now, unix), "queued");
+        let unix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64;
+        let mut inbox = Inbox {
+            allow_social: true,
+            ..Inbox::default()
+        };
+        assert_eq!(
+            inbox.enqueue(
+                Payload {
+                    platform: "抖音".into(),
+                    content: "你好".into(),
+                    nick: "观众".into(),
+                    kind: String::new(),
+                    uid: Some("u-1".into()),
+                    room: Some("room1".into()),
+                    generation: Some(1),
+                },
+                now
+            ),
+            "queued"
+        );
+        assert_eq!(
+            inbox.enqueue_social(
+                SocialPayload {
+                    version: 1,
+                    source: "danmaku".into(),
+                    platform: "抖音".into(),
+                    room: "room1".into(),
+                    generation: 1,
+                    event_id: "row-join".into(),
+                    occurred_at_ms: unix,
+                    nick: "观众".into(),
+                    uid: Some("u-1".into()),
+                    kind: "join".into(),
+                    gift_item: None,
+                    gift_num: None,
+                    gift_value: None,
+                    gift_group: None,
+                    settled: None,
+                },
+                now,
+                unix
+            ),
+            "queued"
+        );
+        assert_eq!(
+            inbox.enqueue_social(
+                SocialPayload {
+                    version: 1,
+                    source: "danmaku".into(),
+                    platform: "抖音".into(),
+                    room: "room1".into(),
+                    generation: 1,
+                    event_id: "row-gift".into(),
+                    occurred_at_ms: unix,
+                    nick: "观众".into(),
+                    uid: Some("u-1".into()),
+                    kind: "gift".into(),
+                    gift_item: Some("小心心".into()),
+                    gift_num: Some(2),
+                    gift_value: Some(10),
+                    gift_group: None,
+                    settled: Some(true),
+                },
+                now,
+                unix
+            ),
+            "queued"
+        );
         let rows: Vec<serde_json::Value> = inbox
             .recent_rows(now)
             .iter()
@@ -2766,24 +3206,51 @@ mod tests {
             "data":{"item":"火箭","count":1,"diamond":100,"group":"g1"},"settled":false
         }));
         receive_stream_event(&mut inbox, raw, now);
-        assert_eq!(inbox.pending.iter().filter(|row| row.gift().is_some()).count(), 0);
+        assert_eq!(
+            inbox
+                .pending
+                .iter()
+                .filter(|row| row.gift().is_some())
+                .count(),
+            0
+        );
         assert_eq!(inbox.stats.raw_gifts, 1);
 
-        let settled = |id: &str| event(serde_json::json!({
-            "v":1,"id":id,"platform":"抖音","kind":"Gift",
-            "room":{"id":"room1","generation":1},"actor":{"nick":"粉丝","uid":"u1"},
-            "data":{"item":"火箭","count":2,"value":200,"value_unit":"diamond","group":"g1"},
-            "settled":true
-        }));
+        let settled = |id: &str| {
+            event(serde_json::json!({
+                "v":1,"id":id,"platform":"抖音","kind":"Gift",
+                "room":{"id":"room1","generation":1},"actor":{"nick":"粉丝","uid":"u1"},
+                "data":{"item":"火箭","count":2,"value":200,"value_unit":"diamond","group":"g1"},
+                "settled":true
+            }))
+        };
         receive_stream_event(&mut inbox, settled("gift-settled-1"), now);
-        assert_eq!(inbox.pending.iter().filter(|row| row.gift().is_some()).count(), 1);
-        let gift = inbox.pending.iter().find(|row| row.gift().is_some()).unwrap();
+        assert_eq!(
+            inbox
+                .pending
+                .iter()
+                .filter(|row| row.gift().is_some())
+                .count(),
+            1
+        );
+        let gift = inbox
+            .pending
+            .iter()
+            .find(|row| row.gift().is_some())
+            .unwrap();
         assert_eq!(gift.gift().unwrap().1, "火箭");
         assert_eq!(gift.gift().unwrap().2, 2);
         assert_eq!(gift.uid.as_deref(), Some("u1"));
         // A replayed settled id must not queue a second thanks.
         receive_stream_event(&mut inbox, settled("gift-settled-1"), now);
-        assert_eq!(inbox.pending.iter().filter(|row| row.gift().is_some()).count(), 1);
+        assert_eq!(
+            inbox
+                .pending
+                .iter()
+                .filter(|row| row.gift().is_some())
+                .count(),
+            1
+        );
         assert_eq!(inbox.stats.duplicate_ids, 1);
         assert_eq!(inbox.stats.settled_gifts, 1);
     }
@@ -2792,18 +3259,41 @@ mod tests {
     fn stale_generation_settled_gift_is_rejected_and_old_thanks_revoked() {
         let now = Instant::now();
         let mut inbox = social_inbox();
-        let gift = |id: &str, generation: u32| event(serde_json::json!({
-            "v":1,"id":id,"platform":"抖音","kind":"Gift",
-            "room":{"id":"room1","generation":generation},"actor":{"nick":"粉丝","uid":"u1"},
-            "data":{"item":"火箭","count":1,"value":100,"value_unit":"diamond"},"settled":true
-        }));
+        let gift = |id: &str, generation: u32| {
+            event(serde_json::json!({
+                "v":1,"id":id,"platform":"抖音","kind":"Gift",
+                "room":{"id":"room1","generation":generation},"actor":{"nick":"粉丝","uid":"u1"},
+                "data":{"item":"火箭","count":1,"value":100,"value_unit":"diamond"},"settled":true
+            }))
+        };
         receive_stream_event(&mut inbox, gift("gift-gen1", 1), now);
-        assert_eq!(inbox.pending.iter().filter(|row| row.gift().is_some()).count(), 1);
+        assert_eq!(
+            inbox
+                .pending
+                .iter()
+                .filter(|row| row.gift().is_some())
+                .count(),
+            1
+        );
         receive_stream_event(&mut inbox, gift("gift-gen2", 2), now);
         // New generation revokes the old pending thanks before queueing the new one.
-        assert_eq!(inbox.pending.iter().filter(|row| row.gift().is_some()).count(), 1);
+        assert_eq!(
+            inbox
+                .pending
+                .iter()
+                .filter(|row| row.gift().is_some())
+                .count(),
+            1
+        );
         receive_stream_event(&mut inbox, gift("gift-gen1-late", 1), now);
-        assert_eq!(inbox.pending.iter().filter(|row| row.gift().is_some()).count(), 1);
+        assert_eq!(
+            inbox
+                .pending
+                .iter()
+                .filter(|row| row.gift().is_some())
+                .count(),
+            1
+        );
         assert_eq!(inbox.stats.stale_generation, 1);
     }
 
@@ -2811,30 +3301,64 @@ mod tests {
     fn viewer_social_is_rate_limited_per_session_and_likes_aggregate() {
         let now = Instant::now();
         let mut inbox = social_inbox();
-        let follow = |id: &str| event(serde_json::json!({
-            "v":1,"id":id,"platform":"抖音","kind":"Follow",
-            "actor":{"nick":"观众","uid":"u9"},"data":{}
-        }));
-        let enter = |id: &str| event(serde_json::json!({
-            "v":1,"id":id,"platform":"抖音","kind":"EnterRoom",
-            "actor":{"nick":"观众","uid":"u9"},"data":{}
-        }));
+        let follow = |id: &str| {
+            event(serde_json::json!({
+                "v":1,"id":id,"platform":"抖音","kind":"Follow",
+                "actor":{"nick":"观众","uid":"u9"},"data":{}
+            }))
+        };
+        let enter = |id: &str| {
+            event(serde_json::json!({
+                "v":1,"id":id,"platform":"抖音","kind":"EnterRoom",
+                "actor":{"nick":"观众","uid":"u9"},"data":{}
+            }))
+        };
         receive_stream_event(&mut inbox, follow("f1"), now);
         receive_stream_event(&mut inbox, follow("f2"), now);
-        assert_eq!(inbox.pending.iter().filter(|row| row.follow().is_some()).count(), 1);
+        assert_eq!(
+            inbox
+                .pending
+                .iter()
+                .filter(|row| row.follow().is_some())
+                .count(),
+            1
+        );
         assert_eq!(inbox.stats.viewer_duplicate, 1);
         receive_stream_event(&mut inbox, enter("e1"), now);
         receive_stream_event(&mut inbox, enter("e2"), now);
-        assert_eq!(inbox.pending.iter().filter(|row| row.join().is_some()).count(), 1);
+        assert_eq!(
+            inbox
+                .pending
+                .iter()
+                .filter(|row| row.join().is_some())
+                .count(),
+            1
+        );
 
-        let like = |id: &str, uid: &str, count: u32| event(serde_json::json!({
-            "v":1,"id":id,"platform":"抖音","kind":"Like",
-            "actor":{"nick":"观众","uid":uid},"data":{"count":count}
-        }));
+        let like = |id: &str, uid: &str, count: u32| {
+            event(serde_json::json!({
+                "v":1,"id":id,"platform":"抖音","kind":"Like",
+                "actor":{"nick":"观众","uid":uid},"data":{"count":count}
+            }))
+        };
         receive_stream_event(&mut inbox, like("l1", "u1", 3), now);
         receive_stream_event(&mut inbox, like("l2", "u2", 2), now);
-        assert_eq!(inbox.pending.iter().filter(|row| row.like().is_some()).count(), 1);
-        assert_eq!(inbox.pending.iter().filter_map(|row| row.like()).sum::<u32>(), 5);
+        assert_eq!(
+            inbox
+                .pending
+                .iter()
+                .filter(|row| row.like().is_some())
+                .count(),
+            1
+        );
+        assert_eq!(
+            inbox
+                .pending
+                .iter()
+                .filter_map(|row| row.like())
+                .sum::<u32>(),
+            5
+        );
     }
 
     #[test]
@@ -2848,7 +3372,11 @@ mod tests {
             "settled":true
         }));
         receive_stream_event(&mut inbox, gift, now);
-        let row = inbox.pending.iter().find(|row| row.gift().is_some()).unwrap();
+        let row = inbox
+            .pending
+            .iter()
+            .find(|row| row.gift().is_some())
+            .unwrap();
         let value = serde_json::to_value(row).unwrap();
         assert_eq!(value["kind"], "gift");
         assert_eq!(value["gift_num"], 1);
@@ -2893,7 +3421,10 @@ mod tests {
         assert_eq!(inbox.stats.displaced_chat, 0);
         ask(&mut inbox, now, 23, "还有货吗？", 1);
         assert_eq!(inbox.recent[12].disposition, Some("chat_displaced"));
-        assert_eq!(inbox.review_head(now), Some((inbox.pending.back().unwrap().id, 14)));
+        assert_eq!(
+            inbox.review_head(now),
+            Some((inbox.pending.back().unwrap().id, 14))
+        );
         assert_eq!(inbox.stats.displaced_chat, 1);
         for i in 24..1024 {
             ask(&mut inbox, now, i, "还有货吗?", 1);
@@ -2936,10 +3467,14 @@ mod tests {
         for i in 0..LIMIT - 1 {
             ask(&mut inbox, now, i, &format!("问题{i}？"), 1);
         }
-        receive_stream_event(&mut inbox, event(serde_json::json!({
-            "v":1,"id":"join-1","platform":"抖音","kind":"EnterRoom",
-            "room":{"id":"demo","generation":1},"actor":{"nick":"新访客","uid":"other"},"data":{}
-        })), now);
+        receive_stream_event(
+            &mut inbox,
+            event(serde_json::json!({
+                "v":1,"id":"join-1","platform":"抖音","kind":"EnterRoom",
+                "room":{"id":"demo","generation":1},"actor":{"nick":"新访客","uid":"other"},"data":{}
+            })),
+            now,
+        );
         assert!(inbox.pending.back().unwrap().social.is_some());
         ask(&mut inbox, now, 100, "后来问题？", 1);
         assert_eq!(inbox.stats.displaced_chat, 0);
@@ -2962,13 +3497,20 @@ mod tests {
         let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let bridge = Bridge::connect_subscription(server.local_addr().unwrap(), true).unwrap();
         let (mut sender, _) = server.accept().unwrap();
-        sender.set_write_timeout(Some(Duration::from_secs(3))).unwrap();
+        sender
+            .set_write_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
         let mut bytes = Vec::new();
         for n in 0..6000 {
-            writeln!(bytes, "{}", serde_json::json!({
-                "v":1,"id":format!("burst-{n}"),"platform":"抖音","kind":"Chat",
-                "actor":{"nick":"测试"},"data":{"content":format!("评论 {n}")}
-            })).unwrap();
+            writeln!(
+                bytes,
+                "{}",
+                serde_json::json!({
+                    "v":1,"id":format!("burst-{n}"),"platform":"抖音","kind":"Chat",
+                    "actor":{"nick":"测试"},"data":{"content":format!("评论 {n}")}
+                })
+            )
+            .unwrap();
         }
         let start = Instant::now();
         sender.write_all(&bytes).unwrap();
@@ -2983,10 +3525,15 @@ mod tests {
         let head = bridge.review_head(now).unwrap().unwrap();
         assert_eq!(head.1, LIMIT);
         bridge.take(head.0, now).unwrap();
-        writeln!(sender, "{}", serde_json::json!({
-            "v":1,"id":"after-burst","platform":"抖音","kind":"Chat",
-            "actor":{"nick":"测试"},"data":{"content":"恢复了吗？"}
-        })).unwrap();
+        writeln!(
+            sender,
+            "{}",
+            serde_json::json!({
+                "v":1,"id":"after-burst","platform":"抖音","kind":"Chat",
+                "actor":{"nick":"测试"},"data":{"content":"恢复了吗？"}
+            })
+        )
+        .unwrap();
         while bridge.stats().parsed < 6001 {
             assert!(start.elapsed() < Duration::from_secs(16));
             std::thread::sleep(Duration::from_millis(5));
@@ -2997,7 +3544,11 @@ mod tests {
         assert_eq!(pending.last().unwrap().content, "恢复了吗？");
         assert_eq!(bridge.recent(now).unwrap().len(), 200);
         assert_eq!(bridge.review_head(now).unwrap().unwrap().1, LIMIT);
-        eprintln!("loopback lines=6001 dropped={} wall_ms={}", stats.dropped_chat, start.elapsed().as_millis());
+        eprintln!(
+            "loopback lines=6001 dropped={} wall_ms={}",
+            stats.dropped_chat,
+            start.elapsed().as_millis()
+        );
     }
 
     #[test]
@@ -3007,18 +3558,27 @@ mod tests {
         let mut now = start;
         let cycles = 12;
         for cycle in 0..cycles {
-            let chat = |id: usize, content: String| event(serde_json::json!({
-                "v":1,"platform":"抖音","kind":"Chat","id":format!("cycle-{cycle}-{id}"),
-                "actor":{"nick":"观众","uid":"test-user"},"data":{"content":content}
-            }));
+            let chat = |id: usize, content: String| {
+                event(serde_json::json!({
+                    "v":1,"platform":"抖音","kind":"Chat","id":format!("cycle-{cycle}-{id}"),
+                    "actor":{"nick":"观众","uid":"test-user"},"data":{"content":content}
+                }))
+            };
             let before = inbox.stats;
             for n in 0..1000 {
-                let content = if n == 1 { "第二条？".to_owned() } else { format!("评论 {n}") };
+                let content = if n == 1 {
+                    "第二条？".to_owned()
+                } else {
+                    format!("评论 {n}")
+                };
                 receive_stream_event(&mut inbox, chat(n, content), now);
                 if n == 0 {
                     receive_stream_event(&mut inbox, chat(0, "评论 0".into()), now);
                     receive_stream_event(&mut inbox, chat(1000, "评论 0".into()), now);
-                    assert_eq!(inbox.recent.back().unwrap().disposition, Some("chat_repeat"));
+                    assert_eq!(
+                        inbox.recent.back().unwrap().disposition,
+                        Some("chat_repeat")
+                    );
                 }
             }
             assert_eq!(inbox.stats.lines - before.lines, 1002);
@@ -3033,14 +3593,22 @@ mod tests {
             let first = inbox.pending[0].id;
             let question = inbox.pending[1].id;
             assert_eq!(inbox.review_head(now), Some((question, LIMIT)));
-            assert_eq!(inbox.review_head(now + Duration::from_secs(10)), Some((first, LIMIT)));
+            assert_eq!(
+                inbox.review_head(now + Duration::from_secs(10)),
+                Some((first, LIMIT))
+            );
             now += TTL;
             inbox.prune(now);
             assert!(inbox.pending.is_empty());
             assert_eq!(inbox.review_head(now), None);
         }
-        eprintln!("dense cycles={cycles} lines={} duplicate_ids={} dropped_chat={} wall_ms={}",
-            inbox.stats.lines, inbox.stats.duplicate_ids, inbox.stats.dropped_chat, start.elapsed().as_millis());
+        eprintln!(
+            "dense cycles={cycles} lines={} duplicate_ids={} dropped_chat={} wall_ms={}",
+            inbox.stats.lines,
+            inbox.stats.duplicate_ids,
+            inbox.stats.dropped_chat,
+            start.elapsed().as_millis()
+        );
     }
 
     #[test]
@@ -3056,7 +3624,10 @@ mod tests {
         }
         assert_eq!(inbox.pending.len(), LIMIT);
         assert!(inbox.stats.dropped >= 5);
-        assert!(inbox.stats.dropped_chat >= 5, "drops are counted per kind class");
+        assert!(
+            inbox.stats.dropped_chat >= 5,
+            "drops are counted per kind class"
+        );
         // The reader keeps consuming while the queue is full: LiveStatus does
         // not need queue capacity and still updates room state.
         let status = event(serde_json::json!({

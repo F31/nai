@@ -230,11 +230,7 @@ impl LiveDirector {
     }
 
     /// Pure arbitration query: no side effects, safe to call from readiness checks.
-    pub fn can_grant(
-        &self,
-        now: Duration,
-        req: DirectorRequest,
-    ) -> Result<(), DirectorError> {
+    pub fn can_grant(&self, now: Duration, req: DirectorRequest) -> Result<(), DirectorError> {
         if self.terminated {
             return Err(DirectorError::Terminated);
         }
@@ -375,11 +371,7 @@ impl LiveDirector {
     /// Binds the committed permit to the frame/device clock of one AV task.
     /// The binding only succeeds for the active permit's epoch; any revocation or
     /// terminal receipt releases it so stale frames can never be accepted again.
-    pub fn bind_visual(
-        &mut self,
-        permit_id: u64,
-        clock: VisualClock,
-    ) -> Result<(), StageError> {
+    pub fn bind_visual(&mut self, permit_id: u64, clock: VisualClock) -> Result<(), StageError> {
         if self.muted || self.takeover || self.terminated {
             return Err(StageError::StalePermit);
         }

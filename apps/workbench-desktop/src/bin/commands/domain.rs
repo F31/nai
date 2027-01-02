@@ -4,13 +4,28 @@ use super::*;
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 pub(super) enum StoryRequest {
     Status,
-    SetConfig { config: StoryConfig },
-    StartTopic { topic: String },
-    ProposePrompt { prompt: String },
-    BeginVoteRound { closes_at_ms: u64 },
-    CastVote { platform: String, room: String, uid: String, branch_id: String },
+    SetConfig {
+        config: StoryConfig,
+    },
+    StartTopic {
+        topic: String,
+    },
+    ProposePrompt {
+        prompt: String,
+    },
+    BeginVoteRound {
+        closes_at_ms: u64,
+    },
+    CastVote {
+        platform: String,
+        room: String,
+        uid: String,
+        branch_id: String,
+    },
     ResolveVote,
-    RevokeBranch { branch_id: String },
+    RevokeBranch {
+        branch_id: String,
+    },
     RevokeActive,
     GenerateParagraph,
     PreparePrefetch,
@@ -30,7 +45,10 @@ pub(super) enum StoryRequest {
         paragraph_index: usize,
         sentence_index: usize,
     },
-    Fallback { reason: String, has_authorized_fallback: bool },
+    Fallback {
+        reason: String,
+        has_authorized_fallback: bool,
+    },
     Rollback,
 }
 
@@ -103,7 +121,9 @@ pub(super) fn story_skill(
                     return Err("MEMORY_PREFETCH_INVALID".to_owned());
                 }
             }
-            sentences = story.take_prefetch(&branch_id, version)?.map(|p| p.sentences);
+            sentences = story
+                .take_prefetch(&branch_id, version)?
+                .map(|p| p.sentences);
         }
         StoryRequest::PlayParagraph { branch_id, version } => {
             narration_available(&live)?;
@@ -246,7 +266,10 @@ pub(super) struct MemoryResponse {
     pub(super) matches: Option<serde_json::Value>,
 }
 
-pub(super) fn memory(request: MemoryRequest, live: tauri::State<Live>) -> Result<MemoryResponse, String> {
+pub(super) fn memory(
+    request: MemoryRequest,
+    live: tauri::State<Live>,
+) -> Result<MemoryResponse, String> {
     let data = live.data.as_ref().map_err(|error| error.clone())?;
     let now = wall_clock_ms();
     let mut memory = seven_domain_memory(data)?;
@@ -697,7 +720,9 @@ pub(super) fn unattended_safety(
                 None
             }
             SafetyRequest::Fault { kind } => {
-                safety.report_fault(kind, now).map_err(|code| code.to_owned())?;
+                safety
+                    .report_fault(kind, now)
+                    .map_err(|code| code.to_owned())?;
                 None
             }
             SafetyRequest::OpenException => {

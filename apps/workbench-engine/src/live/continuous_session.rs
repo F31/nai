@@ -835,10 +835,7 @@ mod progress_tests {
         );
         // Same snapshot: never re-emitted, even after the interval.
         assert_eq!(pump.due(t0 + Duration::from_millis(10), &first, 7), None);
-        assert_eq!(
-            pump.due(t0 + Duration::from_millis(250), &first, 7),
-            None
-        );
+        assert_eq!(pump.due(t0 + Duration::from_millis(250), &first, 7), None);
         // Changed snapshot inside the interval is held back until it elapses.
         let next = receipt(4800, 2400, Some(20000), Some(9000));
         assert_eq!(pump.due(t0 + Duration::from_millis(50), &next, 7), None);
@@ -878,15 +875,9 @@ mod progress_tests {
         let mut pump = ProgressPump::default();
         let t0 = Instant::now();
         // Played ahead of sent is never reported.
-        assert_eq!(
-            pump.due(t0, &receipt(100, 101, Some(1), Some(1)), 1),
-            None
-        );
+        assert_eq!(pump.due(t0, &receipt(100, 101, Some(1), Some(1)), 1), None);
         // Half a level pair or rms above peak is a protocol fault, skipped here.
-        assert_eq!(
-            pump.due(t0, &receipt(100, 50, Some(100), None), 1),
-            None
-        );
+        assert_eq!(pump.due(t0, &receipt(100, 50, Some(100), None), 1), None);
         assert_eq!(
             pump.due(t0, &receipt(100, 50, Some(100), Some(101)), 1),
             None
@@ -957,10 +948,7 @@ mod tests {
             op.clone(),
             1,
             Some(Arc::new(move |progress: Progress| {
-                sink_seen
-                    .lock()
-                    .unwrap()
-                    .push((Instant::now(), progress));
+                sink_seen.lock().unwrap().push((Instant::now(), progress));
             })),
         )
         .unwrap();
@@ -983,7 +971,10 @@ mod tests {
         tx.finish().unwrap();
         let (publisher, _clock) = crate::audio::stream_clock::channel();
         let started = Instant::now();
-        let report = session.handle().play(source, 1, op.clone(), publisher).unwrap();
+        let report = session
+            .handle()
+            .play(source, 1, op.clone(), publisher)
+            .unwrap();
         let finished = Instant::now();
         session.finish().unwrap();
         assert_eq!(report.samples, 24000);

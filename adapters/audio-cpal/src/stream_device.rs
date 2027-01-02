@@ -1,8 +1,8 @@
 //! Incremental mono source -> WASAPI, with a bounded pending device timeline.
 use nai_media_core::{
+    audio_lease::AudioLease,
     device_clock::DeviceClockCursor,
     stream_pcm::{Buffer, Timeline},
-    audio_lease::AudioLease,
 };
 use std::{
     sync::{
@@ -365,7 +365,8 @@ mod level_tests {
         let mut mixed = LevelMeter::default();
         mixed.observe(&[32767, 0]);
         mixed.observe(&[0, 0]);
-        let expected_rms = (((32767.0_f64.powi(2) / 4.0).sqrt() / 32768.0) * 65535.0).round() as u32;
+        let expected_rms =
+            (((32767.0_f64.powi(2) / 4.0).sqrt() / 32768.0) * 65535.0).round() as u32;
         assert_eq!(
             mixed.readings(),
             (Some(65533), Some(expected_rms.min(65533)))

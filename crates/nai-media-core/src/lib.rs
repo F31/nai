@@ -2,6 +2,7 @@
 //! No device backend or hardware ACK synthesis.
 pub mod device_callback;
 pub mod device_clock;
+pub mod frame_scheduler;
 pub mod frame_slots;
 pub mod lineage;
 pub mod mixing;
@@ -11,11 +12,10 @@ pub mod public_avatar;
 pub mod public_clip;
 pub mod public_cue;
 pub mod public_device_loss;
+pub mod shared_receiver;
 pub mod stream_clock;
 pub mod stream_pcm;
 pub mod timeline;
-pub mod frame_scheduler;
-pub mod shared_receiver;
 pub use lineage::{
     FacetKind, LineageError, LineageId, LineageNode, LineageRef, LineageRegistry, LineageReport,
     NodeState, RECYCLE_GRACE_MS,
@@ -426,8 +426,8 @@ pub mod public_pipe;
 
 pub mod window_preload;
 
-pub mod public_caption;
 pub mod audio_lease;
 pub mod clock_bridge;
 pub mod frame_lease;
 pub mod leased_output;
+pub mod public_caption;

@@ -130,9 +130,9 @@ pub fn stream_observed(
     match config.delivery_mode()? {
         DeliveryMode::Sentence => sentence_observed(config, text, operation, accept, issue),
         DeliveryMode::Streaming => match &config.provider {
-            ProviderSpec::Audiocpp(_) => crate::audiocpp::streaming_observed(
-                config, text, operation, accept, issue,
-            ),
+            ProviderSpec::Audiocpp(_) => {
+                crate::audiocpp::streaming_observed(config, text, operation, accept, issue)
+            }
             ProviderSpec::Qwen(_) => Err(Error::InvalidArgument),
         },
     }

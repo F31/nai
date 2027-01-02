@@ -248,47 +248,46 @@ mod tests {
     fn upload_is_single_multipart_audio_request_with_auth() {
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let url = format!("http://{}/v1", server.server_addr());
-        let worker = std::thread::spawn(move || {
-            let mut r = server
-                .recv_timeout(Duration::from_secs(4))
-                .unwrap()
-                .expect("upload arrives");
-            assert_eq!(r.url(), "/v1/audio/transcriptions");
-            assert!(
-                r.headers().iter().any(|h| h.field.equiv("Authorization")
-                    && h.value.as_str() == "Bearer synthetic-key")
-            );
-            let content_type = r
-                .headers()
-                .iter()
-                .find(|h| h.field.equiv("Content-Type"))
-                .map(|h| h.value.as_str().to_owned())
-                .expect("content type");
-            let boundary = content_type
-                .strip_prefix("multipart/form-data; boundary=")
-                .expect("multipart content type")
-                .to_owned();
-            let mut body = Vec::new();
-            r.as_reader().read_to_end(&mut body).unwrap();
-            let text = String::from_utf8_lossy(&body);
-            assert!(text.contains("name=\"model\"\r\n\r\nwhisper-1\r\n"));
-            assert!(text.contains("name=\"response_format\"\r\n\r\njson\r\n"));
-            assert!(text.contains("name=\"file\"; filename=\"question.wav\""));
-            assert!(text.contains("Content-Type: audio/wav"));
-            let tail = format!("--{boundary}--\r\n");
-            assert!(text.ends_with(&tail));
-            assert!(body.windows(4).any(|window| window == b"RIFF"));
-            r.respond(tiny_http::Response::from_string(
-                serde_json::json!({"text": "请介绍一下产品"}).to_string(),
-            ))
-            .unwrap();
-            assert!(
-                server
-                    .recv_timeout(Duration::from_millis(100))
+        let worker =
+            std::thread::spawn(move || {
+                let mut r = server
+                    .recv_timeout(Duration::from_secs(4))
                     .unwrap()
-                    .is_none()
-            );
-        });
+                    .expect("upload arrives");
+                assert_eq!(r.url(), "/v1/audio/transcriptions");
+                assert!(r.headers().iter().any(|h| h.field.equiv("Authorization")
+                    && h.value.as_str() == "Bearer synthetic-key"));
+                let content_type = r
+                    .headers()
+                    .iter()
+                    .find(|h| h.field.equiv("Content-Type"))
+                    .map(|h| h.value.as_str().to_owned())
+                    .expect("content type");
+                let boundary = content_type
+                    .strip_prefix("multipart/form-data; boundary=")
+                    .expect("multipart content type")
+                    .to_owned();
+                let mut body = Vec::new();
+                r.as_reader().read_to_end(&mut body).unwrap();
+                let text = String::from_utf8_lossy(&body);
+                assert!(text.contains("name=\"model\"\r\n\r\nwhisper-1\r\n"));
+                assert!(text.contains("name=\"response_format\"\r\n\r\njson\r\n"));
+                assert!(text.contains("name=\"file\"; filename=\"question.wav\""));
+                assert!(text.contains("Content-Type: audio/wav"));
+                let tail = format!("--{boundary}--\r\n");
+                assert!(text.ends_with(&tail));
+                assert!(body.windows(4).any(|window| window == b"RIFF"));
+                r.respond(tiny_http::Response::from_string(
+                    serde_json::json!({"text": "请介绍一下产品"}).to_string(),
+                ))
+                .unwrap();
+                assert!(
+                    server
+                        .recv_timeout(Duration::from_millis(100))
+                        .unwrap()
+                        .is_none()
+                );
+            });
         let clip = wav(b"payload-bytes");
         let reply = transcribe(request(&url, &clip), Operation::model_task(15000).unwrap());
         worker.join().unwrap();
@@ -300,12 +299,20 @@ mod tests {
     #[test]
     fn response_text_is_returned_and_errors_map_without_provider_details() {
         let cases = [
-            (200, serde_json::json!({"text": " 请介绍一下产品 "}).to_string(), ""),
+            (
+                200,
+                serde_json::json!({"text": " 请介绍一下产品 "}).to_string(),
+                "",
+            ),
             (401, "synthetic-key".to_owned(), "HTTP_401"),
             (404, "not found".to_owned(), "HTTP_404"),
             (429, "slow down".to_owned(), "HTTP_429"),
             (200, "not json".to_owned(), "RESPONSE_INVALID_JSON"),
-            (200, serde_json::json!({"text": "  "}).to_string(), "RESPONSE_EMPTY_CONTENT"),
+            (
+                200,
+                serde_json::json!({"text": "  "}).to_string(),
+                "RESPONSE_EMPTY_CONTENT",
+            ),
             (
                 200,
                 serde_json::json!({"text": "synthetic-key"}).to_string(),
@@ -322,10 +329,8 @@ mod tests {
                     .unwrap();
                 let mut input = Vec::new();
                 r.as_reader().read_to_end(&mut input).unwrap();
-                r.respond(
-                    tiny_http::Response::from_string(body).with_status_code(status),
-                )
-                .unwrap();
+                r.respond(tiny_http::Response::from_string(body).with_status_code(status))
+                    .unwrap();
                 assert!(
                     server
                         .recv_timeout(Duration::from_millis(100))
@@ -334,8 +339,7 @@ mod tests {
                 );
             });
             let clip = wav(b"payload-bytes");
-            let reply =
-                transcribe(request(&url, &clip), Operation::model_task(15000).unwrap());
+            let reply = transcribe(request(&url, &clip), Operation::model_task(15000).unwrap());
             thread.join().unwrap();
             assert_eq!(reply.error, expected);
             assert!(reply.started);
@@ -353,7 +357,12 @@ mod tests {
         let clip = wav(b"payload-bytes");
         let short = &clip[..20];
         for (url, audio, deadline, connect) in [
-            ("http://example.com/v1".to_owned(), clip.as_slice(), 5000, 3000),
+            (
+                "http://example.com/v1".to_owned(),
+                clip.as_slice(),
+                5000,
+                3000,
+            ),
             ("http://127.0.0.1:9/v1".to_owned(), short, 5000, 3000),
             ("http://127.0.0.1:9/v1".to_owned(), clip.as_slice(), 0, 3000),
             ("http://127.0.0.1:9/v1".to_owned(), clip.as_slice(), 5000, 0),

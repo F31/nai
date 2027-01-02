@@ -295,10 +295,7 @@ mod delivery_tests {
     fn sealed_entries_stay_sentence_and_refuse_forced_streaming() {
         assert_eq!(Delivery::Auto.sealed(), Ok(DeliveryMode::Sentence));
         assert_eq!(Delivery::Sentence.sealed(), Ok(DeliveryMode::Sentence));
-        assert_eq!(
-            Delivery::Streaming.sealed(),
-            Err(Error::InvalidArgument)
-        );
+        assert_eq!(Delivery::Streaming.sealed(), Err(Error::InvalidArgument));
     }
 }
 

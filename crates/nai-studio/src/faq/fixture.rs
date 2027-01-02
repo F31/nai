@@ -81,10 +81,7 @@ fn synthetic(id: &str) -> bool {
     })
 }
 
-pub fn replay(
-    raw: &str,
-    faq: &ConfirmedFaq,
-) -> Result<Vec<Outcome>, &'static str> {
+pub fn replay(raw: &str, faq: &ConfirmedFaq) -> Result<Vec<Outcome>, &'static str> {
     let invalid = "FIXTURE_INVALID";
     if raw.len() > 65536 {
         return Err(invalid);

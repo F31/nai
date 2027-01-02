@@ -175,7 +175,10 @@ pub(super) fn inspect_wav(bytes: &[u8]) -> Result<WavInfo> {
     }
     let (encoding, channels, rate, bits) = format.ok_or("VOICE_FORMAT")?;
     let data = data_bytes.ok_or("VOICE_FORMAT")?;
-    if encoding != 1 || bits != 16 || !(1..=2).contains(&channels) || !(8000..=48000).contains(&rate)
+    if encoding != 1
+        || bits != 16
+        || !(1..=2).contains(&channels)
+        || !(8000..=48000).contains(&rate)
     {
         return Err("VOICE_FORMAT");
     }
@@ -315,8 +318,7 @@ pub(super) fn upload(
     }
     fs::create_dir(&dir).map_err(|_| "VOICE_LIBRARY_IO")?;
     let result = (|| {
-        let mut draft =
-            tempfile::NamedTempFile::new_in(&dir).map_err(|_| "VOICE_LIBRARY_IO")?;
+        let mut draft = tempfile::NamedTempFile::new_in(&dir).map_err(|_| "VOICE_LIBRARY_IO")?;
         draft.write_all(&bytes).map_err(|_| "VOICE_LIBRARY_IO")?;
         draft.flush().map_err(|_| "VOICE_LIBRARY_IO")?;
         draft.as_file().sync_all().map_err(|_| "VOICE_LIBRARY_IO")?;
@@ -352,8 +354,8 @@ fn save_entry(dir: &Path, entry: &Entry) -> Result<()> {
 }
 
 pub(super) fn manage(data: &DataRoot) -> Result<Manage> {
-    let stored = super::setting_state(data, MANAGE_KEY, || Ok(None))
-        .map_err(|_| "VOICE_LIBRARY_IO")?;
+    let stored =
+        super::setting_state(data, MANAGE_KEY, || Ok(None)).map_err(|_| "VOICE_LIBRARY_IO")?;
     stored
         .map(serde_json::from_value)
         .transpose()
@@ -362,8 +364,8 @@ pub(super) fn manage(data: &DataRoot) -> Result<Manage> {
 }
 
 pub(super) fn save_manage(data: &DataRoot, manage: &Manage) -> Result<()> {
-    let original = super::setting_state(data, MANAGE_KEY, || Ok(None))
-        .map_err(|_| "VOICE_LIBRARY_IO")?;
+    let original =
+        super::setting_state(data, MANAGE_KEY, || Ok(None)).map_err(|_| "VOICE_LIBRARY_IO")?;
     if !manage.config_path.is_empty() {
         let path = Path::new(&manage.config_path);
         if !path.is_absolute() || manage.config_path.len() > 1024 {
@@ -440,7 +442,9 @@ fn set_preset(
         .ok_or("VOICE_SERVICE_CONFIG_INVALID")?
         .entry("voice_presets")
         .or_insert_with(|| serde_json::json!({}));
-    let table = table.as_object_mut().ok_or("VOICE_SERVICE_CONFIG_INVALID")?;
+    let table = table
+        .as_object_mut()
+        .ok_or("VOICE_SERVICE_CONFIG_INVALID")?;
     match preset {
         Some(value) => {
             if !table.contains_key(name) && table.len() >= MAX_PRESETS {
@@ -461,9 +465,10 @@ fn write_service_config(path: &Path, config: &serde_json::Value) -> Result<()> {
     if !backup.exists() {
         fs::copy(path, &backup).map_err(|_| "VOICE_SERVICE_CONFIG_IO")?;
     }
-    let staged =
-        super::tts_settings::staged(dir, config).map_err(|_| "VOICE_SERVICE_CONFIG_IO")?;
-    staged.persist(path).map_err(|_| "VOICE_SERVICE_CONFIG_IO")?;
+    let staged = super::tts_settings::staged(dir, config).map_err(|_| "VOICE_SERVICE_CONFIG_IO")?;
+    staged
+        .persist(path)
+        .map_err(|_| "VOICE_SERVICE_CONFIG_IO")?;
     Ok(())
 }
 
@@ -637,7 +642,11 @@ fn delete_with(data: &DataRoot, id: &str, force: bool, poll: Duration) -> Result
     })
 }
 
-pub(super) fn handle(data: &DataRoot, request: Request, source: Option<PathBuf>) -> Result<LibraryView> {
+pub(super) fn handle(
+    data: &DataRoot,
+    request: Request,
+    source: Option<PathBuf>,
+) -> Result<LibraryView> {
     let outcome = match request {
         Request::List | Request::ManageRead => None,
         Request::ManageSave {
@@ -661,7 +670,14 @@ pub(super) fn handle(data: &DataRoot, request: Request, source: Option<PathBuf>)
             rights,
         } => {
             let source = source.ok_or("VOICE_INVALID")?;
-            let entry = upload(data, &source, &name, &reference_text, Origin::Upload, rights)?;
+            let entry = upload(
+                data,
+                &source,
+                &name,
+                &reference_text,
+                Origin::Upload,
+                rights,
+            )?;
             Some(Outcome {
                 id: Some(entry.id.clone()),
                 state: entry.state,
@@ -679,7 +695,14 @@ pub(super) fn handle(data: &DataRoot, request: Request, source: Option<PathBuf>)
             if !staged.is_file() {
                 return Err("VOICE_RECORD_NOT_STARTED");
             }
-            let entry = upload(data, &staged, &name, &reference_text, Origin::Record, rights)?;
+            let entry = upload(
+                data,
+                &staged,
+                &name,
+                &reference_text,
+                Origin::Record,
+                rights,
+            )?;
             Some(Outcome {
                 id: Some(entry.id.clone()),
                 state: entry.state,
@@ -738,7 +761,10 @@ mod tests {
                 duration_ms: 3000
             }
         );
-        assert_eq!(inspect_wav(&wav(44100, 2, 10000)).unwrap().sample_rate, 44100);
+        assert_eq!(
+            inspect_wav(&wav(44100, 2, 10000)).unwrap().sample_rate,
+            44100
+        );
         assert_eq!(inspect_wav(b"not a wave"), Err("VOICE_FORMAT"));
         assert_eq!(inspect_wav(&wav(16000, 1, 1000)), Err("VOICE_DURATION"));
         assert_eq!(inspect_wav(&wav(16000, 1, 61000)), Err("VOICE_DURATION"));
@@ -758,12 +784,27 @@ mod tests {
         let source = source_dir.path().join("clip.wav");
         fs::write(&source, wav(16000, 1, 5000)).unwrap();
         assert_eq!(
-            upload(&data, &source, "音色", "你好，这是数字人。", Origin::Upload, false)
-                .unwrap_err(),
+            upload(
+                &data,
+                &source,
+                "音色",
+                "你好，这是数字人。",
+                Origin::Upload,
+                false
+            )
+            .unwrap_err(),
             "VOICE_RIGHTS_REQUIRED"
         );
         assert_eq!(
-            upload(&data, &source, "", "你好，这是数字人。", Origin::Upload, true).unwrap_err(),
+            upload(
+                &data,
+                &source,
+                "",
+                "你好，这是数字人。",
+                Origin::Upload,
+                true
+            )
+            .unwrap_err(),
             "VOICE_NAME_INVALID"
         );
         assert_eq!(
@@ -781,10 +822,23 @@ mod tests {
         .unwrap();
         assert_eq!(entry.state, State::Pending);
         assert!(entry.id.starts_with("v-"));
-        assert!(data.root().join("voice-library").join(&entry.id).join(ENTRY_AUDIO).is_file());
+        assert!(
+            data.root()
+                .join("voice-library")
+                .join(&entry.id)
+                .join(ENTRY_AUDIO)
+                .is_file()
+        );
         assert_eq!(
-            upload(&data, &source, "重复", "你好，这是数字人直播。", Origin::Upload, true)
-                .unwrap_err(),
+            upload(
+                &data,
+                &source,
+                "重复",
+                "你好，这是数字人直播。",
+                Origin::Upload,
+                true
+            )
+            .unwrap_err(),
             "VOICE_DUPLICATE"
         );
         let listed = list(&data).unwrap();
@@ -802,13 +856,29 @@ mod tests {
         let bad = source_dir.path().join("bad.wav");
         fs::write(&bad, b"junk").unwrap();
         assert_eq!(
-            upload(&data, &bad, "音色", "你好，这是数字人。", Origin::Upload, true).unwrap_err(),
+            upload(
+                &data,
+                &bad,
+                "音色",
+                "你好，这是数字人。",
+                Origin::Upload,
+                true
+            )
+            .unwrap_err(),
             "VOICE_FORMAT"
         );
         let short = source_dir.path().join("short.wav");
         fs::write(&short, wav(16000, 1, 500)).unwrap();
         assert_eq!(
-            upload(&data, &short, "音色", "你好，这是数字人。", Origin::Upload, true).unwrap_err(),
+            upload(
+                &data,
+                &short,
+                "音色",
+                "你好，这是数字人。",
+                Origin::Upload,
+                true
+            )
+            .unwrap_err(),
             "VOICE_DURATION"
         );
         assert!(list(&data).unwrap().is_empty());
@@ -842,7 +912,11 @@ mod tests {
             .unwrap_err(),
             "VOICE_MANAGE_INVALID"
         );
-        let absolute = if cfg!(windows) { "C:\\svc\\cosyvoice3.json" } else { "/srv/cosyvoice3.json" };
+        let absolute = if cfg!(windows) {
+            "C:\\svc\\cosyvoice3.json"
+        } else {
+            "/srv/cosyvoice3.json"
+        };
         let saved = Manage {
             config_path: absolute.into(),
             endpoint: "http://127.0.0.1:50000/v1".into(),
@@ -855,7 +929,8 @@ mod tests {
 
     #[test]
     fn merge_presets_preserves_other_keys_and_bounds_table() {
-        let mut config = serde_json::json!({"port": 50000, "models": [{"id": "cosyvoice3", "task": "tts"}]});
+        let mut config =
+            serde_json::json!({"port": 50000, "models": [{"id": "cosyvoice3", "task": "tts"}]});
         set_preset(
             &mut config,
             None,
@@ -864,20 +939,39 @@ mod tests {
         )
         .unwrap();
         assert_eq!(config["port"], 50000);
-        assert_eq!(config["models"][0]["voice_presets"]["v-abc"]["voice_ref"], "/a.wav");
+        assert_eq!(
+            config["models"][0]["voice_presets"]["v-abc"]["voice_ref"],
+            "/a.wav"
+        );
         set_preset(&mut config, None, "v-abc", None).unwrap();
-        assert!(config["models"][0]["voice_presets"].as_object().unwrap().is_empty());
+        assert!(
+            config["models"][0]["voice_presets"]
+                .as_object()
+                .unwrap()
+                .is_empty()
+        );
         let mut named = serde_json::json!({"models": [{"id": "a"}, {"id": "b"}]});
         assert_eq!(
             set_preset(&mut named, None, "v-x", Some(serde_json::json!({}))).unwrap_err(),
             "VOICE_SERVICE_MODEL_REQUIRED"
         );
         assert_eq!(
-            set_preset(&mut named, Some("missing"), "v-x", Some(serde_json::json!({}))).unwrap_err(),
+            set_preset(
+                &mut named,
+                Some("missing"),
+                "v-x",
+                Some(serde_json::json!({}))
+            )
+            .unwrap_err(),
             "VOICE_SERVICE_MODEL_NOT_FOUND"
         );
         set_preset(&mut named, Some("b"), "v-x", Some(serde_json::json!({}))).unwrap();
-        assert!(named["models"][1]["voice_presets"].as_object().unwrap().contains_key("v-x"));
+        assert!(
+            named["models"][1]["voice_presets"]
+                .as_object()
+                .unwrap()
+                .contains_key("v-x")
+        );
         let mut bad = serde_json::json!({"models": [{"id": "a", "voice_presets": ["array"]}]});
         assert_eq!(
             set_preset(&mut bad, None, "v-x", Some(serde_json::json!({}))).unwrap_err(),
@@ -896,8 +990,15 @@ mod tests {
         let source_dir = tempfile::tempdir().unwrap();
         let source = source_dir.path().join("clip.wav");
         fs::write(&source, wav(16000, 1, 5000)).unwrap();
-        let entry = upload(&data, &source, "音色", "你好，这是数字人直播。", Origin::Upload, true)
-            .unwrap();
+        let entry = upload(
+            &data,
+            &source,
+            "音色",
+            "你好，这是数字人直播。",
+            Origin::Upload,
+            true,
+        )
+        .unwrap();
         let outcome = register_with(&data, &entry.id, Duration::from_millis(200)).unwrap();
         assert_eq!(outcome.state, State::Pending);
         assert_eq!(outcome.detail, "VOICE_PENDING_NO_MANAGE");
@@ -912,14 +1013,23 @@ mod tests {
         let source_dir = tempfile::tempdir().unwrap();
         let source = source_dir.path().join("clip.wav");
         fs::write(&source, wav(16000, 1, 5000)).unwrap();
-        let entry = upload(&data, &source, "音色", "你好，这是数字人直播。", Origin::Upload, true)
-            .unwrap();
+        let entry = upload(
+            &data,
+            &source,
+            "音色",
+            "你好，这是数字人直播。",
+            Origin::Upload,
+            true,
+        )
+        .unwrap();
         let service_dir = tempfile::tempdir().unwrap();
         let config_path = service_dir.path().join("cosyvoice3.json");
         fs::write(
             &config_path,
-            serde_json::to_vec(&serde_json::json!({"port": 50000, "models": [{"id": "cosyvoice3"}]}))
-                .unwrap(),
+            serde_json::to_vec(
+                &serde_json::json!({"port": 50000, "models": [{"id": "cosyvoice3"}]}),
+            )
+            .unwrap(),
         )
         .unwrap();
         let restart: Vec<String> = if cfg!(windows) {
@@ -957,8 +1067,15 @@ mod tests {
         let source_dir = tempfile::tempdir().unwrap();
         let source = source_dir.path().join("clip.wav");
         fs::write(&source, wav(16000, 1, 5000)).unwrap();
-        let entry = upload(&data, &source, "音色", "你好，这是数字人直播。", Origin::Upload, true)
-            .unwrap();
+        let entry = upload(
+            &data,
+            &source,
+            "音色",
+            "你好，这是数字人直播。",
+            Origin::Upload,
+            true,
+        )
+        .unwrap();
         data.compare_workbench_setting(
             WorkbenchSetting::SpeechModels,
             None,
@@ -977,7 +1094,10 @@ mod tests {
         let outcome = delete(&data, &entry.id, true).unwrap();
         assert_eq!(outcome.detail, "VOICE_PENDING_NO_MANAGE");
         assert!(list(&data).unwrap().is_empty());
-        assert_eq!(delete(&data, &entry.id, true).unwrap_err(), "VOICE_NOT_FOUND");
+        assert_eq!(
+            delete(&data, &entry.id, true).unwrap_err(),
+            "VOICE_NOT_FOUND"
+        );
     }
 
     /// Real audiocpp round-trip: upload → merge → operator restart command →

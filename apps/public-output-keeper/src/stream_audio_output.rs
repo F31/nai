@@ -37,7 +37,7 @@ mod windows {
         studio_media::{ClockState, PlaybackClockObservation},
         studio_stream_audio::{Command, Receipt, State, WireVersion, command::Action},
     };
-    use nai_media_core::{stream_pcm::Buffer, audio_lease::AudioLease};
+    use nai_media_core::{audio_lease::AudioLease, stream_pcm::Buffer};
     use prost::Message;
     use ring::hmac;
     use std::{
@@ -59,14 +59,11 @@ mod windows {
         if args.len() != 2 || args[0] != "--pipe" {
             return Err(StreamAudioError);
         }
-        let suffix = args[1]
-            .strip_prefix(STREAM_PIPE_PREFIX)
-            .ok_or(())?;
+        let suffix = args[1].strip_prefix(STREAM_PIPE_PREFIX).ok_or(())?;
         if suffix.len() != 64 || !suffix.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(StreamAudioError);
         }
-        let secret =
-            zeroize::Zeroizing::new(std::env::var("NAI_AUDIO_TOKEN").map_err(|_| ())?);
+        let secret = zeroize::Zeroizing::new(std::env::var("NAI_AUDIO_TOKEN").map_err(|_| ())?);
         if secret.len() != 64 || !secret.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(StreamAudioError);
         }

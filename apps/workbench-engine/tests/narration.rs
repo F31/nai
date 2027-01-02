@@ -344,15 +344,17 @@ fn prepared_source_waits_for_consumer_ready_and_rejects_lost_gate() {
 #[cfg(windows)]
 #[ignore = "explicit Windows prepared silent PCM clock and consumer-loss test"]
 fn prepared_pcm_uses_device_clock_and_stops_on_consumer_loss() {
-    use nai_workbench_engine::{audio::stream_audio::play_prepared_with_clock, audio::stream_clock};
+    use nai_workbench_engine::{
+        audio::stream_audio::play_prepared_with_clock, audio::stream_clock,
+    };
     let binary = std::path::PathBuf::from(std::env::var_os("NAI_STREAM_AUDIO_OUTPUT").unwrap());
     let (tx, rx) = stream_clock::channel();
     let consumer = std::thread::spawn(move || {
         let mut stopped = false;
         let mut running = 0;
         for event in rx {
-            stopped |=
-                event.observation().state == nai_contracts::studio_media::ClockState::Stopped as i32;
+            stopped |= event.observation().state
+                == nai_contracts::studio_media::ClockState::Stopped as i32;
             running += u32::from(event.running().is_some());
         }
         (stopped, running)

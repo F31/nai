@@ -70,10 +70,19 @@ pub(crate) fn command(
         .env("HOME", external_path(&home))
         .env("MPLCONFIGDIR", external_path(&matplotlib))
         .env("MPLBACKEND", "Agg")
-        .env("HF_HOME", external_path(&config.temp_dir.join("huggingface")))
+        .env(
+            "HF_HOME",
+            external_path(&config.temp_dir.join("huggingface")),
+        )
         .env("TORCH_HOME", external_path(&config.temp_dir.join("torch")))
-        .env("TRITON_CACHE_DIR", external_path(&config.temp_dir.join("triton")))
-        .env("CUDA_CACHE_PATH", external_path(&config.temp_dir.join("cuda")))
+        .env(
+            "TRITON_CACHE_DIR",
+            external_path(&config.temp_dir.join("triton")),
+        )
+        .env(
+            "CUDA_CACHE_PATH",
+            external_path(&config.temp_dir.join("cuda")),
+        )
         .env(
             "TORCHINDUCTOR_CACHE_DIR",
             external_path(&config.temp_dir.join("inductor")),
@@ -134,9 +143,6 @@ mod tests {
             external_path(Path::new(r"\\?\UNC\host\share\temp")),
             r"\\host\share\temp"
         );
-        assert_eq!(
-            external_path(Path::new(r"C:\plain\path")),
-            r"C:\plain\path"
-        );
+        assert_eq!(external_path(Path::new(r"C:\plain\path")), r"C:\plain\path");
     }
 }

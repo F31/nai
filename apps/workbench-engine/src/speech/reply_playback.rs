@@ -1,9 +1,9 @@
 //! Single task admission, answer resolution and verified whole-sentence recovery.
 #[cfg(windows)]
 use crate::{
-    speech::prepared_plan::Plan,
     live::question::{Authority, Cursor, Slot},
     live::stream_output::PreparedSession,
+    speech::prepared_plan::Plan,
 };
 
 #[cfg(windows)]

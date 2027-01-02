@@ -9,7 +9,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn wait(c: &Controller, kind: Kind, request: u64, seconds: u64) -> nai_contracts::studio_live::Event {
+fn wait(
+    c: &Controller,
+    kind: Kind,
+    request: u64,
+    seconds: u64,
+) -> nai_contracts::studio_live::Event {
     let began = Instant::now();
     loop {
         let event = c.status();

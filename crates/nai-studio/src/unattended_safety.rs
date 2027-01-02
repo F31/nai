@@ -20,8 +20,7 @@ pub const DEFAULT_CALL_CAP: u64 = 200;
 // `validate_no_plaintext_secrets` 会把任何非空的 `authorization` 键当成明文密钥拒绝写入
 // （`SAFETY_IO`），导致真实宿主上带预检报告的持久化全部失败。阻断码仍为
 // `SAFETY_AUTHORIZATION_REQUIRED`。
-pub const PREFLIGHT_ITEMS: [&str; 5] =
-    ["clock", "route", "authorized", "content", "call-cap"];
+pub const PREFLIGHT_ITEMS: [&str; 5] = ["clock", "route", "authorized", "content", "call-cap"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -505,11 +504,7 @@ impl UnattendedSafety {
     }
 
     /// 显式武装公开输出；静音后必须先通过 `recover`，且每次武装递增 epoch。
-    pub fn arm_public_output(
-        &mut self,
-        verification: PreflightInput,
-        now_ms: u64,
-    ) -> Result<View> {
+    pub fn arm_public_output(&mut self, verification: PreflightInput, now_ms: u64) -> Result<View> {
         self.require_running()?;
         self.require_clock(now_ms)?;
         let session = self.session()?;

@@ -47,15 +47,21 @@ pub(super) enum Draft {
         #[serde(skip_serializing_if = "Option::is_none")]
         collector_url: Option<String>,
     },
-    Bilibili { room_id: String },
+    Bilibili {
+        room_id: String,
+    },
     Youtube {
         #[serde(skip_serializing_if = "Option::is_none")]
         video_id: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         channel: Option<String>,
     },
-    Wechat { cdp_port: u16 },
-    Kuaishou { user_id: String },
+    Wechat {
+        cdp_port: u16,
+    },
+    Kuaishou {
+        user_id: String,
+    },
 }
 
 #[derive(Deserialize)]
@@ -66,10 +72,7 @@ pub(super) enum Action {
     Save { draft: Draft },
 }
 
-fn stored_state(
-    data: &DataRoot,
-    platform: Platform,
-) -> Result<Option<serde_json::Value>, String> {
+fn stored_state(data: &DataRoot, platform: Platform) -> Result<Option<serde_json::Value>, String> {
     super::setting_state(data, platform.setting(), || {
         let path = super::data_path(data, platform.file())?;
         Draft::load(&path, platform)?
@@ -117,21 +120,33 @@ impl Draft {
     pub fn check(&self) -> Result<(), &'static str> {
         fn identifier(value: &str) -> bool {
             (1..=128).contains(&value.len())
-                && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+                && value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
         }
 
         let valid = match self {
-            Self::Douyin { room_id, collector_url } => identifier(room_id)
-                && collector_url.as_deref().is_none_or(|value| {
-                    value.strip_prefix("ws://127.0.0.1:").is_some_and(|port| {
-                        port.len() <= 5 && port.bytes().all(|byte| byte.is_ascii_digit())
-                            && port.parse::<u16>().is_ok_and(|value| value > 0)
+            Self::Douyin {
+                room_id,
+                collector_url,
+            } => {
+                identifier(room_id)
+                    && collector_url.as_deref().is_none_or(|value| {
+                        value.strip_prefix("ws://127.0.0.1:").is_some_and(|port| {
+                            port.len() <= 5
+                                && port.bytes().all(|byte| byte.is_ascii_digit())
+                                && port.parse::<u16>().is_ok_and(|value| value > 0)
+                        })
                     })
-                }),
+            }
             Self::Bilibili { room_id } => identifier(room_id),
-            Self::Youtube { video_id, channel } => (video_id.is_some() || channel.is_some())
-                && video_id.as_deref().is_none_or(identifier)
-                && channel.as_deref().is_none_or(|value| identifier(value.strip_prefix('@').unwrap_or(value))),
+            Self::Youtube { video_id, channel } => {
+                (video_id.is_some() || channel.is_some())
+                    && video_id.as_deref().is_none_or(identifier)
+                    && channel
+                        .as_deref()
+                        .is_none_or(|value| identifier(value.strip_prefix('@').unwrap_or(value)))
+            }
             Self::Wechat { cdp_port } => *cdp_port > 0,
             Self::Kuaishou { user_id } => identifier(user_id),
         };
@@ -174,11 +189,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let data = DataRoot::open(dir.path()).unwrap();
         let fixtures = [
-            (Platform::Douyin, r#"{"platform":"douyin","room_id":"123","collector_url":"ws://127.0.0.1:1089"}"#),
-            (Platform::Bilibili, r#"{"platform":"bilibili","room_id":"456"}"#),
-            (Platform::Youtube, r#"{"platform":"youtube","video_id":"video-id","channel":"@channel"}"#),
+            (
+                Platform::Douyin,
+                r#"{"platform":"douyin","room_id":"123","collector_url":"ws://127.0.0.1:1089"}"#,
+            ),
+            (
+                Platform::Bilibili,
+                r#"{"platform":"bilibili","room_id":"456"}"#,
+            ),
+            (
+                Platform::Youtube,
+                r#"{"platform":"youtube","video_id":"video-id","channel":"@channel"}"#,
+            ),
             (Platform::Wechat, r#"{"platform":"wechat","cdp_port":9223}"#),
-            (Platform::Kuaishou, r#"{"platform":"kuaishou","user_id":"user-id"}"#),
+            (
+                Platform::Kuaishou,
+                r#"{"platform":"kuaishou","user_id":"user-id"}"#,
+            ),
         ];
         for (_, fixture) in fixtures {
             save(&data, serde_json::from_str(fixture).unwrap()).unwrap();
@@ -186,7 +213,10 @@ mod tests {
         let reopened = DataRoot::open(dir.path()).unwrap();
         for (platform, fixture) in fixtures {
             let stored = read(&reopened, platform).unwrap().unwrap();
-            assert_eq!(serde_json::to_value(stored).unwrap(), serde_json::from_str::<serde_json::Value>(fixture).unwrap());
+            assert_eq!(
+                serde_json::to_value(stored).unwrap(),
+                serde_json::from_str::<serde_json::Value>(fixture).unwrap()
+            );
         }
         assert!(read(&reopened, Platform::Twitch).unwrap().is_none());
     }
@@ -224,7 +254,9 @@ mod tests {
             r#"{"platform":"bilibili","room_id":"https://example.invalid"}"#,
             r#"{"platform":"douyin","room_id":"123","collector_url":"ws://example.invalid:1089"}"#,
         ] {
-            assert!(serde_json::from_str::<Draft>(fixture).map_or(true, |draft| draft.check().is_err()));
+            assert!(
+                serde_json::from_str::<Draft>(fixture).map_or(true, |draft| draft.check().is_err())
+            );
         }
     }
 }

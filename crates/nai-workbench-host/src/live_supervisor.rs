@@ -63,7 +63,9 @@ impl AutomaticReplyTicket {
         if event.request_sequence == sequence
             && event.code == "REPLY_ANSWER_PLAYED"
             && event.kind == Kind::Starting as i32
-            && event.samples.is_some_and(|n| n > 0 && event.played_samples == Some(n))
+            && event
+                .samples
+                .is_some_and(|n| n > 0 && event.played_samples == Some(n))
         {
             self.played.store(true, Ordering::Release);
         }
@@ -140,8 +142,7 @@ impl Controller {
                         .and_then(|n| n.to_str())
                         .is_some_and(|actual| {
                             actual == name
-                                || (actual == WORKBENCH_EXE
-                                    && name == STREAM_AUDIO_OUTPUT_EXE)
+                                || (actual == WORKBENCH_EXE && name == STREAM_AUDIO_OUTPUT_EXE)
                         })
             {
                 return Err("PROGRAMS_MISSING".into());
@@ -694,8 +695,12 @@ mod tests {
     fn answer_receipt_requires_matching_sequence_and_all_samples() {
         let ticket = AutomaticReplyTicket::new(Instant::now() + Duration::from_secs(5), 1);
         let mut event = Event {
-            request_sequence: 8, kind: Kind::Starting as i32, code: "REPLY_ANSWER_PLAYED".into(),
-            samples: Some(120), played_samples: Some(119), ..Default::default()
+            request_sequence: 8,
+            kind: Kind::Starting as i32,
+            code: "REPLY_ANSWER_PLAYED".into(),
+            samples: Some(120),
+            played_samples: Some(119),
+            ..Default::default()
         };
         ticket.observe_answer(8, &event);
         assert!(!ticket.answer_played());

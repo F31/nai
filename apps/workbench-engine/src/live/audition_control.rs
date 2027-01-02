@@ -690,7 +690,10 @@ mod trace_tests {
     #[test]
     fn audition_trace_is_anonymous_and_matches_host_voice_check_shape() {
         let mut buf = Vec::new();
-        trace_timed(&mut buf, &event(7, Kind::Completed, "COMPLETED", false, Some(14816)));
+        trace_timed(
+            &mut buf,
+            &event(7, Kind::Completed, "COMPLETED", false, Some(14816)),
+        );
         let line = String::from_utf8(buf).unwrap();
         let body = line
             .strip_prefix("voice-check ")

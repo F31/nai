@@ -770,11 +770,7 @@ impl<G: StoryGenerator, S: StoryStore> StorySkill<G, S> {
     }
 
     /// 出声前复检预取槽；旧分支或旧版本返回 None 且不产生播放候选。
-    pub fn take_prefetch(
-        &mut self,
-        branch_id: &str,
-        version: u64,
-    ) -> Result<Option<Prefetch>> {
+    pub fn take_prefetch(&mut self, branch_id: &str, version: u64) -> Result<Option<Prefetch>> {
         let active = self
             .active()
             .ok()

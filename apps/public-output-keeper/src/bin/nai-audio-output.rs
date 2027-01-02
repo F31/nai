@@ -86,9 +86,7 @@ mod windows {
         if args.len() != 2 || args[0] != "--pipe" {
             return Err(());
         }
-        let suffix = args[1]
-            .strip_prefix(r"\\.\pipe\nai-audio-")
-            .ok_or(())?;
+        let suffix = args[1].strip_prefix(r"\\.\pipe\nai-audio-").ok_or(())?;
         if suffix.len() != 64 || !suffix.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(());
         }

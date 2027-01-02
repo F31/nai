@@ -254,7 +254,14 @@ mod tests {
             matches!(drill.submit(first, 1, now + Duration::from_secs(15), decide, ticket, no_dispatch), Err(error) if error == "DRILL_STALE")
         );
         drill
-            .submit(first, 2, now + Duration::from_secs(15), decide, ticket, no_dispatch)
+            .submit(
+                first,
+                2,
+                now + Duration::from_secs(15),
+                decide,
+                ticket,
+                no_dispatch,
+            )
             .unwrap();
         drill.disable();
         assert!(drill.status(now).pending_event.is_none());

@@ -1,8 +1,8 @@
 //! RF01 narrow host: fixed child, ephemeral inherited credential, no legacy state/DB.
-pub mod foundation;
-pub mod public_output;
 pub mod audition_supervisor;
+pub mod foundation;
 pub mod live_supervisor;
+pub mod public_output;
 use nai_contracts::{workbench::*, workbench_wire as wire};
 use prost::Message;
 use std::{
@@ -199,6 +199,6 @@ fn background_command(program: &Path) -> std::process::Command {
 }
 
 pub mod human_mic;
-pub mod voice_recorder;
-pub mod tts_provider;
 pub mod llm_provider;
+pub mod tts_provider;
+pub mod voice_recorder;

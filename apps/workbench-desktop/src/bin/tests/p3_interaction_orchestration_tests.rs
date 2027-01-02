@@ -25,13 +25,10 @@ fn social_and_reply_contend_for_one_permit_and_mainline_yields_to_nothing() {
     )
     .unwrap();
     let permit = director.commit_grant(now, social).unwrap();
-    assert!(
-        director_request(&mut director, &mut sequence, DirectorTask::Reply, false).is_err()
-    );
+    assert!(director_request(&mut director, &mut sequence, DirectorTask::Reply, false).is_err());
     assert_eq!(director.settle(complete(permit, 120)), Ok(()));
 
-    let reply =
-        director_request(&mut director, &mut sequence, DirectorTask::Reply, false).unwrap();
+    let reply = director_request(&mut director, &mut sequence, DirectorTask::Reply, false).unwrap();
     let permit = director.commit_grant(now, reply).unwrap();
     assert_eq!(permit.task, DirectorTask::Reply);
     assert!(director.settle(complete(permit, 240)).is_ok());
@@ -71,9 +68,7 @@ fn protection_window_blocks_interaction_requests_from_host_helper() {
             epoch: director.epoch(),
             task: DirectorTask::Reply,
             has_mainline: false,
-            deadline: base
-                + Duration::from_secs(id * 10)
-                + director.policy().candidate_deadline,
+            deadline: base + Duration::from_secs(id * 10) + director.policy().candidate_deadline,
         };
         sequence += 1;
         let at = base + Duration::from_secs(id * 10);
@@ -180,8 +175,7 @@ fn sentence_boundary_reply_complete_then_mainline_resumes_at_exact_position() {
     let mut director = LiveDirector::default();
     let mut sequence = 0;
     let now = director_now();
-    let reply =
-        director_request(&mut director, &mut sequence, DirectorTask::Reply, false).unwrap();
+    let reply = director_request(&mut director, &mut sequence, DirectorTask::Reply, false).unwrap();
     let permit = director.commit_grant(now, reply).unwrap();
     assert!(director.settle(complete(permit, 4800)).is_ok());
     assert_eq!(director.last_played_sample(), Some(4800));
@@ -231,10 +225,7 @@ fn aborted_reply_without_audio_does_not_block_the_next_review_request() {
     );
     let mut inbox = LiveInbox::default();
     let first = request_director_permit(&mut inbox, DirectorTask::Reply, false).unwrap();
-    let permit = inbox
-        .director
-        .commit_grant(director_now(), first)
-        .unwrap();
+    let permit = inbox.director.commit_grant(director_now(), first).unwrap();
     assert_eq!(
         inbox.director.settle(PlaybackReceipt {
             permit_id: permit.id,

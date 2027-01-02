@@ -138,8 +138,14 @@ fn validate(packages: &[Package]) -> Vec<String> {
                     || dependency == "ort"
                     || dependency.starts_with("cuda");
                 let http = matches!(dependency.as_str(), "reqwest" | "hyper" | "ureq");
-                if (matches!(source.layer.as_str(), "contracts" | "kernel" | "core" | "domain" | "composer") && native)
-                    || (matches!(source.layer.as_str(), "media" | "core" | "domain" | "composer") && http)
+                if (matches!(
+                    source.layer.as_str(),
+                    "contracts" | "kernel" | "core" | "domain" | "composer"
+                ) && native)
+                    || (matches!(
+                        source.layer.as_str(),
+                        "media" | "core" | "domain" | "composer"
+                    ) && http)
                 {
                     errors.push(format!(
                         "{} ({}) must not access dependency {} via {}",
@@ -362,10 +368,7 @@ mod tests {
 
     #[test]
     fn keeper_and_worker_cannot_disguise_media_layer_or_import_provider() {
-        for path in [
-            "apps/render-worker",
-            "apps/human-mic-worker",
-        ] {
+        for path in ["apps/render-worker", "apps/human-mic-worker"] {
             let provider = package(
                 "nai-provider-core",
                 "crates/nai-provider-core",
@@ -508,12 +511,25 @@ mod tests {
                 .any(|error| error.contains("nai-studio (domain) must not depend on vendor")),
             "{errors:?}"
         );
-        assert!(errors.iter().any(|error| error.contains("tauri")), "{errors:?}");
+        assert!(
+            errors.iter().any(|error| error.contains("tauri")),
+            "{errors:?}"
+        );
 
         let valid = vec![
-            package("nai-studio", "crates/nai-studio", "domain", &["nai-contracts", "nai-workbench-host"]),
+            package(
+                "nai-studio",
+                "crates/nai-studio",
+                "domain",
+                &["nai-contracts", "nai-workbench-host"],
+            ),
             package("nai-contracts", "crates/nai-contracts", "contracts", &[]),
-            package("nai-workbench-host", "crates/nai-workbench-host", "hosts", &["nai-contracts"]),
+            package(
+                "nai-workbench-host",
+                "crates/nai-workbench-host",
+                "hosts",
+                &["nai-contracts"],
+            ),
         ];
         assert!(validate(&valid).is_empty());
     }
@@ -527,9 +543,19 @@ mod tests {
                 "composer",
                 &["nai-studio", "nai-contracts", "nai-workbench-host"],
             ),
-            package("nai-studio", "crates/nai-studio", "domain", &["nai-contracts"]),
+            package(
+                "nai-studio",
+                "crates/nai-studio",
+                "domain",
+                &["nai-contracts"],
+            ),
             package("nai-contracts", "crates/nai-contracts", "contracts", &[]),
-            package("nai-workbench-host", "crates/nai-workbench-host", "hosts", &["nai-studio"]),
+            package(
+                "nai-workbench-host",
+                "crates/nai-workbench-host",
+                "hosts",
+                &["nai-studio"],
+            ),
         ];
         assert!(validate(&valid).is_empty(), "{:?}", validate(&valid));
         for (name, path, layer) in [
@@ -555,7 +581,10 @@ mod tests {
             "composer",
             &["tauri"],
         )]);
-        assert!(native.iter().any(|error| error.contains("tauri")), "{native:?}");
+        assert!(
+            native.iter().any(|error| error.contains("tauri")),
+            "{native:?}"
+        );
         let disguised = validate(&[package("nai-composer", "crates/nai-composer", "app", &[])]);
         assert!(!disguised.is_empty(), "composer 不得伪装为 app 层");
     }

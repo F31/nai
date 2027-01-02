@@ -1,12 +1,12 @@
 //! RF01 bootstrap inspection. No sessions, storage, provider, device or output grants.
 pub mod credential_rewrap;
+pub mod dependency_probe;
 pub mod migration_backup;
 pub mod public_guard;
 pub mod public_media;
 pub mod public_output_binding;
 pub mod public_standby;
 pub mod script_preparation;
-pub mod dependency_probe;
 pub mod workspace_budget;
 use nai_contracts::workbench::*;
 use nai_contracts::workbench_wire::{FRAME_LIMIT, TTL_MS, VERSION};

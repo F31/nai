@@ -213,9 +213,7 @@ impl DataRoot {
         let root = root.canonicalize()?;
         let config = options.config.unwrap_or_else(|| default_config(&root));
         if !config.is_object() {
-            return Err(StoreError::InvalidConfig(
-                "root must be an object".into(),
-            ));
+            return Err(StoreError::InvalidConfig("root must be an object".into()));
         }
         validate_no_plaintext_secrets(&config)?;
         let data = Self { root, config };
@@ -364,18 +362,14 @@ impl DataRoot {
         let raw = std::fs::read_to_string(path)?;
         let value: Value = serde_json::from_str(&raw)?;
         if !value.is_object() {
-            return Err(StoreError::InvalidConfig(
-                "root must be an object".into(),
-            ));
+            return Err(StoreError::InvalidConfig("root must be an object".into()));
         }
         Ok(value)
     }
 
     pub fn save_config(&self, value: &Value) -> Result<()> {
         if !value.is_object() {
-            return Err(StoreError::InvalidConfig(
-                "root must be an object".into(),
-            ));
+            return Err(StoreError::InvalidConfig("root must be an object".into()));
         }
         validate_no_plaintext_secrets(value)?;
         self.write_json(&self.config_path()?, value)
@@ -469,8 +463,8 @@ impl DataRoot {
     /// an absolute, regular, non-symlink JPEG stored content-addressed under
     /// `avatar-photos/<sha256>.jpg`.
     fn import_portrait(&self, source: &Path, options: ImportOptions<'_>) -> Result<ImportedAsset> {
-        let (bytes, meta) = nai_avatar_files::photo::read_photo_file(source)
-            .map_err(StoreError::InvalidConfig)?;
+        let (bytes, meta) =
+            nai_avatar_files::photo::read_photo_file(source).map_err(StoreError::InvalidConfig)?;
         let stored = nai_avatar_files::photo::store_photo(self.root(), &bytes)
             .map_err(StoreError::InvalidConfig)?;
         if stored != meta {
@@ -1339,11 +1333,7 @@ mod tests {
         let source = tmp.path().join("source.txt");
         std::fs::write(&source, b"source").unwrap();
         let escaped = data_path.join("..").join("source.txt");
-        let result = root.import_asset(
-            AssetKind::Knowledge,
-            escaped,
-            ImportOptions::default(),
-        );
+        let result = root.import_asset(AssetKind::Knowledge, escaped, ImportOptions::default());
         assert!(matches!(result, Err(StoreError::UnsafePath(_))));
         assert_eq!(
             std::fs::read_dir(root.assets_dir().unwrap().join("knowledge"))

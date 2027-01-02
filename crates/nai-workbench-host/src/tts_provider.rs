@@ -62,9 +62,9 @@ pub fn check(
     validate(endpoint, deadline_ms, provider)?;
     match provider {
         ProviderSpec::Qwen(qwen) => qwen.check(endpoint, deadline_ms).map_err(|_| QWEN_CHECK),
-        ProviderSpec::Audiocpp(voice) => {
-            voice.check(endpoint, deadline_ms).map_err(|_| AUDIOCPP_CHECK)
-        }
+        ProviderSpec::Audiocpp(voice) => voice
+            .check(endpoint, deadline_ms)
+            .map_err(|_| AUDIOCPP_CHECK),
     }
 }
 

@@ -52,9 +52,7 @@ fn wav(sample_rate: u32, samples: &[i16]) -> Vec<u8> {
 }
 
 fn pcm(samples: usize) -> Vec<u8> {
-    (0..samples as i16)
-        .flat_map(|n| n.to_le_bytes())
-        .collect()
+    (0..samples as i16).flat_map(|n| n.to_le_bytes()).collect()
 }
 
 fn delta(bytes: &[u8]) -> String {
@@ -341,9 +339,7 @@ fn a_declared_streaming_entry_delivers_each_delta_before_the_receipt() {
     let (first_sent, second_sent) = (first.clone(), second.clone());
     let worker = std::thread::spawn(move || {
         let (mut stream, body) = accept_request(&listener);
-        seen_tx
-            .send(serde_json::from_str(&body).unwrap())
-            .unwrap();
+        seen_tx.send(serde_json::from_str(&body).unwrap()).unwrap();
         let head = delta(&first_sent);
         let rest = format!("{}{}{}", delta(&second_sent), receipt(), terminator());
         write!(
@@ -423,8 +419,7 @@ fn an_offline_server_rejection_returns_no_audio() {
             .recv_timeout(Duration::from_secs(4))
             .unwrap()
             .unwrap();
-        let body =
-            r#"{"error":{"message":"speech streaming requires a model configured with mode=streaming"}}"#;
+        let body = r#"{"error":{"message":"speech streaming requires a model configured with mode=streaming"}}"#;
         // The live server reports this rejection as a 500, not a 4xx.
         r.respond(
             tiny_http::Response::from_string(body)
@@ -483,7 +478,10 @@ fn malformed_or_truncated_streams_fail_closed() {
         // Transport EOF before the receipt: a dropped connection must never
         // look like a finished sentence.
         (one.clone(), Some(Error::ProtocolError)),
-        (format!("{one}data: not-json\n\n{}", receipt()), Some(Error::ProtocolError)),
+        (
+            format!("{one}data: not-json\n\n{}", receipt()),
+            Some(Error::ProtocolError),
+        ),
         (
             format!(
                 "{one}data: {{\"type\":\"speech.audio.delta\",\"audio\":\"%%%\"}}\n\n{one}{}",
@@ -517,10 +515,7 @@ fn malformed_or_truncated_streams_fail_closed() {
             format!("{}{}", receipt(), terminator()),
             Some(Error::ProtocolError),
         ),
-        (
-            format!("{one}{}{}", receipt(), terminator()),
-            None,
-        ),
+        (format!("{one}{}{}", receipt(), terminator()), None),
         // An event this transport never asked for carries no audio and does
         // not break an otherwise intact stream.
         (
@@ -616,9 +611,7 @@ fn a_sealed_entry_keeps_the_complete_clip_transport_when_streaming_is_declared()
         assert_eq!(request.url(), "/v1/audio/speech");
         let mut body = String::new();
         request.as_reader().read_to_string(&mut body).unwrap();
-        seen_tx
-            .send(serde_json::from_str(&body).unwrap())
-            .unwrap();
+        seen_tx.send(serde_json::from_str(&body).unwrap()).unwrap();
         let clip = wav(24_000, &(0..4800).map(|n| n as i16).collect::<Vec<_>>());
         request
             .respond(tiny_http::Response::from_data(clip))
@@ -688,7 +681,11 @@ fn check_verifies_the_declared_streaming_model_mode() {
 fn live_streaming_entry_yields_pcm_before_completion() {
     let endpoint = std::env::var("NAI_TTS_STREAM_ENDPOINT")
         .unwrap_or_else(|_| "http://127.0.0.1:50004/v1".into());
-    let mut live = config_of(endpoint, voice("qwen3-base-stream", "", true), Delivery::Auto);
+    let mut live = config_of(
+        endpoint,
+        voice("qwen3-base-stream", "", true),
+        Delivery::Auto,
+    );
     live.deadline_ms = 30_000;
     let started = Instant::now();
     let mut parts = 0usize;
@@ -709,7 +706,10 @@ fn live_streaming_entry_yields_pcm_before_completion() {
     let wall_ms = started.elapsed().as_millis();
     match outcome {
         Ok(summary) => {
-            assert!(parts > 1, "expected incremental deltas, got {parts} part(s)");
+            assert!(
+                parts > 1,
+                "expected incremental deltas, got {parts} part(s)"
+            );
             assert_eq!(bytes as u64, summary.samples * 2);
             assert!(summary.first_pcm_ms <= summary.complete_ms);
             println!(
@@ -724,7 +724,10 @@ fn live_streaming_entry_yields_pcm_before_completion() {
             // Qwen3-TTS does not reliably emit EOS. Generation stops at the
             // requested frame bound, and the budget check turns the overrun
             // into a loud verdict instead of silently accepting a run-on clip.
-            assert!(parts > 1, "expected incremental deltas, got {parts} part(s)");
+            assert!(
+                parts > 1,
+                "expected incremental deltas, got {parts} part(s)"
+            );
             println!(
                 "live streaming: over-budget parts={parts} samples={} audio_ms={} first_delta_at_ms={} wall_ms={wall_ms}",
                 bytes / 2,

@@ -190,7 +190,8 @@ impl Builder {
     }
     pub fn finish(self, production: &Production) -> Result<Asset, Error> {
         self.op.check()?;
-        if production.render.kind != nai_contracts::studio_avatar_stream::Kind::RenderComplete as i32
+        if production.render.kind
+            != nai_contracts::studio_avatar_stream::Kind::RenderComplete as i32
             || production.render.epoch != self.epoch
         {
             return Err(Error::ProtocolError);

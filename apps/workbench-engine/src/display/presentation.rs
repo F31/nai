@@ -84,7 +84,8 @@ mod tests {
         // Isolated native UI maintenance, not a model/network deadline.
         let op = Operation::maintenance(180000).unwrap();
         let child = op.maintenance_child(180000).unwrap();
-        let mut witness = crate::display::window_witness::Witness::new(dir.join("window-pixels.json"));
+        let mut witness =
+            crate::display::window_witness::Witness::new(dir.join("window-pixels.json"));
         std::fs::write(
             dir.join("ready.json"),
             b"{\"scope\":\"native_zero_area_guard_not_media_acceptance\"}",

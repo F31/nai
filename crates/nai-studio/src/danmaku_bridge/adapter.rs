@@ -104,7 +104,9 @@ impl Envelope {
     }
 
     pub fn nick(&self) -> Option<String> {
-        self.actor.as_ref().map(|actor| actor.nick.trim().to_owned())
+        self.actor
+            .as_ref()
+            .map(|actor| actor.nick.trim().to_owned())
     }
 
     pub fn uid(&self) -> Option<String> {
@@ -141,30 +143,38 @@ impl Envelope {
             .map(str::trim)
             .filter(|body| !body.is_empty());
         let text = match self.kind.as_str() {
-            "Chat" => self.data_str(&["content"]).or_else(|| body.map(str::to_owned)),
-            "Gift" => self.gift().map(|gift| {
-                let mut text = format!("送出 {} × {}", gift.item, gift.count);
-                if let Some(value) = gift.value {
-                    text.push_str(&format!("（{value} 钻）"));
-                }
-                text
-            }).or_else(|| body.map(str::to_owned)),
+            "Chat" => self
+                .data_str(&["content"])
+                .or_else(|| body.map(str::to_owned)),
+            "Gift" => self
+                .gift()
+                .map(|gift| {
+                    let mut text = format!("送出 {} × {}", gift.item, gift.count);
+                    if let Some(value) = gift.value {
+                        text.push_str(&format!("（{value} 钻）"));
+                    }
+                    text
+                })
+                .or_else(|| body.map(str::to_owned)),
             "EnterRoom" => Some("进入直播间".into()),
             "Follow" => Some("关注了主播".into()),
             "Like" => Some(match self.like_count() {
                 1 => "点赞".to_owned(),
                 count => format!("点赞 × {count}"),
             }),
-            "Subscribe" => self.data_str(&["item"]).map(|item| match self.data_u32(&["count"]) {
-                Some(count) => format!("开通 {item} × {count}"),
-                None => format!("开通 {item}"),
-            }),
-            "SuperChat" => self
-                .data_str(&["content"])
-                .map(|content| match self.data_f64(&["price"]) {
-                    Some(price) => format!("付费留言 ¥{price:.1}：{content}"),
-                    None => format!("付费留言：{content}"),
+            "Subscribe" => self
+                .data_str(&["item"])
+                .map(|item| match self.data_u32(&["count"]) {
+                    Some(count) => format!("开通 {item} × {count}"),
+                    None => format!("开通 {item}"),
                 }),
+            "SuperChat" => {
+                self.data_str(&["content"])
+                    .map(|content| match self.data_f64(&["price"]) {
+                        Some(price) => format!("付费留言 ¥{price:.1}：{content}"),
+                        None => format!("付费留言：{content}"),
+                    })
+            }
             "EndLive" => Some("主播下播".into()),
             "LiveStatus" => body.map(str::to_owned),
             _ => None,
@@ -181,7 +191,9 @@ impl Envelope {
         if item.chars().count() > 64 || item.chars().any(char::is_control) {
             return None;
         }
-        let count = self.data_u32(&["count"]).filter(|count| (1..=1_000_000).contains(count))?;
+        let count = self
+            .data_u32(&["count"])
+            .filter(|count| (1..=1_000_000).contains(count))?;
         let value = self.data_u64(&["value"]);
         let group = self
             .data_str(&["group"])
@@ -199,7 +211,9 @@ impl Envelope {
     }
 
     pub fn like_count(&self) -> u32 {
-        self.data_u32(&["count"]).filter(|count| *count > 0).unwrap_or(1)
+        self.data_u32(&["count"])
+            .filter(|count| *count > 0)
+            .unwrap_or(1)
     }
 
     pub fn live_status(&self) -> LiveStatus {
@@ -210,13 +224,15 @@ impl Envelope {
     }
 
     fn data_str(&self, keys: &[&str]) -> Option<String> {
-        keys.iter().find_map(|key| self.data.get(*key)).and_then(|value| match value {
-            Value::String(text) => {
-                let text = text.trim();
-                (!text.is_empty()).then(|| text.chars().take(2048).collect())
-            }
-            _ => None,
-        })
+        keys.iter()
+            .find_map(|key| self.data.get(*key))
+            .and_then(|value| match value {
+                Value::String(text) => {
+                    let text = text.trim();
+                    (!text.is_empty()).then(|| text.chars().take(2048).collect())
+                }
+                _ => None,
+            })
     }
 
     fn data_u64(&self, keys: &[&str]) -> Option<u64> {
@@ -226,12 +242,14 @@ impl Envelope {
     }
 
     fn data_u32(&self, keys: &[&str]) -> Option<u32> {
-        self.data_u64(keys).and_then(|value| u32::try_from(value).ok()).or_else(|| {
-            keys.iter()
-                .find_map(|key| self.data.get(*key))
-                .and_then(Value::as_str)
-                .and_then(|text| text.parse().ok())
-        })
+        self.data_u64(keys)
+            .and_then(|value| u32::try_from(value).ok())
+            .or_else(|| {
+                keys.iter()
+                    .find_map(|key| self.data.get(*key))
+                    .and_then(Value::as_str)
+                    .and_then(|text| text.parse().ok())
+            })
     }
 
     fn data_f64(&self, keys: &[&str]) -> Option<f64> {

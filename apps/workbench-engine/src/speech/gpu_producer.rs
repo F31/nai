@@ -1,6 +1,6 @@
 //! Single model owner for one script, at most one sentence ahead of playback.
 use crate::{
-    avatar::stream::Resident, speech::script_source::Pipeline, audio::stream_clip::Clip,
+    audio::stream_clip::Clip, avatar::stream::Resident, speech::script_source::Pipeline,
     speech::stream_synthesis,
 };
 use nai_contracts::workbench::WorkbenchError as Error;

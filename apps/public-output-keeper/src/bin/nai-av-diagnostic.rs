@@ -127,11 +127,10 @@ mod windows {
         let input_stop = requested_stop.clone();
         std::thread::spawn(move || {
             let send = tx.clone();
-            let result =
-                shared_receiver::receive_verified(input_args.into_iter(), move |frame| {
-                    send.send(Event::Frame(frame))
-                        .map_err(|_| "presentation stopped".into())
-                });
+            let result = shared_receiver::receive_verified(input_args.into_iter(), move |frame| {
+                send.send(Event::Frame(frame))
+                    .map_err(|_| "presentation stopped".into())
+            });
             let _ = tx.send(match result {
                 Ok(()) => Event::Closed,
                 Err(error) => {

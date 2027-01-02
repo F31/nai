@@ -437,10 +437,7 @@ pub fn contracts(root: &Path) -> Result<(), String> {
     // `<target>/contracts/descriptor.bin`, and the tsc step above built the
     // TypeScript output the suite imports. Both are CI-only preconditions, so
     // this suite runs here instead of in `workbench_checks`.
-    node(
-        root,
-        &["--test", "tests/contracts/descriptor.test.mjs"],
-    )?;
+    node(root, &["--test", "tests/contracts/descriptor.test.mjs"])?;
     program(
         root,
         "cmake",
