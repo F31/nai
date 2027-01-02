@@ -574,8 +574,8 @@ pub(super) async fn live_default_config(
             .pick_folder()
             .await
             .map(|entry| vec![entry.path().to_owned()]),
-        Request::ImportPortrait { authorized: true } => rfd::AsyncFileDialog::new()
-            .set_title("选择已获授权的数字人肖像（可多选）")
+        Request::ImportPortrait => rfd::AsyncFileDialog::new()
+            .set_title("选择数字人肖像（JPG，可多选）")
             .add_filter("肖像图片", &["jpg", "jpeg"])
             .pick_files()
             .await

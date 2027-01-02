@@ -18,6 +18,10 @@ use std::{
 
 pub const SCHEMA_VERSION: i64 = 2;
 
+/// License note carried by every live portrait imported from the workbench.
+/// Only rows with this note are listed in or removed from the portrait library.
+pub const PORTRAIT_LICENSE_NOTE: &str = "operator authorized live portrait";
+
 #[derive(Debug)]
 pub enum StoreError {
     Io(std::io::Error),
@@ -423,6 +427,44 @@ impl DataRoot {
         }
     }
 
+    /// Remove one operator-authorized live portrait from the library. Returns
+    /// `false` when no matching portrait row exists. The content-addressed
+    /// photo is removed only once no character row references the same hash.
+    pub fn remove_portrait(&self, id: &str) -> Result<bool> {
+        let conn = self.open_db()?;
+        let hash: Option<Option<String>> = conn
+            .query_row(
+                "SELECT source_hash FROM characters WHERE id=?1 AND license_note=?2",
+                params![id, PORTRAIT_LICENSE_NOTE],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(hash) = hash else {
+            return Ok(false);
+        };
+        conn.execute(
+            "DELETE FROM characters WHERE id=?1 AND license_note=?2",
+            params![id, PORTRAIT_LICENSE_NOTE],
+        )?;
+        if let Some(hash) = hash {
+            let remaining: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM characters WHERE source_hash=?1",
+                params![hash],
+                |row| row.get(0),
+            )?;
+            if remaining == 0
+                && let Ok(path) = self.resolve(format!("avatar-photos/{hash}.jpg"))
+            {
+                match std::fs::remove_file(path) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
+        Ok(true)
+    }
+
     /// Portraits follow the single photo policy in `nai-avatar-files::photo`:
     /// an absolute, regular, non-symlink JPEG stored content-addressed under
     /// `avatar-photos/<sha256>.jpg`.
@@ -441,7 +483,7 @@ impl DataRoot {
         let path = self.resolve(&relative)?;
         let id = format!("portrait-{}", &hash[..16]);
         let name = asset_name(source, &id, options.name);
-        let license_note = options.license_note.unwrap_or("user confirmed at import");
+        let license_note = options.license_note.unwrap_or(PORTRAIT_LICENSE_NOTE);
         let now = now_ms()?;
         self.open_db()?.execute(
             "INSERT OR REPLACE INTO characters(id,name,source_image,driving_idle,license_note,source_hash,created_at)

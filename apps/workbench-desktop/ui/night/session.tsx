@@ -25,8 +25,9 @@ export type VisualView = {
 };
 export type VisualRequest = { action: 'read' | 'choose_model' }
     | { action: 'check' | 'apply'; model_dir: string | null }
-    | { action: 'import_portrait'; authorized: boolean }
+    | { action: 'import_portrait' }
     | { action: 'select_portrait'; id: string }
+    | { action: 'delete_portrait'; id: string }
     | { action: 'set_crop'; face_ratio: number };
 
 const visualErrors: Record<string, string> = {
@@ -35,7 +36,6 @@ const visualErrors: Record<string, string> = {
     PORTRAIT_LIMIT: '肖像库最多保存 64 张。',
     PORTRAIT_LIBRARY_IO: '无法读取或保存本机肖像。',
     VIDEO_SETTINGS_IO: '无法读取或保存视频模型设置。',
-    IMPORT_CONFIRM_REQUIRED: '请先确认拥有该肖像的使用权。',
 };
 
 export type TrialResult = { answer: string; status: string; samples?: number; timing?: AuditionEvent['timing'] };
@@ -76,11 +76,9 @@ export type NightSession = {
     visualBusy: boolean;
     visualNotice: string;
     visualError: boolean;
-    authorizedPortrait: boolean;
-    setAuthorizedPortrait: (value: boolean) => void;
     crop: number;
     setCrop: (value: number) => void;
-    updateVisual: (request: VisualRequest) => Promise<void>;
+    updateVisual: (request: VisualRequest) => Promise<boolean>;
     setupIssues: string[] | null;
     checkingSetup: boolean;
     checkSetup: () => Promise<void>;
@@ -147,7 +145,6 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
     const [visualBusy, setVisualBusy] = useState(false);
     const [visualNotice, setVisualNotice] = useState('');
     const [visualError, setVisualError] = useState(false);
-    const [authorizedPortrait, setAuthorizedPortrait] = useState(false);
     const [crop, setCrop] = useState(2);
     const [setupIssues, setSetupIssues] = useState<string[] | null>(null);
     const [checkingSetup, setCheckingSetup] = useState(false);
@@ -378,8 +375,8 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
     }
     safetyActionRef.current = applySafety;
 
-    async function updateVisual(request: VisualRequest) {
-        if (!native) return;
+    async function updateVisual(request: VisualRequest): Promise<boolean> {
+        if (!native) return false;
         setVisualBusy(true);
         setVisualNotice('');
         setVisualError(false);
@@ -387,7 +384,6 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
             const result = await invoke<VisualView>('live_default_config', { request });
             setVisual(result);
             setCrop(result.face_ratio);
-            if (request.action === 'import_portrait') setAuthorizedPortrait(false);
             if (result.blocker) {
                 setVisualError(true);
                 setVisualNotice(`资源不足，已阻断：${visualErrors[result.blocker] ?? message(result.blocker)}`);
@@ -395,14 +391,18 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
                 setVisualNotice(result.applied ? '视频模型已保存并应用。' : '视频模型已保存。到直播工作台选择肖像后即可装配会话。');
             } else if (request.action === 'select_portrait') {
                 setVisualNotice(result.applied ? '已切换本场肖像。' : '本场肖像已选。请到视频模型页保存设置。');
+            } else if (request.action === 'delete_portrait') {
+                setVisualNotice('已删除该数字人形象。');
             } else if (request.action === 'set_crop') {
                 setVisualNotice(result.applied ? `裁剪比例已保存并应用到本场（${result.face_ratio.toFixed(1)}）。` : `裁剪比例已保存（${result.face_ratio.toFixed(1)}），资源不足时尚未应用。`);
             }
             if (result.applied) await refresh();
             if (request.action !== 'read') pushLog('视频与肖像配置', request.action);
+            return true;
         } catch (reason) {
             setVisualError(true);
             setVisualNotice(visualErrors[String(reason)] ?? message(reason));
+            return false;
         } finally {
             setVisualBusy(false);
         }
@@ -442,7 +442,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         view, script, setScript, segments, segmentIndex: safeSegmentIndex, setSegmentIndex, segment, applyScene,
         error, preparedText, setPreparedText, question, setQuestion, participant, setParticipant,
         trial, trialResult, setTrialResult, enterTrial, closeTrial,
-        visual, visualBusy, visualNotice, visualError, authorizedPortrait, setAuthorizedPortrait, crop, setCrop, updateVisual,
+        visual, visualBusy, visualNotice, visualError, crop, setCrop, updateVisual,
         setupIssues, checkingSetup, checkSetup,
         safety: safetyState, applySafety, applySafetyEnd,
         audioFallback, obs, setObs, repeat, setRepeat, looping, rounds,

@@ -2,7 +2,7 @@ use super::avatar_stage::{CropSetting, DEFAULT_FACE_RATIO, StageResources};
 use super::{Live, find_root, load, worker_assets_ready, worker_executable};
 use base64::Engine as _;
 use nai_workbench_engine::shell_storage::workbench_store::{
-    AssetKind, DataRoot, ImportOptions, WorkbenchSetting,
+    AssetKind, DataRoot, ImportOptions, PORTRAIT_LICENSE_NOTE, WorkbenchSetting,
 };
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -14,8 +14,9 @@ pub(super) enum Request {
     Check { model_dir: Option<PathBuf> },
     ChooseModel,
     Apply { model_dir: Option<PathBuf> },
-    ImportPortrait { authorized: bool },
+    ImportPortrait,
     SelectPortrait { id: String },
+    DeletePortrait { id: String },
     SetCrop { face_ratio: f64 },
 }
 
@@ -118,7 +119,7 @@ fn portraits(data: &DataRoot) -> Result<Vec<Portrait>, String> {
         )
         .map_err(|_| "PORTRAIT_LIBRARY_IO")?;
     let rows = statement
-        .query_map(["operator authorized live portrait"], |row| {
+        .query_map([PORTRAIT_LICENSE_NOTE], |row| {
             Ok(Portrait {
                 id: row.get(0)?,
                 name: row.get(1)?,
@@ -291,7 +292,10 @@ pub(super) fn operation(
     let _guard = live.importing.try_lock().map_err(|_| "BUSY")?;
     if matches!(
         &request,
-        Request::Apply { .. } | Request::SelectPortrait { .. } | Request::SetCrop { .. }
+        Request::Apply { .. }
+            | Request::SelectPortrait { .. }
+            | Request::DeletePortrait { .. }
+            | Request::SetCrop { .. }
     ) {
         if super::controller(live).is_ok_and(|controller| controller.status().busy) {
             return Err("BUSY".into());
@@ -360,10 +364,7 @@ pub(super) fn operation(
             manual = model_dir;
             report = Some(items);
         }
-        Request::ImportPortrait { authorized } => {
-            if !authorized {
-                return Err("IMPORT_CONFIRM_REQUIRED".into());
-            }
+        Request::ImportPortrait => {
             if let Some(paths) = picked {
                 if candidates.len() + paths.len() > 64 {
                     return Err("PORTRAIT_LIMIT".into());
@@ -376,7 +377,7 @@ pub(super) fn operation(
                         path,
                         ImportOptions {
                             name: None,
-                            license_note: Some("operator authorized live portrait"),
+                            license_note: Some(PORTRAIT_LICENSE_NOTE),
                         },
                     )
                     .map_err(|_| "PORTRAIT_LIBRARY_IO")?;
@@ -407,6 +408,31 @@ pub(super) fn operation(
                 selected = Some(id);
             } else {
                 return Err("PORTRAIT_MISSING".into());
+            }
+        }
+        Request::DeletePortrait { id } => {
+            if !candidates.iter().any(|item| item.id == id) {
+                return Err("PORTRAIT_MISSING".into());
+            }
+            if !data
+                .remove_portrait(&id)
+                .map_err(|_| "PORTRAIT_LIBRARY_IO")?
+            {
+                return Err("PORTRAIT_MISSING".into());
+            }
+            candidates = portraits(data)?;
+            if selected.as_deref() == Some(id.as_str()) {
+                selected = None;
+                selection = PortraitSelection {
+                    id: None,
+                    face_ratio,
+                };
+                super::persist_setting_state(
+                    data,
+                    WorkbenchSetting::LivePortrait,
+                    portrait_state_before.as_ref(),
+                    &selection,
+                )?;
             }
         }
         Request::SetCrop {
@@ -532,33 +558,13 @@ mod tests {
     }
 
     #[test]
-    fn authorized_portraits_can_be_saved_and_switched_before_video_is_configured() {
+    fn portraits_can_be_saved_switched_and_deleted_before_video_is_configured() {
         let workspace = tempfile::tempdir().unwrap();
         let live = test_live(workspace.path());
         let first = write_jpeg(workspace.path(), "first.jpg", 32, 32);
         let second = write_jpeg(workspace.path(), "second.jpg", 64, 64);
-        assert_eq!(
-            operation(
-                &live,
-                Request::ImportPortrait { authorized: false },
-                Some(vec![first.clone()])
-            )
-            .err()
-            .as_deref(),
-            Some("IMPORT_CONFIRM_REQUIRED")
-        );
-        operation(
-            &live,
-            Request::ImportPortrait { authorized: true },
-            Some(vec![first]),
-        )
-        .unwrap();
-        let result = operation(
-            &live,
-            Request::ImportPortrait { authorized: true },
-            Some(vec![second]),
-        )
-        .unwrap();
+        operation(&live, Request::ImportPortrait, Some(vec![first])).unwrap();
+        let result = operation(&live, Request::ImportPortrait, Some(vec![second])).unwrap();
         assert_eq!(result.portraits.len(), 2);
         for portrait in result.portraits {
             let selected = operation(
@@ -604,16 +610,65 @@ mod tests {
     }
 
     #[test]
+    fn delete_portrait_removes_card_clears_selection_and_drops_photo() {
+        let workspace = tempfile::tempdir().unwrap();
+        let live = test_live(workspace.path());
+        let first = write_jpeg(workspace.path(), "first.jpg", 32, 32);
+        let second = write_jpeg(workspace.path(), "second.jpg", 64, 64);
+        let result = operation(&live, Request::ImportPortrait, Some(vec![first, second])).unwrap();
+        let data = live.data.as_ref().unwrap();
+        let photos = data.root().join("avatar-photos");
+        assert_eq!(fs::read_dir(&photos).unwrap().count(), 2);
+        let selected_id = result.portraits[0].id.clone();
+        let kept_id = result.portraits[1].id.clone();
+        operation(
+            &live,
+            Request::SelectPortrait {
+                id: selected_id.clone(),
+            },
+            None,
+        )
+        .unwrap();
+        let deleted = operation(
+            &live,
+            Request::DeletePortrait {
+                id: selected_id.clone(),
+            },
+            None,
+        )
+        .unwrap();
+        assert_eq!(deleted.selected, None);
+        assert_eq!(deleted.preview, None);
+        assert_eq!(deleted.portraits.len(), 1);
+        assert_eq!(deleted.portraits[0].id, kept_id);
+        assert_eq!(fs::read_dir(&photos).unwrap().count(), 1);
+        let reopened_data = DataRoot::open(workspace.path().join("data")).unwrap();
+        let stored = selected_selection(portrait_state(&reopened_data).unwrap().as_ref()).unwrap();
+        assert_eq!(stored.id, None);
+        assert_eq!(
+            operation(
+                &live,
+                Request::DeletePortrait {
+                    id: "portrait-unknown".into(),
+                },
+                None,
+            )
+            .err()
+            .as_deref(),
+            Some("PORTRAIT_MISSING")
+        );
+        let empty = operation(&live, Request::DeletePortrait { id: kept_id }, None).unwrap();
+        assert!(empty.portraits.is_empty());
+        assert!(empty.previews.is_empty());
+        assert_eq!(fs::read_dir(&photos).unwrap().count(), 0);
+    }
+
+    #[test]
     fn crop_is_validated_persisted_and_reopened_with_selected_portrait() {
         let workspace = tempfile::tempdir().unwrap();
         let live = test_live(workspace.path());
         let portrait = write_jpeg(workspace.path(), "portrait.jpg", 96, 96);
-        operation(
-            &live,
-            Request::ImportPortrait { authorized: true },
-            Some(vec![portrait]),
-        )
-        .unwrap();
+        operation(&live, Request::ImportPortrait, Some(vec![portrait])).unwrap();
         let id = operation(&live, Request::Read, None)
             .unwrap()
             .portraits
@@ -661,12 +716,7 @@ mod tests {
         let live = test_live(workspace.path());
         assert_eq!(blocker(&live), Some("MODEL_MISSING"));
         let portrait = write_jpeg(workspace.path(), "portrait.jpg", 128, 128);
-        operation(
-            &live,
-            Request::ImportPortrait { authorized: true },
-            Some(vec![portrait]),
-        )
-        .unwrap();
+        operation(&live, Request::ImportPortrait, Some(vec![portrait])).unwrap();
         assert_eq!(blocker(&live), Some("MODEL_MISSING"));
     }
 
@@ -677,16 +727,17 @@ mod tests {
         let png = workspace.path().join("portrait.png");
         fs::write(&png, b"\x89PNG\r\n\x1a\nnot a jpeg").unwrap();
         assert_eq!(
-            operation(
-                &live,
-                Request::ImportPortrait { authorized: true },
-                Some(vec![png])
-            )
-            .err()
-            .as_deref(),
+            operation(&live, Request::ImportPortrait, Some(vec![png]))
+                .err()
+                .as_deref(),
             Some("PORTRAIT_INVALID")
         );
-        assert!(operation(&live, Request::Read, None).unwrap().portraits.is_empty());
+        assert!(
+            operation(&live, Request::Read, None)
+                .unwrap()
+                .portraits
+                .is_empty()
+        );
     }
 
     #[test]
@@ -698,12 +749,7 @@ mod tests {
             .enumerate()
             .map(|(index, name)| write_jpeg(workspace.path(), name, 32 + index as u16, 32))
             .collect();
-        let result = operation(
-            &live,
-            Request::ImportPortrait { authorized: true },
-            Some(batch),
-        )
-        .unwrap();
+        let result = operation(&live, Request::ImportPortrait, Some(batch)).unwrap();
         assert_eq!(result.portraits.len(), 3);
         // 批量导入不自动改选当前肖像，仍由网格显式选择。
         assert_eq!(result.selected, None);
@@ -723,13 +769,9 @@ mod tests {
             .map(|index| write_jpeg(workspace.path(), &format!("fill-{index}.jpg"), 32, 32))
             .collect();
         assert_eq!(
-            operation(
-                &live,
-                Request::ImportPortrait { authorized: true },
-                Some(filler)
-            )
-            .err()
-            .as_deref(),
+            operation(&live, Request::ImportPortrait, Some(filler))
+                .err()
+                .as_deref(),
             Some("PORTRAIT_LIMIT")
         );
     }

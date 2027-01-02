@@ -59,6 +59,19 @@ export function LiveDesk() {
     const level = deviceLevel(view);
     const dirText = [loopStatus(s.looping, s.rounds), s.status].filter(Boolean).join(' ');
     const preview = s.visual?.preview;
+    const portraits = s.visual?.previews ?? [];
+    const multiAvatar = portraits.length > 1;
+    function switchAvatar(step: number) {
+        if (s.visualBusy) return;
+        const current = portraits.findIndex(portrait => portrait.id === s.visual?.selected);
+        const target = current < 0
+            ? (step > 0 ? 0 : portraits.length - 1)
+            : (current + step + portraits.length) % portraits.length;
+        const next = portraits[target];
+        if (next && next.id !== s.visual?.selected) {
+            void s.updateVisual({action: 'select_portrait', id: next.id});
+        }
+    }
 
     function primary() {
         if (!native) return;
@@ -125,14 +138,20 @@ export function LiveDesk() {
                                 </button>
                             </div>
                             <div className="row move">
-                                <button className="plain" aria-label="上一段" title="上一段" disabled={busy || s.segmentIndex === 0}
-                                    onClick={() => s.setSegmentIndex(s.segmentIndex - 1)}><Icon name="previous" /></button>
+                                <button className="plain" aria-label={multiAvatar ? '上一位数字人' : '上一段'}
+                                    title={multiAvatar ? '切换上一位数字人' : '上一段'}
+                                    disabled={busy || s.visualBusy || (!multiAvatar && s.segmentIndex === 0)}
+                                    onClick={() => multiAvatar ? switchAvatar(-1) : s.setSegmentIndex(s.segmentIndex - 1)}>
+                                    <Icon name="previous" /></button>
                                 <button className="primaryplay" aria-label={busy ? '停止' : '开播'} title={busy ? '停止' : '开播'}
                                     disabled={!native || (!busy && !s.script.trim())} onClick={primary}>
                                     <Icon name={busy ? 'pause' : 'play'} />
                                 </button>
-                                <button className="plain" aria-label="下一段" title="下一段" disabled={busy || s.segmentIndex >= s.segments.length - 1}
-                                    onClick={() => s.setSegmentIndex(s.segmentIndex + 1)}><Icon name="next" /></button>
+                                <button className="plain" aria-label={multiAvatar ? '下一位数字人' : '下一段'}
+                                    title={multiAvatar ? '切换下一位数字人' : '下一段'}
+                                    disabled={busy || s.visualBusy || (!multiAvatar && s.segmentIndex >= s.segments.length - 1)}
+                                    onClick={() => multiAvatar ? switchAvatar(1) : s.setSegmentIndex(s.segmentIndex + 1)}>
+                                    <Icon name="next" /></button>
                             </div>
                             <div className="row rightops">
                                 <button className="insertBtn" disabled={!native} onClick={() => setModal('insert')} title="互动提问与插播">
@@ -274,42 +293,60 @@ function voiceModeLabel(audioOnly: boolean) {
     return audioOnly ? '纯语音模式' : '数字人音画';
 }
 
-const PORTRAIT_RIGHTS = '我拥有该肖像的使用权';
 const PORTRAIT_CROP = '裁剪比例（面部占比）：';
-const PORTRAIT_EMPTY = '尚未导入肖像。上传一张或多张已获授权的 JPG 后即可生成数字人音画。';
-const PORTRAIT_UPLOAD_HINT = '上传前请先勾选使用权确认。';
-const PORTRAIT_MULTI = '可在系统文件对话框中一次选择多张 JPG，上传后在此列表中点选其一作为当前形象。';
+const PORTRAIT_EMPTY = '尚未导入数字人形象。点击「+」上传一张或多张 JPG 后即可生成数字人音画。';
+const PORTRAIT_HINT = '支持 JPG，单张不超过 8 MiB，可一次选择多张，肖像库最多保留 64 张；双击卡片选用并关闭窗口，悬停卡片右上角可删除。';
+const PORTRAIT_GRID_LIMIT = 9;
 
-/** Live-desk portrait picker: preview grid + upload + crop, per the avatar
- *  button on the stage. Selection re-applies the video session, which refreshes
- *  the stage preview bound to `visual.preview`. */
+/** Live-desk portrait picker: 3-column card grid (max 3 rows, then `更多`),
+ *  an upload `+` card, hover delete, double-click select + close. Selection
+ *  re-applies the video session, which refreshes the stage preview bound to
+ *  `visual.preview`. */
 function AvatarModal({ onClose }: { onClose: () => void }) {
     const s = useSession();
-    const {visual, visualBusy, visualNotice, visualError, authorizedPortrait, setAuthorizedPortrait, crop, setCrop, updateVisual, view} = s;
+    const {visual, visualBusy, visualNotice, visualError, crop, setCrop, updateVisual, view} = s;
+    const [expanded, setExpanded] = useState(false);
+    const previews = visual?.previews ?? [];
+    const hidden = Math.max(0, previews.length - PORTRAIT_GRID_LIMIT);
+    const shown = expanded ? previews : previews.slice(0, PORTRAIT_GRID_LIMIT);
+    const locked = !native || visualBusy || view.busy;
+    function choose(id: string) {
+        if (locked) return;
+        if (id === visual?.selected) { onClose(); return; }
+        void updateVisual({action: 'select_portrait', id}).then(ok => { if (ok) onClose(); });
+    }
     return <Modal title="数字人形象" onClose={onClose}>
-        {visual?.previews.length
-            ? <div className="portraitGrid" role="listbox" aria-label="肖像预览列表">
-                {visual.previews.map(portrait => (
-                    <button key={portrait.id} role="option" aria-selected={portrait.id === visual.selected}
-                        className={'item grow' + (portrait.id === visual.selected ? ' on' : '')}
-                        disabled={visualBusy || view.busy}
-                        title={portrait.id === visual.selected ? '当前肖像' : '选择该肖像'}
-                        onClick={() => { if (portrait.id !== visual.selected) void updateVisual({action: 'select_portrait', id: portrait.id}); }}>
-                        {portrait.image
-                            ? <img alt={'肖像预览 ' + portrait.name} src={portrait.image} />
-                            : <span className="num"><Icon name="user" /></span>}
-                        <small className="ellipsis">{portrait.name}</small>
+        <div className="portraitGrid" role="listbox" aria-label="数字人形象列表">
+            {shown.map(portrait => (
+                <div key={portrait.id} role="option" tabIndex={0} aria-selected={portrait.id === visual?.selected}
+                    className={'portraitCard item grow' + (portrait.id === visual?.selected ? ' on' : '')}
+                    title={portrait.id === visual?.selected ? '当前数字人（双击关闭）' : '双击选用该数字人并关闭'}
+                    onDoubleClick={() => choose(portrait.id)}
+                    onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); choose(portrait.id); } }}>
+                    {portrait.image
+                        ? <img alt={'数字人形象 ' + portrait.name} src={portrait.image} />
+                        : <span className="num"><Icon name="user" /></span>}
+                    <small className="ellipsis">{portrait.name}</small>
+                    <button type="button" className="portraitDelete" disabled={locked}
+                        aria-label={'删除数字人形象 ' + portrait.name} title="删除该数字人形象"
+                        onClick={event => { event.stopPropagation(); void updateVisual({action: 'delete_portrait', id: portrait.id}); }}
+                        onDoubleClick={event => event.stopPropagation()}>
+                        <Icon name="close" />
                     </button>
-                ))}
-            </div>
-            : <p className="hint">{PORTRAIT_EMPTY}</p>}
-        <label><input type="checkbox" checked={authorizedPortrait} disabled={visualBusy || view.busy}
-            onChange={event => setAuthorizedPortrait(event.target.checked)} /> {PORTRAIT_RIGHTS}</label>
-        <button disabled={!native || !authorizedPortrait || visualBusy || view.busy}
-            title={authorizedPortrait ? '选择一张或多张 JPG 肖像' : PORTRAIT_UPLOAD_HINT}
-            onClick={() => void updateVisual({action: 'import_portrait', authorized: authorizedPortrait})}>上传肖像</button>
-        {!authorizedPortrait && <p className="hint">{PORTRAIT_UPLOAD_HINT}</p>}
-        {authorizedPortrait && <p className="hint">{PORTRAIT_MULTI}</p>}
+                </div>
+            ))}
+            <button type="button" className="portraitAdd item" disabled={locked}
+                aria-label="上传数字人形象" title="上传数字人肖像（JPG，可多选，单张不超过 8 MiB）"
+                onClick={() => void updateVisual({action: 'import_portrait'})}>
+                <span className="num"><Icon name="add" /></span>
+                <small>上传形象</small>
+            </button>
+        </div>
+        {previews.length === 0 && <p className="hint">{PORTRAIT_EMPTY}</p>}
+        {hidden > 0 && <button type="button" className="portraitMore" onClick={() => setExpanded(value => !value)}>
+            {expanded ? '收起' : `更多（还有 ${hidden} 张）`}
+        </button>}
+        <p className="hint">{PORTRAIT_HINT}</p>
         <label htmlFor="portrait-crop">{PORTRAIT_CROP}{crop.toFixed(1)}</label>
         <input id="portrait-crop" type="range" min="1.5" max="4" step="0.1" value={crop}
             disabled={!native || visualBusy || view.busy}
@@ -318,6 +355,6 @@ function AvatarModal({ onClose }: { onClose: () => void }) {
             onClick={() => void updateVisual({action: 'set_crop', face_ratio: crop})}>保存裁剪</button>
         {visual?.blocker && <p role="alert" className="error">资源不足，已阻断：{message(visual.blocker)}</p>}
         {visualNotice && <p role={visualError ? 'alert' : 'status'}>{visualNotice}</p>}
-        <p className="hint">选择或裁剪后立即应用并刷新舞台画面；肖像库最多保留 64 张；视频模型目录仍在「设置 → 模型 → 视频模型」管理。</p>
+        <p className="hint">选择或裁剪后立即应用并刷新舞台画面；视频模型目录仍在「设置 → 模型 → 视频模型」管理。</p>
     </Modal>;
 }
