@@ -1,3 +1,11 @@
+## 2027-01-02 V6.1 数字人弹层精简、舞台快捷切换与输出比例切换（[本轮报告](reports/2027-01-02-v61-stage-output-ratio.md)）
+
+- 数字人弹层移除裁剪比例滑杆、拖动条与「保存裁剪」按钮；卡片以浮动边框反馈——悬停上浮 4px + 绿色描边外发光，选中上浮 2px + 实色描边，`prefers-reduced-motion` 降级。
+- 舞台下方 transport 回退为「上一段 / 下一段」段落切换；右上角数字人图标右侧「数字人」文字改为左/右箭头（上一位/下一位数字人，复用 `select_portrait`），点图标仍开形象弹层。
+- 新增输出比例切换：`display::output` 的 `OutputRatio` / `OutputGeometry` 做表示层居中裁切（768² → 16:9 为 768×432、9:16 为 432×768，不拉伸），统一用于 minifb 输出窗、待机、全部播报与 OBS 编码输入；桌面 `SetOutputRatio` 持久化于 `WorkbenchSetting::LivePortrait` 并写入 `cache/default-avatar.json`；舞台右下角全屏按钮左侧新增「16:9（适应电脑或电视）/ 9:16（适应手机）」按钮。
+- 门控：前端门控 4 步；引擎 **150/0/7**（`display::output` 5 测）；桌面 **85/0/6**（`visual_settings` 8 测含新增比例持久化）；clippy 两包 0；验收 **81/0/3**；格式新增行零重叠；真机 CDP 端到端 **11/11**（`target-windows/tmp/stage-ratio-e2e`）。
+- 未改命令面、权限、proto 与 34 项 ACC；隔离环境资源探测未过时比例仅保存并更新舞台，输出裁剪由引擎单测覆盖。
+
 ## 2027-01-02 V6.1 数字人形象弹层卡片网格、删除与快捷切换（[本轮报告](reports/2027-01-02-v61-avatar-card-grid.md)）
 
 - 弹层改为 3 列卡片网格（最多 3 行共 9 张，超出「更多/收起」），末尾 `+` 上传卡片（JPG、≤8 MiB、可多选、≤64 张）；移除授权复选框、肖像 `IMPORT_CONFIRM_REQUIRED` 分支与下方上传按钮；悬停/聚焦卡片右上角显示删除按钮；双击卡片选用并关闭弹层。
