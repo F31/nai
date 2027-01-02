@@ -35,7 +35,9 @@ pub(super) fn load(live: &Live, profile: PathBuf) -> Result<(), String> {
     if let Some(saved) = settings {
         let catalog = tts_settings::Catalog::from_value(saved)?;
         let draft = catalog.active().ok_or("TTS_CONFIG_INVALID")?;
-        let voice_only = values.get("avatar_config").is_none_or(serde_json::Value::is_null);
+        let voice_only = values
+            .get("avatar_config")
+            .is_none_or(serde_json::Value::is_null);
         let speech = tts_settings::staged(&cache, &draft.session_config(voice_only)?)?;
         let object = values.as_object_mut().ok_or("CONFIG_INVALID")?;
         object.insert("tts_config".into(), serde_json::json!(speech.path()));
@@ -170,7 +172,9 @@ pub(super) fn setup_checks(profile: &Path, check_video: bool) -> Vec<&'static st
     issues
 }
 
-pub(super) async fn live_setup_checks(live: tauri::State<'_, Live>) -> Result<Vec<&'static str>, String> {
+pub(super) async fn live_setup_checks(
+    live: tauri::State<'_, Live>,
+) -> Result<Vec<&'static str>, String> {
     let profile = live
         .controller
         .lock()
@@ -259,9 +263,7 @@ fn probe_layers(
     script.push_str(&format!("w = _p({})\n", literal(wire)));
     script.push_str(&format!("r = w and _p({})\n", literal(runtime)));
     script.push_str(&format!("a = r and _p({})\n", literal(accelerator)));
-    script.push_str(
-        "print(('1' if w else '0') + ('1' if r else '0') + ('1' if a else '0'))\n",
-    );
+    script.push_str("print(('1' if w else '0') + ('1' if r else '0') + ('1' if a else '0'))\n");
     // Probe in the same isolated environment as the avatar worker: an Explorer
     // or shell-launched desktop process may carry PYTHONHOME/PYTHONPATH/user
     // variables that break imports here while the sealed worker still works.
@@ -303,7 +305,11 @@ fn probe_layers(
     };
     let text = String::from_utf8_lossy(&output.stdout);
     let verdict = text.lines().rev().find(|line| {
-        line.len() >= 3 && line.bytes().take(3).all(|byte| byte == b'0' || byte == b'1')
+        line.len() >= 3
+            && line
+                .bytes()
+                .take(3)
+                .all(|byte| byte == b'0' || byte == b'1')
     });
     match verdict {
         Some(line) => (
@@ -320,8 +326,9 @@ fn probe_layers(
 /// re-run every probe twice per click; the interpreter only needs to be found
 /// once, and a stale path is re-resolved when it disappears.
 fn probe_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, PathBuf>> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, PathBuf>>> =
-        std::sync::OnceLock::new();
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, PathBuf>>,
+    > = std::sync::OnceLock::new();
     CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
@@ -424,7 +431,9 @@ pub(super) fn worker_assets_ready(root: &Path) -> bool {
         return false;
     };
     relative_path(root, &descriptor.isolated_worker.entry).is_some_and(|path| path.is_file())
-        && root.join("packages/contracts-python/src/generated").is_dir()
+        && root
+            .join("packages/contracts-python/src/generated")
+            .is_dir()
         && root.join("target-windows/flashhead-upstream").is_dir()
 }
 pub(super) fn find_root(start: &Path) -> Option<PathBuf> {
@@ -605,6 +614,10 @@ pub(super) fn default_config_for_portrait(
             // died on the sample cap; 2-char greetings render near-empty
             // (0.1s) and fail the floor instead. 1.64s measured.
             "tts_warmup_text": "大家好，欢迎。",
+            // The desktop-owned stage mirror channel; the engine publishes every
+            // presented frame here so the stage and the standalone stage window
+            // can show the live output. Absent when the channel is unavailable.
+            "mirror": stage_mirror::channel_name(),
             "prepared_cache": {
                 "max_bytes": sentence_bytes,
                 "ttl_ms": 600000,

@@ -20,6 +20,95 @@ pub enum Failure {
     OutOfBounds,
 }
 
+/// Names follow the same bounded contract for every role: non-empty ASCII
+/// without spaces, at most 128 bytes.
+fn validate_name(name: &str) -> Result<usize, Failure> {
+    if name.is_empty()
+        || !name.is_ascii()
+        || name.len() > 128
+        || name.bytes().any(|byte| byte.is_ascii_whitespace())
+    {
+        return Err(Failure::Unavailable);
+    }
+    Ok(name.len())
+}
+
+fn validate_len(bytes: u64) -> Result<usize, Failure> {
+    if bytes == 0 {
+        return Err(Failure::Unavailable);
+    }
+    usize::try_from(bytes).map_err(|_| Failure::Unavailable)
+}
+
+/// Read-write owner of a named mapping this process created. The stage mirror
+/// channel is owned by the desktop process: it creates the mapping, hands the
+/// name to the engine through the session profile, and reads frames back.
+pub struct Owner {
+    len: usize,
+    platform: platform::Owner,
+}
+
+impl Owner {
+    /// Create (or fail if it already exists) a mapping of exactly `bytes`.
+    pub fn create(name: &str, bytes: u64) -> Result<Self, Failure> {
+        validate_name(name)?;
+        let len = validate_len(bytes)?;
+        Ok(Self {
+            len,
+            platform: platform::Owner::create(name, len)?,
+        })
+    }
+    /// Total usable byte count of this mapping.
+    pub fn byte_len(&self) -> usize {
+        self.len
+    }
+    /// Copy `bytes` into the mapping at `offset`, refusing to write past it.
+    pub fn write(&self, offset: usize, bytes: &[u8]) -> Result<(), Failure> {
+        self.platform
+            .write(self.bounds(offset, bytes.len())?, bytes)
+    }
+    /// Copy out of the mapping at `offset`, refusing anything past it.
+    pub fn read(&self, offset: usize, out: &mut [u8]) -> Result<(), Failure> {
+        self.platform.read(self.bounds(offset, out.len())?, out)
+    }
+    fn bounds(&self, offset: usize, size: usize) -> Result<usize, Failure> {
+        if size == 0 || offset.checked_add(size).is_none_or(|end| end > self.len) {
+            return Err(Failure::OutOfBounds);
+        }
+        Ok(offset)
+    }
+}
+
+/// Writable view of a mapping another process created (the engine publishes
+/// presentation frames into the desktop-owned stage mirror through this).
+pub struct Writer {
+    len: usize,
+    platform: platform::Writer,
+}
+
+impl Writer {
+    /// Open the mapping `name` for writing, capped and size-verified at `bytes`.
+    pub fn open(name: &str, bytes: u64) -> Result<Self, Failure> {
+        validate_name(name)?;
+        let len = validate_len(bytes)?;
+        Ok(Self {
+            len,
+            platform: platform::Writer::open(name, len)?,
+        })
+    }
+    /// Copy `bytes` into the mapping at `offset`, refusing to write past it.
+    pub fn write(&self, offset: usize, bytes: &[u8]) -> Result<(), Failure> {
+        if bytes.is_empty()
+            || offset
+                .checked_add(bytes.len())
+                .is_none_or(|end| end > self.len)
+        {
+            return Err(Failure::OutOfBounds);
+        }
+        self.platform.write(offset, bytes)
+    }
+}
+
 pub struct View {
     len: usize,
     platform: platform::View,
@@ -59,6 +148,9 @@ mod platform {
 
     type Handle = *mut c_void;
     const FILE_MAP_READ: u32 = 0x0004;
+    const FILE_MAP_WRITE: u32 = 0x0002;
+    const FILE_MAP_ALL_ACCESS: u32 = 0x000F_001F;
+    const PAGE_READWRITE: u32 = 0x0004;
     /// `SECTION_QUERY` is what makes the section size readable; `FILE_MAP_COPY`
     /// shares the same bit but no view here is ever mapped copy-on-write.
     const SECTION_QUERY: u32 = 0x0001;
@@ -66,6 +158,14 @@ mod platform {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn OpenFileMappingW(access: u32, inherit: i32, name: *const u16) -> Handle;
+        fn CreateFileMappingW(
+            file: Handle,
+            attributes: *mut c_void,
+            protect: u32,
+            high: u32,
+            low: u32,
+            name: *const u16,
+        ) -> Handle;
         fn MapViewOfFile(
             handle: Handle,
             access: u32,
@@ -136,7 +236,8 @@ mod platform {
                 .chain(std::iter::once(0))
                 .collect::<Vec<_>>();
             // SAFETY: `wide` is a NUL-terminated UTF-16 literal owned by this frame.
-            let handle = unsafe { OpenFileMappingW(FILE_MAP_READ | SECTION_QUERY, 0, wide.as_ptr()) };
+            let handle =
+                unsafe { OpenFileMappingW(FILE_MAP_READ | SECTION_QUERY, 0, wide.as_ptr()) };
             if handle.is_null() {
                 return Err(Failure::Unavailable);
             }
@@ -177,13 +278,201 @@ mod platform {
             }
         }
     }
+
+    fn wide_name(name: &str) -> Vec<u16> {
+        name.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    pub struct Owner {
+        base: *mut u8,
+        handle: Handle,
+    }
+    // SAFETY: the mapping is process-private unless the name is shared; all
+    // access goes through bounds-checked `read`/`write` on a stable mapping.
+    unsafe impl Send for Owner {}
+    unsafe impl Sync for Owner {}
+
+    impl Owner {
+        pub fn create(name: &str, len: usize) -> Result<Self, Failure> {
+            let wide = wide_name(name);
+            // SAFETY: `wide` is a NUL-terminated UTF-16 literal owned by this frame.
+            let handle = unsafe {
+                CreateFileMappingW(
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    PAGE_READWRITE,
+                    (len >> 32) as u32,
+                    len as u32,
+                    wide.as_ptr(),
+                )
+            };
+            if handle.is_null() {
+                return Err(Failure::Unavailable);
+            }
+            // SAFETY: a non-null handle from the call above with full access.
+            let base = unsafe { MapViewOfFile(handle, FILE_MAP_ALL_ACCESS, 0, 0, len) as *mut u8 };
+            if base.is_null() {
+                // SAFETY: `handle` is a live handle we just created.
+                unsafe { CloseHandle(handle) };
+                return Err(Failure::Unavailable);
+            }
+            if section_bytes(handle).is_none_or(|size| size < len as u64) {
+                // SAFETY: both came from the pair created above.
+                unsafe {
+                    UnmapViewOfFile(base.cast());
+                    CloseHandle(handle);
+                }
+                return Err(Failure::Unavailable);
+            }
+            Ok(Self { base, handle })
+        }
+        pub fn write(&self, offset: usize, bytes: &[u8]) -> Result<(), Failure> {
+            // SAFETY: bounds were checked by `Owner::write` against the mapping.
+            unsafe {
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), self.base.add(offset), bytes.len())
+            };
+            Ok(())
+        }
+        pub fn read(&self, offset: usize, out: &mut [u8]) -> Result<(), Failure> {
+            // SAFETY: bounds were checked by `Owner::read` against the mapping.
+            unsafe {
+                std::ptr::copy_nonoverlapping(self.base.add(offset), out.as_mut_ptr(), out.len())
+            };
+            Ok(())
+        }
+    }
+
+    impl Drop for Owner {
+        fn drop(&mut self) {
+            // SAFETY: both came from the pair created in `create`.
+            unsafe {
+                UnmapViewOfFile(self.base.cast());
+                CloseHandle(self.handle);
+            }
+        }
+    }
+
+    pub struct Writer {
+        base: *mut u8,
+        handle: Handle,
+    }
+    // SAFETY: writes go through bounds-checked `write` on a stable mapping.
+    unsafe impl Send for Writer {}
+    unsafe impl Sync for Writer {}
+
+    impl Writer {
+        pub fn open(name: &str, len: usize) -> Result<Self, Failure> {
+            let wide = wide_name(name);
+            // SAFETY: `wide` is a NUL-terminated UTF-16 literal owned by this frame.
+            let handle =
+                unsafe { OpenFileMappingW(FILE_MAP_WRITE | SECTION_QUERY, 0, wide.as_ptr()) };
+            if handle.is_null() {
+                return Err(Failure::Unavailable);
+            }
+            // SAFETY: a non-null handle from the call above; FILE_MAP_WRITE on a
+            // PAGE_READWRITE section grants read/write to the mapped view.
+            let base = unsafe { MapViewOfFile(handle, FILE_MAP_WRITE, 0, 0, len) as *mut u8 };
+            if base.is_null() {
+                // SAFETY: `handle` is a live handle we just opened.
+                unsafe { CloseHandle(handle) };
+                return Err(Failure::Unavailable);
+            }
+            // The section is page-granular, so an equal-or-larger section with a
+            // view capped at `len` is the correct acceptance: a view larger than
+            // the section fails inside MapViewOfFile itself.
+            if section_bytes(handle).is_none_or(|size| size < len as u64) {
+                // SAFETY: both came from the pair opened above.
+                unsafe {
+                    UnmapViewOfFile(base.cast());
+                    CloseHandle(handle);
+                }
+                return Err(Failure::Unavailable);
+            }
+            Ok(Self { base, handle })
+        }
+        pub fn write(&self, offset: usize, bytes: &[u8]) -> Result<(), Failure> {
+            // SAFETY: bounds were checked by `Writer::write` against the mapping.
+            unsafe {
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), self.base.add(offset), bytes.len())
+            };
+            Ok(())
+        }
+    }
+
+    impl Drop for Writer {
+        fn drop(&mut self) {
+            // SAFETY: both came from the pair opened in `open`.
+            unsafe {
+                UnmapViewOfFile(self.base.cast());
+                CloseHandle(self.handle);
+            }
+        }
+    }
 }
 
 #[cfg(not(windows))]
 mod platform {
     use super::Failure;
-    use std::fs::File;
+    use std::fs::{File, OpenOptions};
     use std::os::unix::fs::FileExt;
+
+    fn shm_path(name: &str) -> String {
+        format!("/dev/shm/{name}")
+    }
+
+    pub struct Owner {
+        file: File,
+    }
+
+    impl Owner {
+        pub fn create(name: &str, len: usize) -> Result<Self, Failure> {
+            let path = shm_path(name);
+            if std::fs::exists(&path).unwrap_or(true) {
+                return Err(Failure::Unavailable);
+            }
+            let file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .map_err(|_| Failure::Unavailable)?;
+            file.set_len(len as u64).map_err(|_| Failure::Unavailable)?;
+            Ok(Self { file })
+        }
+        pub fn write(&self, offset: usize, bytes: &[u8]) -> Result<(), Failure> {
+            self.file
+                .write_all_at(bytes, offset as u64)
+                .map_err(|_| Failure::Unavailable)
+        }
+        pub fn read(&self, offset: usize, out: &mut [u8]) -> Result<(), Failure> {
+            self.file
+                .read_exact_at(out, offset as u64)
+                .map_err(|_| Failure::Unavailable)
+        }
+    }
+
+    pub struct Writer {
+        file: File,
+    }
+
+    impl Writer {
+        pub fn open(name: &str, len: usize) -> Result<Self, Failure> {
+            let file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(shm_path(name))
+                .map_err(|_| Failure::Unavailable)?;
+            if file.metadata().map_err(|_| Failure::Unavailable)?.len() != len as u64 {
+                return Err(Failure::Unavailable);
+            }
+            Ok(Self { file })
+        }
+        pub fn write(&self, offset: usize, bytes: &[u8]) -> Result<(), Failure> {
+            self.file
+                .write_all_at(bytes, offset as u64)
+                .map_err(|_| Failure::Unavailable)
+        }
+    }
 
     pub struct View {
         file: File,
@@ -191,8 +480,7 @@ mod platform {
 
     impl View {
         pub fn open(name: &str, len: usize) -> Result<Self, Failure> {
-            let file =
-                File::open(format!("/dev/shm/{name}")).map_err(|_| Failure::Unavailable)?;
+            let file = File::open(format!("/dev/shm/{name}")).map_err(|_| Failure::Unavailable)?;
             if file.metadata().map_err(|_| Failure::Unavailable)?.len() != len as u64 {
                 return Err(Failure::Unavailable);
             }
@@ -212,13 +500,60 @@ mod tests {
     #[test]
     fn names_and_sizes_outside_the_contract_are_refused() {
         assert_eq!(View::open("", 4096).err(), Some(Failure::Unavailable));
-        assert_eq!(View::open("bad name", 4096).err(), Some(Failure::Unavailable));
+        assert_eq!(
+            View::open("bad name", 4096).err(),
+            Some(Failure::Unavailable)
+        );
         assert_eq!(View::open("ok", 0).err(), Some(Failure::Unavailable));
         assert_eq!(
             View::open(&"n".repeat(129), 4096).err(),
             Some(Failure::Unavailable)
         );
+        assert_eq!(
+            Owner::create("bad name", 4096).err(),
+            Some(Failure::Unavailable)
+        );
+        assert_eq!(Owner::create("", 4096).err(), Some(Failure::Unavailable));
+        assert_eq!(Owner::create("ok", 0).err(), Some(Failure::Unavailable));
+        assert_eq!(
+            Writer::open("missing-pool", 4096).err(),
+            Some(Failure::Unavailable)
+        );
     }
+    #[test]
+    fn writes_and_reads_are_bounded_by_the_mapping() {
+        let name = format!("nai-shared-memory-test-{}", std::process::id());
+        let owner = Owner::create(&name, 128).expect("owner");
+        assert_eq!(owner.byte_len(), 128);
+        owner.write(0, &[1, 2, 3, 4]).expect("write head");
+        owner.write(124, &[9, 9, 9, 9]).expect("write tail");
+        let mut out = [0u8; 4];
+        owner.read(124, &mut out).expect("read tail");
+        assert_eq!(out, [9, 9, 9, 9]);
+        assert_eq!(
+            owner.write(126, &[1, 2, 3, 4]).err(),
+            Some(Failure::OutOfBounds)
+        );
+        assert_eq!(owner.read(126, &mut out).err(), Some(Failure::OutOfBounds));
+        assert_eq!(owner.write(0, &[]).err(), Some(Failure::OutOfBounds));
+        let writer = Writer::open(&name, 128).expect("writer");
+        writer.write(4, &[5, 6, 7, 8]).expect("writer write");
+        owner.read(0, &mut out).expect("read head");
+        assert_eq!(out, [1, 2, 3, 4]);
+        let mut tail = [0u8; 8];
+        owner.read(120, &mut tail).expect("read head after writer");
+        assert_eq!(&tail[4..], [9, 9, 9, 9].as_slice());
+        assert_eq!(
+            writer.write(126, &[1, 2, 3, 4]).err(),
+            Some(Failure::OutOfBounds)
+        );
+        // A claim beyond the section cannot be mapped at all.
+        assert_eq!(
+            Writer::open(&name, u64::from(u32::MAX) * 4).err(),
+            Some(Failure::Unavailable),
+        );
+    }
+
     #[cfg(windows)]
     #[test]
     fn a_named_pool_is_bounded_by_the_announced_size() {
@@ -271,7 +606,9 @@ mod tests {
         for (index, byte) in slots.iter_mut().enumerate() {
             *byte = (index % 251) as u8;
         }
-        unsafe { std::ptr::copy_nonoverlapping(slots.as_ptr(), view.cast_mut().cast(), pool as usize) };
+        unsafe {
+            std::ptr::copy_nonoverlapping(slots.as_ptr(), view.cast_mut().cast(), pool as usize)
+        };
         let opened = View::open(&name, pool).unwrap();
         assert_eq!(opened.copy(4096, 4096).unwrap(), slots[4096..8192]);
         assert_eq!(opened.copy(8192, 4096).unwrap(), slots[8192..]);
@@ -280,8 +617,14 @@ mod tests {
         assert_eq!(opened.copy(0, 0).err(), Some(Failure::OutOfBounds));
         // A peer claiming a different pool size than the worker mapped is refused
         // in both directions, exactly as the retired copier did.
-        assert_eq!(View::open(&name, pool + 1).err(), Some(Failure::Unavailable));
-        assert_eq!(View::open(&name, pool - 4096).err(), Some(Failure::Unavailable));
+        assert_eq!(
+            View::open(&name, pool + 1).err(),
+            Some(Failure::Unavailable)
+        );
+        assert_eq!(
+            View::open(&name, pool - 4096).err(),
+            Some(Failure::Unavailable)
+        );
         drop(opened);
         unsafe {
             UnmapViewOfFile(view.cast());

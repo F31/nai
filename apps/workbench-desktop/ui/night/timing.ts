@@ -13,6 +13,8 @@ export const TIMING = {
     toast: 3000,
     voiceRecordLimit: 60000,
     voiceAskLimit: 20000,
+    // Mirror frame polling: the stage asks the stage:// protocol this often.
+    stageFramePoll: 120,
     policyRead: 8000,
     policyRetry: 400,
     safetyReceipt: 2500,

@@ -61,6 +61,11 @@ pub struct Profile {
     /// field for profiles written before this setting existed.
     #[serde(default)]
     pub output_ratio: Option<crate::display::output::OutputRatio>,
+    /// Desktop-owned stage mirror channel: when present, every presented frame
+    /// is published into this shared-memory channel for the workbench stage and
+    /// the standalone stage window. A missing channel only disables mirroring.
+    #[serde(default)]
+    pub mirror: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -194,7 +199,7 @@ fn paint_idle(
     let (w, h) = (w as usize, h as usize);
     screen.resize(w.checked_mul(h).ok_or(())?, 0);
     geometry.fill_pixels(screen, view.and_then(crate::display::standby::View::pixels));
-    window.update_with_buffer(screen, w, h).map_err(|_| ())?;
+    crate::display::mirror::submit(window, screen, w, h).map_err(|_| ())?;
     witness.observe(
         screen,
         (w, h),
@@ -317,6 +322,11 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
     if avatar.validate().is_err() {
         reject!("avatar_config");
     }
+    if let Some(name) = &p.mirror {
+        // A missing or unreachable channel only disables the stage mirror; the
+        // native window and OBS delivery never depend on it.
+        crate::display::mirror::install(name);
+    }
     let Some(geometry) = crate::display::output::OutputGeometry::for_frame(
         avatar.width,
         avatar.height,
@@ -333,8 +343,12 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
     if tts.max_samples > 144000
         || p.prefill_samples > tts.max_samples
         || !prefill_covers_first_block(p.prefill_samples, avatar.frame_num)
-        || crate::live::stream_output::prefill_budget(avatar.width, avatar.height, p.prefill_samples)
-            .is_none()
+        || crate::live::stream_output::prefill_budget(
+            avatar.width,
+            avatar.height,
+            p.prefill_samples,
+        )
+        .is_none()
     {
         reject!("prefill");
     }
@@ -717,8 +731,7 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                 session = None;
                 content = None;
                 content_ready.store(false, Ordering::Release);
-                let outcome =
-                    PreparedSession::prepare_in(avatar.clone(), &prepare_dir, &op);
+                let outcome = PreparedSession::prepare_in(avatar.clone(), &prepare_dir, &op);
                 if let Ok(value) = outcome
                     && op.check().is_ok()
                 {
@@ -1201,10 +1214,7 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
                 let reply_resumed = Arc::new(AtomicBool::new(false));
                 let reply_offset = Arc::new(AtomicU64::new(0));
                 let answer_played = |report: &serde_json::Value| {
-                    reply_offset.store(
-                        report["samples"].as_u64().unwrap_or(0),
-                        Ordering::Release,
-                    );
+                    reply_offset.store(report["samples"].as_u64().unwrap_or(0), Ordering::Release);
                     reply_resumed.store(true, Ordering::Release);
                     output
                         .try_send(Event {

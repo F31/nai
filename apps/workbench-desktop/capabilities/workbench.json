@@ -1,1 +1,1 @@
-{"identifier": "workbench", "windows": ["main"], "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "allow-voice-control", "allow-knowledge-import", "allow-video-catalog", "allow-private-trial"]}
+{"identifier": "workbench", "windows": ["main", "stage"], "permissions": ["core:event:allow-listen", "core:event:allow-emit", "core:event:allow-unlisten", "core:webview:allow-create-webview-window", "core:window:allow-show", "core:window:allow-hide", "allow-voice-control", "allow-knowledge-import", "allow-video-catalog", "allow-private-trial"]}

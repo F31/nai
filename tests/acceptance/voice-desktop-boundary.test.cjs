@@ -15,10 +15,16 @@ test('Workbench night studio window keeps project-local assets and a closed comm
   assert.equal(config.app.windows[0].title, 'nai · 夜航工作台');
   const capability = JSON.parse(fs.readFileSync('apps/workbench-desktop/capabilities/workbench.json', 'utf8'));
   assert.deepEqual(config.app.security.capabilities, ['workbench']);
-  assert.deepEqual(capability.windows, ['main']);
+  // 独立舞台窗口（stage）与主窗共用同一 capability；stage 窗口由 Rust setup
+  // 预创建并只做 show/hide，前端仅持有展示面权限（event emit、webview/window 控制）。
+  assert.deepEqual(capability.windows, ['main', 'stage']);
   assert.deepEqual(capability.permissions, [
     'core:event:allow-listen',
+    'core:event:allow-emit',
     'core:event:allow-unlisten',
+    'core:webview:allow-create-webview-window',
+    'core:window:allow-show',
+    'core:window:allow-hide',
     'allow-voice-control',
     'allow-knowledge-import',
     'allow-video-catalog',

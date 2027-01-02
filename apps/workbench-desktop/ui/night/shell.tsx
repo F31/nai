@@ -8,6 +8,7 @@ import { useNightSession, useSession } from './session';
 import { ICONS, NAMES, RAIL, NavContext, railOf, type PageFocus } from './nav';
 import { Emblem, Icon, Modal, Tag } from './ui';
 import { LiveDesk } from './live';
+import { StageMirror } from './stage';
 import { MemoryPage, PlanPage, PolicyPage, PersonaPage } from './pages-plan';
 import { SkillsPage } from './skills';
 import { ContentPage, CreatePage, KnowledgePage, MediaPage } from './pages-content';
@@ -39,6 +40,11 @@ function pageBody(page: number, focus: PageFocus | null) {
 }
 
 export function NightApp() {
+    // The standalone stage window loads the same bundle with #mirror; it must
+    // not run the live session loop (its unmount would stop the show).
+    // window.location is missing in SSR/static-render harnesses, hence the
+    // optional chain instead of a bare property read.
+    if (typeof window !== 'undefined' && window.location?.hash === '#mirror') return <StageMirror />;
     const {session, Provider} = useNightSession();
     return <Provider value={session}><Shell /></Provider>;
 }

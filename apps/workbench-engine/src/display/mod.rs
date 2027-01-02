@@ -1,3 +1,4 @@
+pub mod mirror;
 pub mod output;
 pub mod presentation;
 pub(crate) mod standby;

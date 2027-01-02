@@ -2878,6 +2878,7 @@ dependencies = [
  "nai-contracts",
  "nai-public-output-keeper",
  "nai-runtime-core",
+ "nai-shared-memory",
  "nai-studio",
  "nai-workbench-engine",
  "nai-workbench-host",

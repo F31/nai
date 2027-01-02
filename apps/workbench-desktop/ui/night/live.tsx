@@ -10,6 +10,7 @@ import { DouyinReplay, FaqDrill, FaqPreview, LiveInbox } from './panels';
 import { deviceLevel, deviceSamples } from './level-model';
 import { libraryBeginState, type NarrativeCatalog } from './studio-model';
 import { TIMING } from './timing';
+import { useLiveFrame, publishMirrorState, openStageWindow } from './stage';
 
 function useBusySeconds(active: boolean) {
     const [started, setStarted] = useState<number | null>(null);
@@ -36,6 +37,7 @@ export function LiveDesk() {
     const s = useSession();
     const go = useGo();
     const [modal, setModal] = useState<'lineup' | 'insert' | 'decision' | 'avatar' | null>(null);
+    const [menu, setMenu] = useState(false);
     const [library, setLibrary] = useState<NarrativeCatalog | null>(null);
     const screenRef = useRef<HTMLElement>(null);
     const {view} = s;
@@ -64,6 +66,26 @@ export function LiveDesk() {
     const portraitStage = s.visual?.output_ratio === 'portrait';
     const ratioLabel = portraitStage ? '9:16（适应手机）' : '16:9（适应电脑或电视）';
     const nextRatioLabel = portraitStage ? '16:9（适应电脑或电视）' : '9:16（适应手机）';
+    const liveFrame = useLiveFrame(busy && !audioOnly);
+    useEffect(() => {
+        publishMirrorState({
+            script: s.script, segment: s.segment, segmentIndex: s.segmentIndex, segments: s.segments.length,
+            busy, ratio: portraitStage ? '9:16' : '16:9', preview: preview ?? null,
+            label: liveLabel, seconds,
+        });
+    }, [s.script, s.segment, s.segmentIndex, s.segments.length, busy, portraitStage, preview, liveLabel, seconds]);
+    function closeMenu(refocus: () => void) {
+        setMenu(false);
+        refocus();
+    }
+    useEffect(() => {
+        if (!menu) return;
+        const dismiss = (event: MouseEvent) => {
+            if (!(event.target as HTMLElement).closest('.settingsWrap')) setMenu(false);
+        };
+        document.addEventListener('mousedown', dismiss);
+        return () => document.removeEventListener('mousedown', dismiss);
+    }, [menu]);
     function switchAvatar(step: number) {
         if (s.visualBusy) return;
         const current = portraits.findIndex(portrait => portrait.id === s.visual?.selected);
@@ -98,9 +120,11 @@ export function LiveDesk() {
                     <div className={'stage ' + (portraitStage ? 'portrait' : 'landscape')}>
                     <section className={'screen ' + (portraitStage ? 'portrait' : 'landscape')} id="screen"
                         data-ratio={portraitStage ? '9:16' : '16:9'} ref={screenRef} aria-label="舞台预览">
-                        {audioOnly || !preview
+                        {audioOnly || (!liveFrame && !preview)
                             ? <div className="audioStage"><strong>{audioOnly ? '语音模式 · 无画面' : '未选择肖像'}</strong><span className="levelTag" role="note">{level.text}</span></div>
-                            : <img alt="本场数字人形象预览" src={preview} />}
+                            : liveFrame
+                                ? <img className="liveFrame" alt="实时舞台画面" src={liveFrame} />
+                                : <img alt="本场数字人形象预览" src={preview ?? undefined} />}
                         {s.visualBusy && s.visualPending && <div className="stageLoading" role="status">
                             <i className="spinner" aria-hidden="true" />
                             <span>{s.visualPending}</span>
@@ -127,9 +151,21 @@ export function LiveDesk() {
                                     disabled={!multiAvatar || s.visualBusy || busy}>
                                     <Icon name="right" />
                                 </button>
-                                <button className="glass" onClick={() => go(10)} title="画面与输出设置">
-                                    <Icon name="tune" />
-                                </button>
+                                <div className="settingsWrap">
+                                    <button className="glass" onClick={() => setMenu(open => !open)}
+                                        aria-label="画面与输出设置" aria-expanded={menu} aria-haspopup="menu"
+                                        title="画面与输出设置：独立舞台与输出设置">
+                                        <Icon name="tune" />
+                                    </button>
+                                    {menu && <div className="stageMenu" role="menu" aria-label="画面与输出">
+                                        <button type="button" role="menuitem" onClick={() => closeMenu(() => { void openStageWindow(); })}>
+                                            <Icon name="video" /><span>独立舞台</span>
+                                        </button>
+                                        <button type="button" role="menuitem" onClick={() => closeMenu(() => go(10))}>
+                                            <Icon name="tune" /><span>输出设置</span>
+                                        </button>
+                                    </div>}
+                                </div>
                             </div>
                         </div>
                         <div className="overlay bottom">

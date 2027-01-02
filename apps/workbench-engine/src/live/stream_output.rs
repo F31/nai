@@ -1,11 +1,12 @@
 //! Application composition for a reusable native single-room stream.
 use crate::{
+    audio::external_pcm,
+    audio::pcm_gate::PcmGate,
+    audio::stream_audio,
+    audio::stream_clock,
     avatar::stream::Resident,
     avatar::worker::Config,
     live::continuous_session::ProgressSink,
-    audio::external_pcm,
-    audio::pcm_gate::PcmGate,
-    audio::stream_audio, audio::stream_clock,
     speech::stream_synthesis::{self, MediaSink},
 };
 use minifb::{Window, WindowOptions};
@@ -32,7 +33,6 @@ pub(crate) fn prefill_budget(width: u32, height: u32, samples: u64) -> Option<(u
     let capacity = (256_u64 * 1024 * 1024).checked_div(bytes)?.min(96);
     (samples > 0 && samples.div_ceil(960) <= capacity).then_some((bytes, capacity as usize))
 }
-
 
 const DEVICE_PCM_BLOCK_SAMPLES: usize = 4800;
 const DEVICE_PCM_BLOCK_BYTES: usize = DEVICE_PCM_BLOCK_SAMPLES * 2;
@@ -334,7 +334,12 @@ impl PreparedSession {
             &mut screen,
             view.and_then(crate::display::standby::View::pixels),
         );
-        window.update_with_buffer(&screen, out_width as usize, out_height as usize)?;
+        crate::display::mirror::submit(
+            &mut window,
+            &screen,
+            out_width as usize,
+            out_height as usize,
+        )?;
         Ok(window)
     }
     fn output_window(&self, topmost: bool) -> Result<Window, Box<dyn std::error::Error>> {
@@ -396,8 +401,8 @@ impl PreparedSession {
     /// without blocking the actual playback path.
     pub fn observe_output(&mut self) -> OutputObserver {
         let (frame_sender, frames) = mpsc::sync_channel(2);
-        let pcm_capacity = (stream_audio::DEFAULT_CAPACITY_SAMPLES as usize)
-            .div_ceil(DEVICE_PCM_BLOCK_SAMPLES);
+        let pcm_capacity =
+            (stream_audio::DEFAULT_CAPACITY_SAMPLES as usize).div_ceil(DEVICE_PCM_BLOCK_SAMPLES);
         let (pcm_sender, pcm) = mpsc::sync_channel(pcm_capacity);
         let (completion_sender, completed) = mpsc::sync_channel(1);
         self.output_observer = Some(OutputSender {
@@ -646,8 +651,8 @@ impl PreparedSession {
         let config = self.config.clone();
         let geometry = self.output_geometry()?;
         std::fs::create_dir_all(dir)?;
-        let (pixel_bytes, capacity) = prefill_budget(config.width, config.height, prefill)
-            .ok_or("prefill pixel budget")?;
+        let (pixel_bytes, capacity) =
+            prefill_budget(config.width, config.height, prefill).ok_or("prefill pixel budget")?;
         let mut pixel_witness =
             crate::display::window_witness::Witness::new(dir.join("window-pixels.json"));
         let epoch = match &input {
@@ -677,7 +682,12 @@ impl PreparedSession {
                 &mut screen,
                 standby.and_then(crate::display::standby::View::pixels),
             );
-            window.update_with_buffer(&screen, out_width as usize, out_height as usize)?;
+            crate::display::mirror::submit(
+                window,
+                &screen,
+                out_width as usize,
+                out_height as usize,
+            )?;
         }
         struct Cancel(Operation);
         impl Drop for Cancel {
@@ -691,8 +701,8 @@ impl PreparedSession {
         let timeline = input.origin();
         let gate =
             PcmGate::new(maximum, prefill, operation.clone()).map_err(|_| "prefill config")?;
-        let (audio_tx, audio_source) = external_pcm::channel(maximum, 16, operation.clone())
-            .map_err(|e| e.as_str_name())?;
+        let (audio_tx, audio_source) =
+            external_pcm::channel(maximum, 16, operation.clone()).map_err(|e| e.as_str_name())?;
         let (clock_tx, clock_rx) = stream_clock::channel();
         let audio_exe = audio_exe.to_path_buf();
         let audio_op = operation.clone();
@@ -955,7 +965,12 @@ impl PreparedSession {
                     .check()
                     .map_err(|_| "cancelled before window submit")?;
                 let submit_began = Instant::now();
-                window.update_with_buffer(&screen, out_width as usize, out_height as usize)?;
+                crate::display::mirror::submit(
+                    window,
+                    &screen,
+                    out_width as usize,
+                    out_height as usize,
+                )?;
                 let elapsed = submit_began.elapsed().as_micros();
                 pixel_witness.observe(
                     &screen,
@@ -992,7 +1007,12 @@ impl PreparedSession {
         }
         if loop_result.is_err() || requested_stop || operation.check().is_err() {
             screen.fill(0);
-            let _ = window.update_with_buffer(&screen, out_width as usize, out_height as usize);
+            let _ = crate::display::mirror::submit(
+                window,
+                &screen,
+                out_width as usize,
+                out_height as usize,
+            );
         }
         let audio = audio_thread.join();
         if audio.is_err() {
@@ -1012,7 +1032,12 @@ impl PreparedSession {
         } else {
             screen.fill(0);
         }
-        let submitted = window.update_with_buffer(&screen, out_width as usize, out_height as usize);
+        let submitted = crate::display::mirror::submit(
+            window,
+            &screen,
+            out_width as usize,
+            out_height as usize,
+        );
         if submitted.is_ok() {
             pixel_witness.observe(
                 &screen,

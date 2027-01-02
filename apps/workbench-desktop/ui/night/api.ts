@@ -7,7 +7,13 @@ import { TIMING } from './timing';
 export { LiveEvent, LiveKind, AuditionEvent, AuditionKind };
 
 export type Native = {
-    event?: {listen(name: string, handler: () => void): Promise<() => void>};
+    event?: {
+        listen(name: string, handler: (payload?: unknown) => void): Promise<() => void>;
+        emit?(name: string, payload?: unknown): Promise<void>;
+    };
+    webviewWindow?: {
+        WebviewWindow: new (label: string, options?: Record<string, unknown>) => object;
+    };
     core: {
         invoke<T>(name: string, args?: Record<string, unknown>): Promise<T>;
     };

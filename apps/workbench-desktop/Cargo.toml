@@ -22,6 +22,7 @@ nai-workbench-engine={path="../workbench-engine"}
 nai-public-output-keeper={path="../public-output-keeper"}
 nai-avatar-files={path="../../crates/nai-avatar-files"}
 nai-runtime-core={path="../../crates/nai-runtime-core"}
+nai-shared-memory={path="../../adapters/shared-memory"}
 serde={version="=1.0.229",features=["derive"]}
 serde_json="=1.0.151"
 tempfile="=3.27.0"

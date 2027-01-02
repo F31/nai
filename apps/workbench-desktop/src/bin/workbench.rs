@@ -1,59 +1,9 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 //! Current single-room AV entry. No legacy DB or audio-only fallback.
 #[cfg(test)]
-use nai_contracts::identifiers::{AUDITION_CONTROL_STEM, STREAM_AUDIO_OUTPUT_STEM};
-use nai_contracts::identifiers::DATA_ROOT_DIRNAME;
-use nai_contracts::studio_live::{Event, Kind};
-use nai_contracts::workbench::WorkbenchError;
-use nai_workbench_engine::shell_storage::{
-    studio::{
-        SqliteLibraryStore, SqliteSevenDomainMemoryStore, SqliteStoryStore, data_path,
-        persist_setting_state, setting_state,
-    },
-    workbench_store::{
-        AssetKind, DataRoot, ImportOptions, StoreError, WorkbenchSetting,
-    },
-};
-use nai_workbench_host::live_supervisor::Controller;
-use prost::Message;
-use std::{
-    fs,
-    io::Read,
-    path::{Path, PathBuf},
-    sync::{Arc, Mutex},
-};
-use nai_studio::{
-    avatar_stage,
-    avatar_stage::{CropSetting, VisualClock},
-    danmaku_bridge,
-    faq as confirmed_faq,
-    gift_thanks,
-    live_director::{
-        DirectorError, DirectorRequest, DirectorTask, LiveDirector, PlaybackReceipt, PlaybackState,
-        director_now,
-    },
-    narrative_library,
-    narrative_library::{CatalogView, NarrativeLibrary, Request as LibraryRequest},
-    playback_checkpoint::{CheckpointState, CrashPoint, PlaybackCheckpoint, UnknownDisposition},
-    scene,
-    session_evidence::{
-        CallStatus as EvidenceCallStatus, EvidenceLayer, EventInput, SessionEvidence, TraceStage,
-    },
-    seven_domain_memory,
-    seven_domain_memory::{
-        MemoryDomain, MemoryScope, MemorySubject, SevenDomainMemory,
-    },
-    storytelling_skill::{
-        Config as StoryConfig, FallbackDecision, Prefetch as StoryPrefetch, StoryGenerator,
-        StorySkill, VoteOutcome,
-    },
-    trial,
-    unattended_safety::{
-        CallKind as SafetyCallKind, CallStatus as SafetyCallStatus, FallbackAction, FaultKind,
-        PreflightInput, SafetyPolicy, UnattendedSafety,
-    },
-    viewer_memory,
-};
+use nai_composer::conversation::DEFAULT_REFUSAL;
+#[cfg(test)]
+use nai_composer::narration::NARRATION_SENTENCE_LIMIT;
 use nai_composer::{
     conversation::{ConversationMode, ConversationPreferences, PolicyRevisions},
     director_driver::director_request,
@@ -76,24 +26,69 @@ use nai_composer::{
     },
     safety::{LiveSafetyAction, LiveSafetyReceipt},
 };
+use nai_contracts::identifiers::DATA_ROOT_DIRNAME;
 #[cfg(test)]
-use nai_composer::conversation::DEFAULT_REFUSAL;
-#[cfg(test)]
-use nai_composer::narration::NARRATION_SENTENCE_LIMIT;
+use nai_contracts::identifiers::{AUDITION_CONTROL_STEM, STREAM_AUDIO_OUTPUT_STEM};
+use nai_contracts::studio_live::{Event, Kind};
+use nai_contracts::workbench::WorkbenchError;
+use nai_studio::{
+    avatar_stage,
+    avatar_stage::{CropSetting, VisualClock},
+    danmaku_bridge, faq as confirmed_faq, gift_thanks,
+    live_director::{
+        DirectorError, DirectorRequest, DirectorTask, LiveDirector, PlaybackReceipt, PlaybackState,
+        director_now,
+    },
+    narrative_library,
+    narrative_library::{CatalogView, NarrativeLibrary, Request as LibraryRequest},
+    playback_checkpoint::{CheckpointState, CrashPoint, PlaybackCheckpoint, UnknownDisposition},
+    scene,
+    session_evidence::{
+        CallStatus as EvidenceCallStatus, EventInput, EvidenceLayer, SessionEvidence, TraceStage,
+    },
+    seven_domain_memory,
+    seven_domain_memory::{MemoryDomain, MemoryScope, MemorySubject, SevenDomainMemory},
+    storytelling_skill::{
+        Config as StoryConfig, FallbackDecision, Prefetch as StoryPrefetch, StoryGenerator,
+        StorySkill, VoteOutcome,
+    },
+    trial,
+    unattended_safety::{
+        CallKind as SafetyCallKind, CallStatus as SafetyCallStatus, FallbackAction, FaultKind,
+        PreflightInput, SafetyPolicy, UnattendedSafety,
+    },
+    viewer_memory,
+};
 #[cfg(test)]
 use nai_studio::{live_director, storytelling_skill};
+use nai_workbench_engine::shell_storage::{
+    studio::{
+        SqliteLibraryStore, SqliteSevenDomainMemoryStore, SqliteStoryStore, data_path,
+        persist_setting_state, setting_state,
+    },
+    workbench_store::{AssetKind, DataRoot, ImportOptions, StoreError, WorkbenchSetting},
+};
+use nai_workbench_host::live_supervisor::Controller;
+use prost::Message;
+use std::{
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
 
-mod proxy;
-#[path = "faq/semantic.rs"]
-mod semantic;
 mod chat;
 mod faq_catalog;
+mod proxy;
 #[cfg(test)]
 mod same_room_acceptance;
+#[path = "faq/semantic.rs"]
+mod semantic;
+mod stage_mirror;
 mod tts_settings;
 mod video_library;
-mod voice_library;
 mod visual_settings;
+mod voice_library;
 
 struct SelectedSession {
     controller: Option<Arc<Controller>>,
@@ -368,9 +363,16 @@ fn confirmed_faq_catalog(
     let trial = live.trial.try_lock().map_err(|_| "BUSY")?;
     let inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
     let mut selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
-    if trial.opened || trial.audio.as_ref().is_some_and(|audio| audio.status().busy)
-        || inbox.voice_busy() || inbox.bridge.as_ref().is_some_and(|bridge| bridge.running())
-        || selected.as_ref().and_then(|profile| profile.controller.as_ref())
+    if trial.opened
+        || trial
+            .audio
+            .as_ref()
+            .is_some_and(|audio| audio.status().busy)
+        || inbox.voice_busy()
+        || inbox.bridge.as_ref().is_some_and(|bridge| bridge.running())
+        || selected
+            .as_ref()
+            .and_then(|profile| profile.controller.as_ref())
             .is_some_and(|controller| controller.status().busy)
     {
         return Err("FAQ_PUBLISH_ACTIVE".into());
@@ -527,13 +529,13 @@ fn voice_output(
     }
     let executable = std::env::current_exe().map_err(|_| "TRIAL_AUDIO_UNAVAILABLE")?;
     nai_workbench_host::audition_supervisor::Controller::new_embedded_trial(executable, config)
-    .map_err(|code| {
-        if code == "PROGRAMS_MISSING" {
-            "TRIAL_AUDIO_UNAVAILABLE".into()
-        } else {
-            code
-        }
-    })
+        .map_err(|code| {
+            if code == "PROGRAMS_MISSING" {
+                "TRIAL_AUDIO_UNAVAILABLE".into()
+            } else {
+                code
+            }
+        })
 }
 
 fn close_live_inbox(live: &Live) {
@@ -555,10 +557,7 @@ mod inbox_runtime;
 use inbox_runtime::*;
 
 #[tauri::command]
-fn story_skill(
-    request: StoryRequest,
-    live: tauri::State<Live>,
-) -> Result<StoryResponse, String> {
+fn story_skill(request: StoryRequest, live: tauri::State<Live>) -> Result<StoryResponse, String> {
     domain_commands::story_skill(request, live)
 }
 #[tauri::command]
@@ -1059,7 +1058,8 @@ use setup::*;
 fn open_data_root(path: Option<PathBuf>) -> Result<DataRoot, String> {
     let path = path
         .or_else(|| {
-            std::env::var_os("LOCALAPPDATA").map(|value| PathBuf::from(value).join(DATA_ROOT_DIRNAME))
+            std::env::var_os("LOCALAPPDATA")
+                .map(|value| PathBuf::from(value).join(DATA_ROOT_DIRNAME))
         })
         .ok_or("DATA_ROOT_UNAVAILABLE")?;
     DataRoot::open(path).map_err(|error| match error {
@@ -1072,10 +1072,17 @@ fn open_data_root(path: Option<PathBuf>) -> Result<DataRoot, String> {
 /// readiness line consumed by scripts/test-workbench-desktop.ps1.
 fn run_smoke(data_root: Option<PathBuf>) -> Result<(), String> {
     let data = open_data_root(data_root)?;
-    let tts = data.resolve("cache/smoke-tts.json").map_err(|_| "DATA_ROOT_UNAVAILABLE")?;
-    let session = data.resolve("cache/smoke-session.json").map_err(|_| "DATA_ROOT_UNAVAILABLE")?;
+    let tts = data
+        .resolve("cache/smoke-tts.json")
+        .map_err(|_| "DATA_ROOT_UNAVAILABLE")?;
+    let session = data
+        .resolve("cache/smoke-session.json")
+        .map_err(|_| "DATA_ROOT_UNAVAILABLE")?;
     write_json(&tts, &serde_json::json!({"probe": "voice-only"}))?;
-    write_json(&session, &serde_json::json!({"tts_config": tts.to_string_lossy()}))?;
+    write_json(
+        &session,
+        &serde_json::json!({"tts_config": tts.to_string_lossy()}),
+    )?;
     let read = read_setup_config(&session, 32768).ok_or("CONFIG_INVALID")?;
     if read.get("tts_config").and_then(|v| v.as_str()).is_none() {
         return Err("CONFIG_INVALID".into());
@@ -1236,13 +1243,18 @@ fn main() {
     // The main window is built in setup so WebView2 can receive explicit
     // browser args; config-declared windows have no such field.
     context.config_mut().app.windows.clear();
+    // The stage mirror channel must exist before any session profile is
+    // written, so the engine can open it for writing in every session. The
+    // `stage://` custom protocol serves the newest mirror JPEG for polling.
     tauri::Builder::default()
         .manage(live)
         .manage(InboxClock::default())
         .setup(|app| {
             let handle = app.handle().clone();
-            std::thread::Builder::new().name("nai-inbox".into())
+            std::thread::Builder::new()
+                .name("nai-inbox".into())
                 .spawn(move || run_inbox_clock(handle))?;
+            stage_mirror::install();
             let state = app.state::<Live>();
             let profile = state
                 .data
@@ -1258,7 +1270,7 @@ fn main() {
             .title("nai · 夜航工作台")
             .inner_size(960.0, 680.0)
             .min_inner_size(680.0, 520.0);
-            if let Some(profile) = profile {
+            if let Some(profile) = profile.clone() {
                 builder = builder.data_directory(profile);
             }
             #[cfg(windows)]
@@ -1271,6 +1283,49 @@ fn main() {
                 );
             }
             builder.build()?;
+            // The standalone stage window is created hidden up front with the
+            // same webview environment as the main window: a WebView2 browser
+            // process cannot be joined with different browser arguments, so the
+            // frontend only shows/hides this window instead of creating one.
+            let stage_builder = tauri::WebviewWindowBuilder::new(
+                app,
+                "stage",
+                tauri::WebviewUrl::App("workbench.html#mirror".into()),
+            )
+            .title("nai · 独立舞台")
+            .inner_size(480.0, 560.0)
+            .min_inner_size(240.0, 200.0)
+            .visible(false);
+            let stage_window = if let Some(profile) = profile.clone() {
+                stage_builder.data_directory(profile)
+            } else {
+                stage_builder
+            };
+            #[cfg(windows)]
+            let stage_window = if std::env::var_os("NAI_WEBVIEW2_KEEP_SANDBOX").is_none() {
+                stage_window.additional_browser_args(
+                    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --no-sandbox",
+                )
+            } else {
+                #[allow(unused_mut)]
+                let stage_window = stage_window;
+                stage_window
+            };
+            if let Ok(stage) = stage_window.build() {
+                let stage_clone = stage.clone();
+                // Closing the standalone stage hides it; reopening just shows
+                // the same window, so the webview environment never changes.
+                stage.on_window_event(move |event| {
+                    if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+                        stage_clone.hide().ok();
+                        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                            api.prevent_close();
+                        }
+                    }
+                });
+            } else {
+                eprintln!("[stage-mirror] standalone stage window unavailable");
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1314,6 +1369,30 @@ fn main() {
             video_catalog,
             live_import_knowledge
         ])
+        .register_uri_scheme_protocol("stage", |_context, request| {
+            let _ = request.uri();
+            // The workbench origin polls this protocol from fetch and <img>;
+            // without the CORS header the cross-origin fetch is blocked.
+            let frame = || {
+                tauri::http::Response::builder()
+                    .header("access-control-allow-origin", "*")
+                    .header("cache-control", "no-store")
+            };
+            match stage_mirror::latest_jpeg() {
+                Some(jpeg) => frame()
+                    .status(200)
+                    .header("content-type", "image/jpeg")
+                    .body(jpeg),
+                None => frame().status(204).body(Vec::new()),
+            }
+            .unwrap_or_else(|error| {
+                eprintln!("[stage-mirror] frame response error: {error}");
+                tauri::http::Response::builder()
+                    .status(500)
+                    .body(Vec::new())
+                    .expect("stage frame fallback response")
+            })
+        })
         .build(context)
         .expect("AV workbench initialization")
         .run(|app, event| {
@@ -1321,7 +1400,9 @@ fn main() {
                 event,
                 tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
             ) {
-                app.state::<InboxClock>().stopped.store(true, std::sync::atomic::Ordering::Release);
+                app.state::<InboxClock>()
+                    .stopped
+                    .store(true, std::sync::atomic::Ordering::Release);
                 let live = app.state::<Live>();
                 if let Ok(c) = controller(&live) {
                     c.stop();

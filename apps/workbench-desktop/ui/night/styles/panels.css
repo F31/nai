@@ -190,3 +190,24 @@ details summary { color: var(--v); }
 .transport .micToggle:disabled { opacity: .55; }
 .playercontrols .micNotice { margin: 6px 0 0; font-size: 12px; color: #c9cec2; }
 .playercontrols .micNotice.alert { color: #ffb4ad; }
+
+/* Floating stage settings menu: standalone stage + output settings. */
+.overlay.top .settingsWrap { position: relative; display: inline-flex; }
+.stageMenu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 9; display: flex; flex-direction: column; min-width: 148px; padding: 6px; gap: 2px; background: #17181d; border: 1px solid #ffffff2e; border-radius: 12px; box-shadow: 0 14px 34px #000000b0; }
+.stageMenu button { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border: 0; background: none; color: #e8e9ee; font-size: 13px; border-radius: 9px; cursor: pointer; white-space: nowrap; }
+.stageMenu button:hover { background: #ffffff22; color: #fff; }
+.stageMenu button svg { width: 17px; height: 17px; }
+/* Live output frame from the stage mirror channel. */
+.screen .liveFrame { width: 100%; height: 100%; object-fit: cover; object-position: center; }
+.screen:fullscreen .liveFrame { object-fit: contain; }
+
+/* Standalone stage window (#mirror). */
+.mirror { display: flex; flex-direction: column; height: 100dvh; background: #0c0d10; color: #f4f4f6; }
+.mirrorStage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.mirrorStage .mirrorFrame { width: min(100vw, calc(100dvh * 16 / 9 * 0.72)); height: auto; max-height: 100%; object-fit: contain; }
+.mirrorStage.portrait { align-items: flex-start; }
+.mirrorStage.portrait .mirrorFrame { width: auto; height: min(78dvh, 100vw * 16 / 9); max-width: 100%; }
+.mirrorFoot { padding: 10px 14px 14px; background: #121318; }
+.mirrorFoot .row { gap: 8px; font-size: 13px; }
+.mirrorFoot small { color: #a5a7b2; }
+.mirrorCaption { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: #e8e9ee; min-height: 1.5em; }
