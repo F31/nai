@@ -91,6 +91,15 @@
 
 **原生输出窗说明**：引擎 minifb「nai · 数字人讲解」窗口本轮继续保留——它是引擎输出链的帧见证与既有产品形态；修复后主舞台、独立舞台、原生窗显示同一份输出帧（额外显示端只增加帧拷贝）。若不需要原生窗，可后续在引擎 profile 增加开关，待操作员确认。
 
+## 真机反馈修复二：泵线程死锁（同日晚）
+
+操作员复测（重启后）仍「只有声音、主舞台无视频」。新增真泵全链路测试（模拟引擎以引擎次序写帧 → 泵 → ffmpeg → 断言 JPEG SOI/EOI）在本机复现断点：诊断计数器输出 `frames_seen=1, encoder_failures=0, output_frames=0`——**泵线程卡死在第一帧的同步 `stdout.read`**：ffmpeg image2pipe muxer 要等下一个包（或 EOF）才 flush，第一帧写入后 read 永久阻塞，泵停止轮询，后续帧无人消费。E2E 无帧从未覆盖此环节，之前的 9/9 不能代表播放链路。
+
+- 修复：ffmpeg stdout 读取移至独立线程（`read_jpeg_stream` 持续消费、保留最新完整帧），`submit` 只写 stdin；ffmpeg 参数加 `-flush_packets 1` 每包即刷。真泵测试 0.16s 出帧通过。
+- 诊断面：`stage://status` 返回 JSON（`channel`/`framesSeen`/`encoderFailures`/`outputFrames`），真机再断链路时可直接定位停在哪个环节；`install_and_channel_name_are_consistent` 之外新增 4 个 ignored 内计数器不变。
+- 排障记录：复测时本机残留 6 个 nai-workbench 进程（用户测试实例）锁住 exe 导致链接失败，Stop-Process 清理后构建恢复。
+- 门控：桌面 89/0/7（新增真泵测试 ignored）、clippy 0、fmt 0、E2E 9/9、profile 自动补丁复验（`nai-stage-mirror-41328`）。
+
 ## 遗留与待验证
 
 - **真机实时画面端到端**：E2E 验证了协议/窗口/回退/就绪信号全链路，但真实视频模型出帧下的镜像观感（帧率、JPEG 质量 `-q:v 4`、延迟 ≈ 泵 20 ms + 编码 + 轮询 120 ms）需操作员真机确认。

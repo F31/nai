@@ -1384,7 +1384,6 @@ fn main() {
             live_import_knowledge
         ])
         .register_uri_scheme_protocol("stage", |_context, request| {
-            let _ = request.uri();
             // The workbench origin polls this protocol from fetch and <img>;
             // without the CORS header the cross-origin fetch is blocked.
             let frame = || {
@@ -1392,6 +1391,30 @@ fn main() {
                     .header("access-control-allow-origin", "*")
                     .header("cache-control", "no-store")
             };
+            // `stage://status` is a diagnostic probe: where the frame chain
+            // stops (engine frames seen, encoder spawn failures, JPEG out).
+            let path = request.uri().path().to_owned();
+            if path.ends_with("/status") {
+                let diagnosis = stage_mirror::status();
+                let body = format!(
+                    "{{\"channel\":{},\"framesSeen\":{},\"encoderFailures\":{},\"outputFrames\":{}}}",
+                    diagnosis.channel,
+                    diagnosis.frames_seen,
+                    diagnosis.encoder_failures,
+                    diagnosis.output_frames,
+                );
+                return frame()
+                    .status(200)
+                    .header("content-type", "application/json")
+                    .body(body.into_bytes())
+                    .unwrap_or_else(|error| {
+                        eprintln!("[stage-mirror] status response error: {error}");
+                        tauri::http::Response::builder()
+                            .status(500)
+                            .body(Vec::new())
+                            .expect("stage status fallback response")
+                    });
+            }
             match stage_mirror::latest_jpeg() {
                 Some(jpeg) => frame()
                     .status(200)

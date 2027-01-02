@@ -10,6 +10,7 @@
 
 use nai_shared_memory::Owner;
 use std::io::{Read, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -28,6 +29,28 @@ struct Channel {
 
 static CHANNEL: OnceLock<Option<Channel>> = OnceLock::new();
 static LATEST: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+/// Live diagnostics for the `stage://status` probe: where the frame chain
+/// stops (engine frames seen, encoder spawn failures, JPEG frames out).
+static FRAMES_SEEN: AtomicU64 = AtomicU64::new(0);
+static ENCODER_FAILURES: AtomicU64 = AtomicU64::new(0);
+static OUTPUT_FRAMES: AtomicU64 = AtomicU64::new(0);
+
+/// Diagnostic snapshot for the `stage://status` probe.
+pub struct Status {
+    pub channel: bool,
+    pub frames_seen: u64,
+    pub encoder_failures: u64,
+    pub output_frames: u64,
+}
+
+pub fn status() -> Status {
+    Status {
+        channel: CHANNEL.get().and_then(|slot| slot.as_ref()).is_some(),
+        frames_seen: FRAMES_SEEN.load(std::sync::atomic::Ordering::Relaxed),
+        encoder_failures: ENCODER_FAILURES.load(std::sync::atomic::Ordering::Relaxed),
+        output_frames: OUTPUT_FRAMES.load(std::sync::atomic::Ordering::Relaxed),
+    }
+}
 
 /// Create the desktop-owned channel and start the pump. Returns the channel
 /// name for the session profile; `None` when the channel could not be created.
@@ -116,11 +139,13 @@ fn find_marker(buffer: &[u8], from: usize, marker: &[u8]) -> Option<usize> {
 }
 
 /// Bounded ffmpeg rawvideo→MJPEG encoder; rebuilt when the frame size changes
-/// and stopped after the channel has been idle for [`IDLE_SHUTDOWN`].
+/// and stopped after the channel has been idle for [`IDLE_SHUTDOWN`]. The
+/// encoder's stdout is drained on its own thread: reading it inline deadlocks
+/// the pump, because the muxer only flushes a packet once a later packet (or
+/// EOF) arrives.
 struct Encoder {
     child: std::process::Child,
     stdin: Option<std::process::ChildStdin>,
-    stdout: std::process::ChildStdout,
     size: (u32, u32),
 }
 
@@ -149,6 +174,8 @@ impl Encoder {
                 "4",
                 "-f",
                 "image2pipe",
+                "-flush_packets",
+                "1",
                 "pipe:1",
             ])
             .stdin(std::process::Stdio::piped())
@@ -162,10 +189,13 @@ impl Encoder {
         let mut child = command.spawn().ok()?;
         let stdin = child.stdin.take()?;
         let stdout = child.stdout.take()?;
+        std::thread::Builder::new()
+            .name("nai-stage-mirror-out".into())
+            .spawn(move || read_jpeg_stream(stdout))
+            .ok()?;
         Some(Self {
             child,
             stdin: Some(stdin),
-            stdout,
             size,
         })
     }
@@ -178,20 +208,6 @@ impl Encoder {
             return;
         }
         let _ = stdin.flush();
-        let mut buffer = [0u8; 65_536];
-        loop {
-            match self.stdout.read(&mut buffer) {
-                Ok(0) | Err(_) => break,
-                Ok(read) => {
-                    let mut pending = buffer[..read].to_vec();
-                    for frame in drain_jpeg_frames(&mut pending) {
-                        if let Ok(mut latest) = LATEST.lock() {
-                            *latest = Some(frame);
-                        }
-                    }
-                }
-            }
-        }
     }
 
     fn stop(&mut self) {
@@ -204,6 +220,26 @@ impl Drop for Encoder {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// Consume ffmpeg's JPEG stream until EOF, keeping the newest complete frame.
+fn read_jpeg_stream(mut stdout: std::process::ChildStdout) {
+    let mut buffer = [0u8; 65_536];
+    let mut pending = Vec::new();
+    loop {
+        match stdout.read(&mut buffer) {
+            Ok(0) | Err(_) => break,
+            Ok(read) => {
+                pending.extend_from_slice(&buffer[..read]);
+                for frame in drain_jpeg_frames(&mut pending) {
+                    OUTPUT_FRAMES.fetch_add(1, Ordering::Relaxed);
+                    if let Ok(mut latest) = LATEST.lock() {
+                        *latest = Some(frame);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -231,12 +267,16 @@ fn pump(owner: &Owner) {
         }
         seen = sequence;
         last_frame = Instant::now();
+        FRAMES_SEEN.fetch_add(1, Ordering::Relaxed);
         let size = (width, height);
         if encoder.as_ref().is_none_or(|current| current.size != size) {
             if let Some(current) = encoder.as_mut() {
                 current.stop();
             }
             encoder = Encoder::start(size);
+            if encoder.is_none() {
+                ENCODER_FAILURES.fetch_add(1, Ordering::Relaxed);
+            }
         }
         let bytes = usize::try_from(u64::from(width) * u64::from(height) * 4).unwrap_or(usize::MAX);
         let mut pixels = vec![0u8; bytes];
@@ -297,5 +337,46 @@ mod tests {
             assert_eq!(channel_name().as_deref(), Some(name));
             assert!(name.starts_with("nai-stage-mirror-"));
         }
+    }
+
+    #[test]
+    #[ignore = "needs ffmpeg on PATH; run explicitly with --ignored"]
+    fn pump_turns_written_frames_into_a_jpeg() {
+        let Some(name) = install().map(str::to_owned) else {
+            panic!("channel unavailable in a normal desktop environment");
+        };
+        // Open the mapping exactly like the engine would.
+        let writer = nai_shared_memory::Writer::open(&name, CHANNEL_BYTES).expect("writer");
+        let (width, height) = (64u32, 48u32);
+        let pixels = vec![96u8; (width as usize) * (height as usize) * 4];
+        // Feed ~1.2s of frames at the presented cadence before judging the
+        // chain: the encoder may legitimately buffer the first frame.
+        for sequence in 1u64..=30 {
+            let mut head = [0u8; HEAD_BYTES];
+            head[0..4].copy_from_slice(b"NIMG");
+            head[4..8].copy_from_slice(&width.to_le_bytes());
+            head[8..12].copy_from_slice(&height.to_le_bytes());
+            head[12..20].copy_from_slice(&sequence.to_le_bytes());
+            writer.write(HEAD_BYTES, &pixels).expect("pixels");
+            writer.write(0, &head).expect("head");
+            std::thread::sleep(Duration::from_millis(40));
+            if latest_jpeg().is_some() {
+                let jpeg = latest_jpeg().expect("frame just observed");
+                assert!(
+                    jpeg.starts_with(&[0xFF, 0xD8]),
+                    "JPEG stream starts with SOI"
+                );
+                assert!(jpeg.ends_with(&[0xFF, 0xD9]), "JPEG stream ends with EOI");
+                return;
+            }
+        }
+        let diagnosis = status();
+        panic!(
+            "no JPEG after 30 frames: channel={} frames_seen={} encoder_failures={} output_frames={}",
+            diagnosis.channel,
+            diagnosis.frames_seen,
+            diagnosis.encoder_failures,
+            diagnosis.output_frames,
+        );
     }
 }
