@@ -6,7 +6,8 @@
 - 资源结论：引擎单点渲染 + 多轻显示端，独立舞台仅增加帧拷贝（≈40 MB/s），不增加推理/编码成本（ADR 0236）。
 - 门控：`nai-shared-memory` +`Owner::create`/`Writer::open` 3/0/0；引擎 152/0/7、桌面 89/0/6（新增 `stage_mirror.rs` 3 测试）、clippy 0、验收 84 项 81 过/0 失败/3 skip（capability 契约更新为 `["main","stage"]`+10 权限；`shell.tsx` `location?.hash` 修复 SSR harness）、E2E 9/9、命令 39 零漂移、fmt 全绿；ACC 保持 3/1/30。
 
-- 真机反馈修复（同日晚）：旧 `live-session.json` 永不重生成导致引擎拿不到 `mirror` 通道名（主舞台/独立舞台全无实时帧的根因）——`setup::load` 就地补丁 profile 的 `mirror` 字段（每次启动 pid 变化即更新）；「独立舞台」点击静默失败改三层兜底（`getByLabel.show` → `emit('stage-show')` Rust 侧 show → JS 建窗）并在失败时 toast 原因；E2E 种子即旧 profile 验证自动补丁生效；桌面 89/0/6、clippy 0、E2E 9/9、命令 39 零漂移；原生 minifb 输出窗本轮保留（引擎帧见证），是否隐藏待操作员确认。
+- 真机反馈修复一（同日晚）：旧 `live-session.json` 永不重生成导致引擎拿不到 `mirror` 通道名（主舞台/独立舞台全无实时帧的根因）——`setup::load` 就地补丁 profile 的 `mirror` 字段（每次启动 pid 变化即更新）；「独立舞台」点击静默失败改三层兜底（`getByLabel.show` → `emit('stage-show')` Rust 侧 show → JS 建窗）并在失败时 toast 原因；E2E 种子即旧 profile 验证自动补丁生效；桌面 89/0/6、clippy 0、E2E 9/9、命令 39 零漂移；原生 minifb 输出窗本轮保留（引擎帧见证），是否隐藏待操作员确认。
+- 真机反馈修复二（同日晚）：泵线程死锁——ffmpeg stdout 同步读阻塞在第一帧（image2pipe muxer 等下一包才 flush），泵停止轮询、JPEG 永不产出（真泵测试诊断 `frames_seen=1, output_frames=0` 实证）；修复为 stdout 独立读取线程 + `-flush_packets 1`，真泵测试 0.16s 出帧；新增 `stage://status` JSON 诊断端点（channel/framesSeen/encoderFailures/outputFrames）便于真机定位断链环节；桌面 89/0/7、clippy 0、E2E 9/9。
 
 ## 2027-01-02 V6.1 安全控制下沉、语音对话与数字人切换提速（[本轮报告](reports/2027-01-02-v61-voice-dialog-and-avatar-switch.md)）
 
