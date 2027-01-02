@@ -355,6 +355,7 @@ impl PreparedSession {
         )?;
         window.set_position(80, 80);
         window.set_target_fps(100);
+        crate::display::mirror::hide_native_window(&window);
         Ok(window)
     }
     pub fn prepare_in(

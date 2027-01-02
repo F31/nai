@@ -12,7 +12,7 @@
 
 use nai_shared_memory::Writer;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const HEAD_BYTES: usize = 32;
@@ -25,11 +25,28 @@ const MAGIC: &[u8; 4] = b"NIMG";
 
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 static WRITER: OnceLock<Option<Writer>> = OnceLock::new();
+static HIDE_NATIVE_WINDOW: AtomicBool = AtomicBool::new(false);
 
 /// Bind the engine to the desktop-owned mirror channel. A later call with a
 /// different name cannot run (one channel per process); the first name wins.
 pub fn install(name: &str) {
     let _ = WRITER.set(Writer::open(name, CHANNEL_BYTES).ok());
+}
+
+/// The workbench session profile can ask for the native output window to be
+/// created but never shown: the shared-memory mirror plus the workbench stage
+/// windows are the displays then. The window still stays the render target.
+pub fn set_native_window_hidden(hidden: bool) {
+    HIDE_NATIVE_WINDOW.store(hidden, Ordering::Release);
+}
+
+/// Apply [`set_native_window_hidden`] to a freshly created output window via
+/// its raw platform handle; a failure only leaves the window visible.
+pub fn hide_native_window(window: &minifb::Window) {
+    if HIDE_NATIVE_WINDOW.load(Ordering::Acquire) {
+        let handle = window.get_window_handle();
+        let _ = nai_shared_memory::hide_window(handle as usize);
+    }
 }
 
 fn writer() -> Option<&'static Writer> {

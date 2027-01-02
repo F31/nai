@@ -10,7 +10,7 @@
 
 use nai_shared_memory::Owner;
 use std::io::{Read, Write};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -34,6 +34,10 @@ static LATEST: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 static FRAMES_SEEN: AtomicU64 = AtomicU64::new(0);
 static ENCODER_FAILURES: AtomicU64 = AtomicU64::new(0);
 static OUTPUT_FRAMES: AtomicU64 = AtomicU64::new(0);
+/// Sequence-space restarts (a fresh engine process per playback restarts its
+/// counter at one); bumped every time the pump accepts the regression.
+static EPOCHS: AtomicU64 = AtomicU64::new(0);
+static PUMP_STARTED: AtomicBool = AtomicBool::new(false);
 
 /// Diagnostic snapshot for the `stage://status` probe.
 pub struct Status {
@@ -41,6 +45,7 @@ pub struct Status {
     pub frames_seen: u64,
     pub encoder_failures: u64,
     pub output_frames: u64,
+    pub epochs: u64,
 }
 
 pub fn status() -> Status {
@@ -49,11 +54,13 @@ pub fn status() -> Status {
         frames_seen: FRAMES_SEEN.load(std::sync::atomic::Ordering::Relaxed),
         encoder_failures: ENCODER_FAILURES.load(std::sync::atomic::Ordering::Relaxed),
         output_frames: OUTPUT_FRAMES.load(std::sync::atomic::Ordering::Relaxed),
+        epochs: EPOCHS.load(std::sync::atomic::Ordering::Relaxed),
     }
 }
 
 /// Create the desktop-owned channel and start the pump. Returns the channel
 /// name for the session profile; `None` when the channel could not be created.
+/// Idempotent: repeated calls (main + builder setup) start at most one pump.
 pub fn install() -> Option<&'static str> {
     let slot = CHANNEL.get_or_init(|| {
         let name = format!("nai-stage-mirror-{}", std::process::id());
@@ -68,10 +75,12 @@ pub fn install() -> Option<&'static str> {
     });
     let channel = slot.as_ref()?;
     let owner_ptr: &Owner = &channel.owner;
-    std::thread::Builder::new()
-        .name("nai-stage-mirror".into())
-        .spawn(move || pump(owner_ptr))
-        .ok()?;
+    if !PUMP_STARTED.swap(true, Ordering::AcqRel) {
+        std::thread::Builder::new()
+            .name("nai-stage-mirror".into())
+            .spawn(move || pump(owner_ptr))
+            .ok()?;
+    }
     Some(&channel.name)
 }
 
@@ -256,6 +265,14 @@ fn pump(owner: &Owner) {
         let Some((width, height, sequence)) = parse_header(&head) else {
             continue;
         };
+        if sequence < seen {
+            // Every playback spawns a fresh engine process whose sequence
+            // counter restarts at one; a regression is a new epoch, not a
+            // stale frame. Without this the pump would filter the entire
+            // second session and the stage would freeze on the last picture.
+            seen = 0;
+            EPOCHS.fetch_add(1, Ordering::Relaxed);
+        }
         if sequence <= seen {
             if encoder.is_some() && last_frame.elapsed() > IDLE_SHUTDOWN {
                 if let Some(current) = encoder.as_mut() {
@@ -341,7 +358,7 @@ mod tests {
 
     #[test]
     #[ignore = "needs ffmpeg on PATH; run explicitly with --ignored"]
-    fn pump_turns_written_frames_into_a_jpeg() {
+    fn pump_turns_written_frames_into_a_jpeg_and_accepts_an_epoch_restart() {
         let Some(name) = install().map(str::to_owned) else {
             panic!("channel unavailable in a normal desktop environment");
         };
@@ -349,10 +366,10 @@ mod tests {
         let writer = nai_shared_memory::Writer::open(&name, CHANNEL_BYTES).expect("writer");
         let (width, height) = (64u32, 48u32);
         let pixels = vec![96u8; (width as usize) * (height as usize) * 4];
+        let mut head = [0u8; HEAD_BYTES];
         // Feed ~1.2s of frames at the presented cadence before judging the
         // chain: the encoder may legitimately buffer the first frame.
         for sequence in 1u64..=30 {
-            let mut head = [0u8; HEAD_BYTES];
             head[0..4].copy_from_slice(b"NIMG");
             head[4..8].copy_from_slice(&width.to_le_bytes());
             head[8..12].copy_from_slice(&height.to_le_bytes());
@@ -360,14 +377,34 @@ mod tests {
             writer.write(HEAD_BYTES, &pixels).expect("pixels");
             writer.write(0, &head).expect("head");
             std::thread::sleep(Duration::from_millis(40));
-            if latest_jpeg().is_some() {
-                let jpeg = latest_jpeg().expect("frame just observed");
+            if let Some(jpeg) = latest_jpeg() {
                 assert!(
                     jpeg.starts_with(&[0xFF, 0xD8]),
                     "JPEG stream starts with SOI"
                 );
                 assert!(jpeg.ends_with(&[0xFF, 0xD9]), "JPEG stream ends with EOI");
-                return;
+                // Epoch restart: a fresh engine process per playback restarts
+                // its sequence at one; the pump must accept the regression and
+                // encode the new session's frames, not filter them as stale.
+                // Drain the first epoch's in-flight output first so a later
+                // growth cannot be its asynchronous tail.
+                std::thread::sleep(Duration::from_millis(600));
+                let before = status().output_frames;
+                for restart in 1u64..=15 {
+                    head[12..20].copy_from_slice(&restart.to_le_bytes());
+                    writer.write(HEAD_BYTES, &pixels).expect("pixels");
+                    writer.write(0, &head).expect("head");
+                    std::thread::sleep(Duration::from_millis(40));
+                    let after = status();
+                    if after.epochs >= 1 && after.output_frames > before {
+                        return;
+                    }
+                }
+                let diagnosis = status();
+                panic!(
+                    "epoch-restarted frames never encoded: frames_seen={} output_frames={} (before {}) epochs={}",
+                    diagnosis.frames_seen, diagnosis.output_frames, before, diagnosis.epochs,
+                );
             }
         }
         let diagnosis = status();

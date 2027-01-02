@@ -35,24 +35,36 @@ pub(super) fn load(live: &Live, profile: PathBuf) -> Result<(), String> {
     // recorded channel is missing or stale (the channel is recreated with a
     // new pid on every desktop launch).
     let channel = stage_mirror::channel_name();
-    if channel.is_some() {
-        // Only patch when the desktop channel exists: `None` here means the
-        // channel was not created yet (an ordering regression upstream), and
-        // rewriting the field to absent would silently disable mirroring.
+    {
         let object = values.as_object_mut().ok_or("CONFIG_INVALID")?;
+        let mut dirty = false;
+        // Only patch the mirror field when the desktop channel exists: `None`
+        // here means the channel was not created yet (an ordering regression
+        // upstream), and rewriting the field to absent would silently disable
+        // mirroring.
         let recorded = object.get("mirror").and_then(|value| value.as_str());
-        if recorded != channel.as_deref() {
-            if let Some(name) = &channel {
-                object.insert("mirror".into(), serde_json::json!(name));
-            } else {
-                object.remove("mirror");
-            }
-            // The engine reads the on-disk file, so the patch has to land
-            // there even when no snapshot rewrite happens below. Failure is
-            // tolerable: the mirror stays disabled for this session only.
-            if let Ok(text) = serde_json::to_string(&values) {
-                let _ = std::fs::write(&profile, text);
-            }
+        if let Some(name) = channel.as_deref()
+            && recorded != Some(name)
+        {
+            object.insert("mirror".into(), serde_json::json!(name));
+            dirty = true;
+        }
+        // The engine's native output window is the fallback display only: the
+        // workbench stage windows are the primary ones. Profiles written before
+        // the flag existed are patched to hide the window as well (it stays the
+        // render target); failure is tolerable, one session at a time.
+        if object
+            .get("hide_output_window")
+            .and_then(|value| value.as_bool())
+            != Some(true)
+        {
+            object.insert("hide_output_window".into(), serde_json::json!(true));
+            dirty = true;
+        }
+        // The engine reads the on-disk file, so patches have to land there even
+        // when no snapshot rewrite happens below.
+        if dirty && let Ok(text) = serde_json::to_string(&values) {
+            let _ = std::fs::write(&profile, text);
         }
     }
     let mut profile_files = Vec::new();
@@ -645,6 +657,9 @@ pub(super) fn default_config_for_portrait(
             // presented frame here so the stage and the standalone stage window
             // can show the live output. Absent when the channel is unavailable.
             "mirror": stage_mirror::channel_name(),
+            // The workbench stage windows are the displays: create the engine's
+            // native output window (it stays the render target) but never show it.
+            "hide_output_window": true,
             "prepared_cache": {
                 "max_bytes": sentence_bytes,
                 "ttl_ms": 600000,

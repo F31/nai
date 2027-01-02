@@ -66,6 +66,11 @@ pub struct Profile {
     /// the standalone stage window. A missing channel only disables mirroring.
     #[serde(default)]
     pub mirror: Option<String>,
+    /// Create the native output window but never show it: the workbench stage
+    /// windows are the displays then. Profiles written before this flag existed
+    /// keep the window visible.
+    #[serde(default)]
+    pub hide_output_window: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -327,6 +332,7 @@ fn run_inner(profile: &Path, audio: &Path, artifacts: &Path) -> Result<(), ()> {
         // native window and OBS delivery never depend on it.
         crate::display::mirror::install(name);
     }
+    crate::display::mirror::set_native_window_hidden(p.hide_output_window);
     let Some(geometry) = crate::display::output::OutputGeometry::for_frame(
         avatar.width,
         avatar.height,

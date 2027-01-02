@@ -109,6 +109,14 @@ impl Writer {
     }
 }
 
+/// Hide the native window behind a raw handle (`HWND` on Windows, passed
+/// through opaquely). This lives here only because the workspace forbids
+/// `unsafe` everywhere except this adapter's `platform` module; the shared
+/// surface stays a plain, safe function.
+pub fn hide_window(handle: usize) -> bool {
+    platform::hide_window(handle)
+}
+
 pub struct View {
     len: usize,
     platform: platform::View,
@@ -408,6 +416,29 @@ mod platform {
             }
         }
     }
+
+    const SW_HIDE: i32 = 0;
+
+    // `raw-dylib` generates the import entry directly, so linking does not
+    // depend on an SDK import library being discoverable at link time. The
+    // DLL export is plain `ShowWindow` — user32 has no `ShowWindowW` suffix
+    // variant for this one, and importing the missing name fails the process
+    // at load with STATUS_ENTRYPOINT_NOT_FOUND.
+    #[link(name = "user32", kind = "raw-dylib")]
+    unsafe extern "system" {
+        fn ShowWindow(handle: Handle, command: i32) -> i32;
+    }
+
+    /// Hide the native window behind a raw handle. Returns whether Windows
+    /// accepted the request; a stale handle simply reports `false`.
+    pub fn hide_window(handle: usize) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        // SAFETY: `handle` is a foreign-owned `HWND` passed through opaquely;
+        // `ShowWindow` never dereferences it on the caller's behalf.
+        unsafe { ShowWindow(handle as Handle, SW_HIDE) != 0 }
+    }
 }
 
 #[cfg(not(windows))]
@@ -491,6 +522,12 @@ mod platform {
                 .read_exact_at(out, offset as u64)
                 .map_err(|_| Failure::Unavailable)
         }
+    }
+
+    /// No window system abstraction on POSIX: callers treat `false` as "the
+    /// native window stays as-is".
+    pub fn hide_window(_handle: usize) -> bool {
+        false
     }
 }
 

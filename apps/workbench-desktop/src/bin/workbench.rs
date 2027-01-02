@@ -1402,11 +1402,12 @@ fn main() {
             if path.ends_with("/status") {
                 let diagnosis = stage_mirror::status();
                 let body = format!(
-                    "{{\"channel\":{},\"framesSeen\":{},\"encoderFailures\":{},\"outputFrames\":{}}}",
+                    "{{\"channel\":{},\"framesSeen\":{},\"encoderFailures\":{},\"outputFrames\":{},\"epochs\":{}}}",
                     diagnosis.channel,
                     diagnosis.frames_seen,
                     diagnosis.encoder_failures,
                     diagnosis.output_frames,
+                    diagnosis.epochs,
                 );
                 return frame()
                     .status(200)
