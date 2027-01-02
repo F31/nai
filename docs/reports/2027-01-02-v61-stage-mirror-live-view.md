@@ -108,6 +108,17 @@
 - 验证：以操作员数据根副本 smoke 启动，profile 启动后即携带 `nai-stage-mirror-{pid}` 且与进程 pid 一致；E2E 9/9；桌面 89/0/7、clippy 0、fmt 0。
 - 现场诊断方法（存档）：`Get-Process nai-workbench` 取桌面 pid → 对照 `%LOCALAPPDATA%\nai-workbench\cache\live-session.json` 的 `mirror` 名是否为 `nai-stage-mirror-{pid}`；`stage://status` 返回泵侧四项计数（channel/framesSeen/encoderFailures/outputFrames）。
 
+## 真机反馈修复四：泵 epoch 重置与原生输出窗隐藏（同日晚）
+
+操作员复测三个现象：竖屏黑屏、切回横屏重开播后主舞台静止、且有窗口在点播放时自动弹出。现场诊断（运行中 pid=22456 的映射头 `NIMG 768×432 seq=1228` 正常但 ffmpeg 不在）与进程时间线比对揭示**一个根因**：引擎**每次开播新起进程**（桌面 pid 与引擎 pid、启动时间均不同），`SEQUENCE` 计数从 1 重新开始；而泵的 `seen` 仍记住上一场的序号（如 1228），新会话所有帧 `sequence <= seen` 被当旧帧丢弃——泵只编码了第一场末尾与会话拆除时发布的黑帧（safe-black），之后 LATEST 永远停在那张黑帧上。竖屏「黑屏」（拆除期黑帧）与横屏重开播「静止」（新帧全被过滤）同源。
+
+- 修复：泵检测 sequence 回退（`sequence < seen`）视为新 epoch：重置 `seen` 并计入 `EPOCHS`；真泵测试扩展「高序号 → 低序号重启 → 断言新帧被编码且 epochs ≥ 1」场景通过。
+- `install()` 幂等加固：泵线程 spawn 加 `PUMP_STARTED` 守卫——此前 main 与 builder setup 闭包各调一次会产生**两个泵线程**竞争消费（本次排查中顺带发现，尚未实际触发双泵故障）。
+- `stage://status` 增加 `epochs` 字段（现为 channel/framesSeen/encoderFailures/outputFrames/epochs 五项）。
+- **原生输出窗自动弹出**：点播放时弹出的窗口是引擎原生 minifb 输出窗（「nai · 数字人讲解」，设计行为、非独立舞台 webview——后者仅菜单点击可显示）。操作员两轮反馈均不需要它，本轮加 `hide_output_window` profile 字段（serde default false 向后兼容）：窗口仍创建并作为渲染目标，创建后立即经 Win32 `ShowWindow(SW_HIDE)` 隐藏；unsafe 收敛在 `nai-shared-memory` 的 `platform` 模块（workspace 唯一 unsafe 豁免点），`hide_window` 为 crate 根安全函数。桌面 profile 生成与启动补丁均写入 `true`。
+- **重要教训（加载期链接）**：user32.dll **不导出 `ShowWindowW`**（该函数是 user32 无 A/W 后缀特例），以 `raw-dylib` 导入错误名字会导致进程启动即 `STATUS_ENTRYPOINT_NOT_FOUND`（退出码 -1073741511）——二分定位（stub FFI → smoke 退出码 0）后改用 `ShowWindow` 解决；plain `#[link(name="user32")]` 在本环境解析不到导入符号，raw-dylib 是可靠路径。
+- 门控：shared-memory 3/0、引擎全绿（含集成套件复跑）、桌面 89/0/7、clippy 0、fmt 0、命令 39 零漂移、E2E 9/9、验收 81/0/3、E2E 种子 profile 验证 `mirror` 与 `hide_output_window` 双字段就位。
+
 ## 遗留与待验证
 
 - **真机实时画面端到端**：E2E 验证了协议/窗口/回退/就绪信号全链路，但真实视频模型出帧下的镜像观感（帧率、JPEG 质量 `-q:v 4`、延迟 ≈ 泵 20 ms + 编码 + 轮询 120 ms）需操作员真机确认。
