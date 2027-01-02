@@ -167,6 +167,14 @@ pub fn review_failure_state(reason: &str) -> Option<&'static str> {
     })
 }
 
+/// 模型不可用或失败时是否改播配置的拒绝/兜底话术，而不是把评论交回人工。
+pub fn llm_fallback_eligible(reason: &str) -> bool {
+    matches!(
+        reason,
+        "LLM_NOT_CONFIGURED" | "LLM_REQUEST_FAILED" | "LLM_TIMEOUT" | "LLM_INPUT_TOO_LARGE"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,6 +301,26 @@ mod tests {
         }
         for silent in ["LIVE_REVIEW_STALE", "BRIDGE_COMMENT_STALE", "BUSY"] {
             assert_eq!(review_failure_state(silent), None);
+        }
+    }
+
+    #[test]
+    fn only_unavailable_or_failed_model_errors_speak_the_fallback_line() {
+        for code in [
+            "LLM_NOT_CONFIGURED",
+            "LLM_REQUEST_FAILED",
+            "LLM_TIMEOUT",
+            "LLM_INPUT_TOO_LARGE",
+        ] {
+            assert!(llm_fallback_eligible(code), "{code}");
+        }
+        for code in [
+            "CHAT_NEEDS_HUMAN",
+            "FAQ_NO_MATCH",
+            "BUSY",
+            "REPLY_RULE_BLOCKED",
+        ] {
+            assert!(!llm_fallback_eligible(code), "{code}");
         }
     }
 

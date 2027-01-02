@@ -8,7 +8,7 @@ use nai_studio::danmaku_bridge::Comment;
 use std::collections::VecDeque;
 use std::time::Instant;
 
-use crate::conversation::ConversationPreferences;
+use crate::conversation::{ConversationMode, ConversationPreferences};
 use crate::reply::ReplyOrigin;
 
 /// 音画设备视图是否正在播放一条已准备好的回复。
@@ -125,6 +125,11 @@ impl LiveReview {
             && self.voice_only == voice_mode
             && (mixed || self.conversation == conversation)
     }
+
+    /// 当前候选是否占用普通预览入口：社交候选或智能托管候选且尚未过期。
+    pub fn blocks_preview(&self, now: Instant) -> bool {
+        (self.is_social() || self.smart_managed) && self.event.expires > now
+    }
 }
 
 /// 社交候选类别；决定候选 flag、来源与答复语义。
@@ -144,6 +149,246 @@ impl SocialKind {
             _ => ReplyOrigin::Thanks,
         }
     }
+}
+
+/// 场控收件箱动作；桌面壳按 IPC 形状原样反序列化，这里只承载判定，不含宿主副作用。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LiveInboxAction {
+    Start,
+    StartVoice,
+    StartChat,
+    StartMixed,
+    ConfigureAddress,
+    ConfigureGifts,
+    ConfigureConversation,
+    Stop,
+    Status,
+    Tick,
+    Preview,
+    PreviewGift,
+    PreviewWelcome,
+    PreviewFollow,
+    PreviewLike,
+    Confirm,
+    EnableAvatar,
+    EnableSmart,
+    DisableSmart,
+    EnableAutoSpeak,
+    DisableAutoSpeak,
+    EnableAutoGifts,
+    DisableAutoGifts,
+    EnableAutoWelcome,
+    DisableAutoWelcome,
+    EnableAutoFollow,
+    DisableAutoFollow,
+    EnableAutoLikes,
+    DisableAutoLikes,
+}
+
+/// 开播动作对应的会话状态组合。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct InboxMode {
+    pub voice_mode: bool,
+    pub conversation: bool,
+    pub mixed: bool,
+}
+
+impl LiveInboxAction {
+    /// 会话模式对应的开播动作：业务走语音，闲聊走语音会话，混合走语音会话加混合路由。
+    pub fn start_for(mode: ConversationMode) -> Self {
+        match mode {
+            ConversationMode::Business => Self::StartVoice,
+            ConversationMode::Chat => Self::StartChat,
+            ConversationMode::Mixed => Self::StartMixed,
+        }
+    }
+
+    /// 开播动作的会话状态；非开播动作返回 `None`。
+    pub fn mode(self) -> Option<InboxMode> {
+        Some(match self {
+            Self::Start => InboxMode {
+                voice_mode: false,
+                conversation: false,
+                mixed: false,
+            },
+            Self::StartVoice => InboxMode {
+                voice_mode: true,
+                conversation: false,
+                mixed: false,
+            },
+            Self::StartChat => InboxMode {
+                voice_mode: true,
+                conversation: true,
+                mixed: false,
+            },
+            Self::StartMixed => InboxMode {
+                voice_mode: true,
+                conversation: true,
+                mixed: true,
+            },
+            _ => return None,
+        })
+    }
+
+    /// 需要与私密排练切换互斥的动作；状态查询、Tick、停止与关闭类动作不取排练锁。
+    pub fn takes_trial(self) -> bool {
+        matches!(
+            self,
+            Self::Start
+                | Self::StartVoice
+                | Self::StartChat
+                | Self::StartMixed
+                | Self::ConfigureAddress
+                | Self::Preview
+                | Self::PreviewGift
+                | Self::PreviewWelcome
+                | Self::PreviewFollow
+                | Self::PreviewLike
+                | Self::Confirm
+                | Self::EnableAvatar
+                | Self::EnableSmart
+                | Self::EnableAutoSpeak
+                | Self::EnableAutoGifts
+                | Self::EnableAutoWelcome
+                | Self::EnableAutoFollow
+                | Self::EnableAutoLikes
+        )
+    }
+
+    /// 社交预览动作（礼物/欢迎/关注/点赞）。
+    pub fn is_social_preview(self) -> bool {
+        matches!(
+            self,
+            Self::PreviewGift | Self::PreviewWelcome | Self::PreviewFollow | Self::PreviewLike
+        )
+    }
+
+    /// 预览类动作（普通 FAQ 预览与四类社交预览）。
+    pub fn is_preview(self) -> bool {
+        self == Self::Preview || self.is_social_preview()
+    }
+
+    /// 社交预览动作对应的社交类别；非社交动作返回 `None`。
+    pub fn social_kind(self) -> Option<SocialKind> {
+        match self {
+            Self::PreviewGift => Some(SocialKind::Gift),
+            Self::PreviewWelcome => Some(SocialKind::Welcome),
+            Self::PreviewFollow => Some(SocialKind::Follow),
+            Self::PreviewLike => Some(SocialKind::Like),
+            _ => None,
+        }
+    }
+}
+
+/// 自动社交候选预览/确认失败后的处置分类。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AutoSocialFailure {
+    /// 争用或过期：保留评论处置，仅当当前候选正是该社交事件时撤销候选。
+    Contended,
+    /// 其他失败：清理候选槽位，并把参与事件交回人工。
+    NeedsHuman,
+}
+
+/// 自动社交链路错误码分类：`BUSY` 与两类过期视为争用，其余交回人工。
+pub fn auto_social_failure(reason: &str) -> AutoSocialFailure {
+    if matches!(
+        reason,
+        "BUSY" | "LIVE_REVIEW_STALE" | "BRIDGE_COMMENT_STALE"
+    ) {
+        AutoSocialFailure::Contended
+    } else {
+        AutoSocialFailure::NeedsHuman
+    }
+}
+
+/// 开播前的占用判定：排练占用优先于语音设备占用，语音模式下再查排练音频。
+/// 控制器选择与忙检查由宿主在锁内继续完成。
+pub fn start_admission(
+    trial_opened: bool,
+    voice_busy: bool,
+    voice_mode: bool,
+    trial_audio_busy: bool,
+) -> Result<(), &'static str> {
+    if trial_opened {
+        return Err("TRIAL_ACTIVE");
+    }
+    if voice_busy {
+        return Err("LIVE_VOICE_ACTIVE");
+    }
+    if voice_mode && trial_audio_busy {
+        return Err("TRIAL_ACTIVE");
+    }
+    Ok(())
+}
+
+/// 开启智能场控或自动播报的共同前置：排练占用优先于语音模式与桥接缺失。
+pub fn smart_enable_admission(
+    trial_opened: bool,
+    voice_mode: bool,
+    bridge_running: bool,
+) -> Result<(), &'static str> {
+    if trial_opened {
+        return Err("TRIAL_ACTIVE");
+    }
+    if !voice_mode || !bridge_running {
+        return Err("BRIDGE_DISABLED");
+    }
+    Ok(())
+}
+
+/// 开启自动礼物/欢迎/关注/点赞的前置：仅语音模式且桥接运行中，礼物还要求桥接未否认礼物能力。
+pub fn auto_social_enable_admission(
+    trial_opened: bool,
+    voice_mode: bool,
+    bridge_running: bool,
+    gifts: bool,
+    gift_unsupported: bool,
+) -> Result<(), &'static str> {
+    if trial_opened || !voice_mode || !bridge_running || (gifts && gift_unsupported) {
+        return Err("GIFT_AUTO_UNAVAILABLE");
+    }
+    Ok(())
+}
+
+/// 开启音画自动回复的前置：排练、语音/讲稿、候选槽位、语义任务与智能场控任一占用即拒绝。
+#[allow(clippy::too_many_arguments)]
+pub fn avatar_enable_admission(
+    trial_opened: bool,
+    voice_mode: bool,
+    voice_busy: bool,
+    narrating: bool,
+    reviews_occupied: bool,
+    semantic_pending: bool,
+    smart_review: bool,
+) -> Result<(), &'static str> {
+    if trial_opened
+        || voice_mode
+        || voice_busy
+        || narrating
+        || reviews_occupied
+        || semantic_pending
+        || smart_review
+    {
+        return Err("BUSY");
+    }
+    Ok(())
+}
+
+/// 预览/确认入口：排练占用为 `TRIAL_ACTIVE`；非确认动作遇到在途语义或智能任务为 `BUSY`。
+pub fn review_action_admission(
+    action: LiveInboxAction,
+    trial_opened: bool,
+    semantic_pending: bool,
+    smart_inflight: bool,
+) -> Result<(), &'static str> {
+    if trial_opened {
+        return Err("TRIAL_ACTIVE");
+    }
+    if action != LiveInboxAction::Confirm && (semantic_pending || smart_inflight) {
+        return Err("BUSY");
+    }
+    Ok(())
 }
 
 /// 候选绑定的播放槽位坐标；语音模式为全零且 `voice_only=true`。
@@ -924,5 +1169,290 @@ mod tests {
             false,
             now
         ));
+    }
+
+    #[test]
+    fn actions_expose_mode_and_wire_shape() {
+        assert_eq!(
+            LiveInboxAction::start_for(ConversationMode::Business),
+            LiveInboxAction::StartVoice
+        );
+        assert_eq!(
+            LiveInboxAction::start_for(ConversationMode::Chat),
+            LiveInboxAction::StartChat
+        );
+        assert_eq!(
+            LiveInboxAction::start_for(ConversationMode::Mixed),
+            LiveInboxAction::StartMixed
+        );
+        assert_eq!(
+            LiveInboxAction::Start.mode(),
+            Some(InboxMode {
+                voice_mode: false,
+                conversation: false,
+                mixed: false,
+            })
+        );
+        assert_eq!(
+            LiveInboxAction::StartVoice.mode(),
+            Some(InboxMode {
+                voice_mode: true,
+                conversation: false,
+                mixed: false,
+            })
+        );
+        assert_eq!(
+            LiveInboxAction::StartChat.mode(),
+            Some(InboxMode {
+                voice_mode: true,
+                conversation: true,
+                mixed: false,
+            })
+        );
+        assert_eq!(
+            LiveInboxAction::StartMixed.mode(),
+            Some(InboxMode {
+                voice_mode: true,
+                conversation: true,
+                mixed: true,
+            })
+        );
+        for action in [
+            LiveInboxAction::Status,
+            LiveInboxAction::Preview,
+            LiveInboxAction::EnableSmart,
+            LiveInboxAction::Confirm,
+        ] {
+            assert_eq!(action.mode(), None);
+        }
+        let simple: LiveInboxAction = serde_json::from_str("\"preview_gift\"").unwrap();
+        assert_eq!(simple, LiveInboxAction::PreviewGift);
+        let compound: LiveInboxAction = serde_json::from_str("\"enable_auto_speak\"").unwrap();
+        assert_eq!(compound, LiveInboxAction::EnableAutoSpeak);
+    }
+
+    #[test]
+    fn trial_lock_covers_action_set_without_blocking_status_or_stop() {
+        for action in [
+            LiveInboxAction::Start,
+            LiveInboxAction::StartVoice,
+            LiveInboxAction::StartChat,
+            LiveInboxAction::StartMixed,
+            LiveInboxAction::ConfigureAddress,
+            LiveInboxAction::Preview,
+            LiveInboxAction::PreviewGift,
+            LiveInboxAction::PreviewWelcome,
+            LiveInboxAction::PreviewFollow,
+            LiveInboxAction::PreviewLike,
+            LiveInboxAction::Confirm,
+            LiveInboxAction::EnableAvatar,
+            LiveInboxAction::EnableSmart,
+            LiveInboxAction::EnableAutoSpeak,
+            LiveInboxAction::EnableAutoGifts,
+            LiveInboxAction::EnableAutoWelcome,
+            LiveInboxAction::EnableAutoFollow,
+            LiveInboxAction::EnableAutoLikes,
+        ] {
+            assert!(action.takes_trial(), "{action:?}");
+        }
+        for action in [
+            LiveInboxAction::ConfigureGifts,
+            LiveInboxAction::ConfigureConversation,
+            LiveInboxAction::Stop,
+            LiveInboxAction::Status,
+            LiveInboxAction::Tick,
+            LiveInboxAction::DisableSmart,
+            LiveInboxAction::DisableAutoSpeak,
+            LiveInboxAction::DisableAutoGifts,
+            LiveInboxAction::DisableAutoWelcome,
+            LiveInboxAction::DisableAutoFollow,
+            LiveInboxAction::DisableAutoLikes,
+        ] {
+            assert!(!action.takes_trial(), "{action:?}");
+        }
+    }
+
+    #[test]
+    fn preview_predicates_and_social_kinds_map_each_social_action() {
+        for (action, kind) in [
+            (LiveInboxAction::PreviewGift, SocialKind::Gift),
+            (LiveInboxAction::PreviewWelcome, SocialKind::Welcome),
+            (LiveInboxAction::PreviewFollow, SocialKind::Follow),
+            (LiveInboxAction::PreviewLike, SocialKind::Like),
+        ] {
+            assert!(action.is_social_preview());
+            assert!(action.is_preview());
+            assert_eq!(action.social_kind(), Some(kind));
+        }
+        assert!(LiveInboxAction::Preview.is_preview());
+        assert!(!LiveInboxAction::Preview.is_social_preview());
+        assert_eq!(LiveInboxAction::Preview.social_kind(), None);
+        for action in [
+            LiveInboxAction::Confirm,
+            LiveInboxAction::StartVoice,
+            LiveInboxAction::EnableAvatar,
+        ] {
+            assert!(!action.is_preview());
+            assert_eq!(action.social_kind(), None);
+        }
+    }
+
+    #[test]
+    fn auto_social_failures_split_contention_from_human_handoff() {
+        for reason in ["BUSY", "LIVE_REVIEW_STALE", "BRIDGE_COMMENT_STALE"] {
+            assert_eq!(
+                auto_social_failure(reason),
+                AutoSocialFailure::Contended,
+                "{reason}"
+            );
+        }
+        for reason in ["GIFT_POLICY_INVALID", "STATE_FAILED", "BRIDGE_DISABLED", ""] {
+            assert_eq!(
+                auto_social_failure(reason),
+                AutoSocialFailure::NeedsHuman,
+                "{reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn start_admission_keeps_error_precedence() {
+        assert_eq!(start_admission(true, true, true, true), Err("TRIAL_ACTIVE"));
+        assert_eq!(
+            start_admission(false, true, true, true),
+            Err("LIVE_VOICE_ACTIVE")
+        );
+        assert_eq!(
+            start_admission(false, false, true, true),
+            Err("TRIAL_ACTIVE")
+        );
+        assert_eq!(start_admission(false, false, false, true), Ok(()));
+        assert_eq!(start_admission(false, false, true, false), Ok(()));
+    }
+
+    #[test]
+    fn enable_admissions_report_the_same_gates_as_before() {
+        assert_eq!(
+            smart_enable_admission(true, false, false),
+            Err("TRIAL_ACTIVE")
+        );
+        assert_eq!(
+            smart_enable_admission(false, false, true),
+            Err("BRIDGE_DISABLED")
+        );
+        assert_eq!(
+            smart_enable_admission(false, true, false),
+            Err("BRIDGE_DISABLED")
+        );
+        assert_eq!(smart_enable_admission(false, true, true), Ok(()));
+
+        assert_eq!(
+            auto_social_enable_admission(true, true, true, false, false),
+            Err("GIFT_AUTO_UNAVAILABLE")
+        );
+        assert_eq!(
+            auto_social_enable_admission(false, false, true, false, false),
+            Err("GIFT_AUTO_UNAVAILABLE")
+        );
+        assert_eq!(
+            auto_social_enable_admission(false, true, false, false, false),
+            Err("GIFT_AUTO_UNAVAILABLE")
+        );
+        assert_eq!(
+            auto_social_enable_admission(false, true, true, true, true),
+            Err("GIFT_AUTO_UNAVAILABLE")
+        );
+        assert_eq!(
+            auto_social_enable_admission(false, true, true, false, true),
+            Ok(())
+        );
+        assert_eq!(
+            auto_social_enable_admission(false, true, true, true, false),
+            Ok(())
+        );
+
+        for busy in [
+            (true, false, false, false, false, false, false),
+            (false, true, false, false, false, false, false),
+            (false, false, true, false, false, false, false),
+            (false, false, false, true, false, false, false),
+            (false, false, false, false, true, false, false),
+            (false, false, false, false, false, true, false),
+            (false, false, false, false, false, false, true),
+        ] {
+            assert_eq!(
+                avatar_enable_admission(busy.0, busy.1, busy.2, busy.3, busy.4, busy.5, busy.6),
+                Err("BUSY")
+            );
+        }
+        assert_eq!(
+            avatar_enable_admission(false, false, false, false, false, false, false),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn review_actions_allow_confirm_while_semantic_is_inflight() {
+        assert_eq!(
+            review_action_admission(LiveInboxAction::Preview, true, false, false),
+            Err("TRIAL_ACTIVE")
+        );
+        assert_eq!(
+            review_action_admission(LiveInboxAction::Preview, false, true, false),
+            Err("BUSY")
+        );
+        assert_eq!(
+            review_action_admission(LiveInboxAction::PreviewGift, false, false, true),
+            Err("BUSY")
+        );
+        assert_eq!(
+            review_action_admission(LiveInboxAction::Preview, false, false, false),
+            Ok(())
+        );
+        assert_eq!(
+            review_action_admission(LiveInboxAction::Confirm, false, true, true),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn blocks_preview_only_for_live_social_or_smart_managed_candidates() {
+        let now = Instant::now();
+        let mut social = social_preview(
+            1,
+            70,
+            "谢谢".into(),
+            Comment::pending(70),
+            ReviewSlot::voice(),
+            false,
+            SocialKind::Gift,
+        );
+        assert!(social.blocks_preview(now));
+        social.event.expires = now;
+        assert!(!social.blocks_preview(now));
+
+        let manual_faq = faq_candidate(
+            2,
+            71,
+            1,
+            "答复".into(),
+            Comment::pending(71),
+            ReviewSlot::voice(),
+            false,
+        );
+        assert!(!manual_faq.blocks_preview(now));
+
+        let mut managed = faq_candidate(
+            3,
+            72,
+            1,
+            "答复".into(),
+            Comment::pending(72),
+            ReviewSlot::voice(),
+            true,
+        );
+        assert!(managed.blocks_preview(now));
+        managed.event.expires = now;
+        assert!(!managed.blocks_preview(now));
     }
 }

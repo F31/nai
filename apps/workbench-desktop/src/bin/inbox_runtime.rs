@@ -850,40 +850,6 @@ impl LiveInbox {
     }
 }
 
-#[derive(Clone, Copy, Debug, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(super) enum LiveInboxAction {
-    Start,
-    StartVoice,
-    StartChat,
-    StartMixed,
-    ConfigureAddress,
-    ConfigureGifts,
-    ConfigureConversation,
-    Stop,
-    Status,
-    Tick,
-    Preview,
-    PreviewGift,
-    PreviewWelcome,
-    PreviewFollow,
-    PreviewLike,
-    Confirm,
-    EnableAvatar,
-    EnableSmart,
-    DisableSmart,
-    EnableAutoSpeak,
-    DisableAutoSpeak,
-    EnableAutoGifts,
-    DisableAutoGifts,
-    EnableAutoWelcome,
-    DisableAutoWelcome,
-    EnableAutoFollow,
-    DisableAutoFollow,
-    EnableAutoLikes,
-    DisableAutoLikes,
-}
-
 #[derive(serde::Serialize)]
 pub(super) struct LiveInboxView {
     pub(super) narration: Option<NarrationView>,
@@ -1107,7 +1073,7 @@ pub(super) fn advance_auto_social(live: &Live) -> bool {
     let result = review_live_comment(live, &mut inbox, preview, event_id, now, false)
         .and_then(|_| {
             if !members.is_empty() {
-                let kind = social_kind(preview).ok_or("STATE_FAILED")?;
+                let kind = preview.social_kind().ok_or("STATE_FAILED")?;
                 let answer = social_group_answer(&inbox, event_id, members, kind, now)?;
                 let review = inbox.reviews.current_mut().ok_or("LIVE_REVIEW_STALE")?;
                 review.social_members = members.to_vec();
@@ -1118,43 +1084,34 @@ pub(super) fn advance_auto_social(live: &Live) -> bool {
         });
     match result {
         Ok(()) => {
-            inbox.automatic_gift_in_flight = matches!(preview, LiveInboxAction::PreviewGift);
-            inbox.automatic_welcome_in_flight = matches!(preview, LiveInboxAction::PreviewWelcome);
-            inbox.automatic_follow_in_flight = matches!(preview, LiveInboxAction::PreviewFollow);
-            inbox.automatic_like_in_flight = matches!(preview, LiveInboxAction::PreviewLike);
+            inbox.automatic_gift_in_flight = preview == LiveInboxAction::PreviewGift;
+            inbox.automatic_welcome_in_flight = preview == LiveInboxAction::PreviewWelcome;
+            inbox.automatic_follow_in_flight = preview == LiveInboxAction::PreviewFollow;
+            inbox.automatic_like_in_flight = preview == LiveInboxAction::PreviewLike;
             true
         }
-        Err(reason) if matches!(reason.as_str(), "BUSY" | "LIVE_REVIEW_STALE" | "BRIDGE_COMMENT_STALE") => {
-            if inbox.reviews.current().is_some_and(|review| {
-                (review.gift || review.welcome || review.follow || review.like)
-                    && review.comment_id == event_id
-            }) {
+        Err(reason) => {
+            if auto_social_failure(&reason) == AutoSocialFailure::Contended {
+                if inbox
+                    .reviews
+                    .current()
+                    .is_some_and(|review| review.is_social() && review.comment_id == event_id)
+                {
+                    inbox.reviews.clear();
+                    if let Some(bridge) = &inbox.bridge {
+                        bridge.clear_disposition(event_id);
+                    }
+                }
+            } else {
                 inbox.reviews.clear();
                 if let Some(bridge) = &inbox.bridge {
-                    bridge.clear_disposition(event_id);
+                    for id in ids {
+                        bridge.disposition(id, "needs_human");
+                    }
                 }
             }
             false
         }
-        Err(_) => {
-            inbox.reviews.clear();
-            if let Some(bridge) = &inbox.bridge {
-                for id in ids {
-                    bridge.disposition(id, "needs_human");
-                }
-            }
-            false
-        }
-    }
-}
-
-fn social_kind(action: LiveInboxAction) -> Option<SocialKind> {
-    match action {
-        LiveInboxAction::PreviewGift => Some(SocialKind::Gift),
-        LiveInboxAction::PreviewWelcome => Some(SocialKind::Welcome),
-        LiveInboxAction::PreviewFollow => Some(SocialKind::Follow),
-        LiveInboxAction::PreviewLike => Some(SocialKind::Like),
-        _ => None,
     }
 }
 
@@ -1527,8 +1484,7 @@ pub(super) async fn advance_smart_review(live: &Live) {
     }
     // An unavailable or failing LLM must not park the comment as "needs human":
     // speak the operator-configured refusal/fallback line instead.
-    let staged = matches!(&decision, Err(reason) if matches!(reason.as_str(),
-        "LLM_NOT_CONFIGURED" | "LLM_REQUEST_FAILED" | "LLM_TIMEOUT" | "LLM_INPUT_TOO_LARGE"))
+    let staged = matches!(&decision, Err(reason) if llm_fallback_eligible(reason))
         && stage_llm_fallback(&mut inbox, event_id, Instant::now());
     if let Some(bridge) = &inbox.bridge {
         if !staged && let Some(outcome) = decision.err().as_deref().and_then(review_failure_state) {
@@ -1571,27 +1527,7 @@ pub(super) fn live_inbox_action(
     // Only actions that consult the rehearsal state take this lock; status,
     // tick, stop and disable actions must keep working while a trial
     // transition is merely in flight.
-    let trial = if matches!(
-        action,
-        LiveInboxAction::Start
-            | LiveInboxAction::StartVoice
-            | LiveInboxAction::StartChat
-            | LiveInboxAction::StartMixed
-            | LiveInboxAction::ConfigureAddress
-            | LiveInboxAction::Preview
-            | LiveInboxAction::PreviewGift
-            | LiveInboxAction::PreviewWelcome
-            | LiveInboxAction::PreviewFollow
-            | LiveInboxAction::PreviewLike
-            | LiveInboxAction::Confirm
-            | LiveInboxAction::EnableAvatar
-            | LiveInboxAction::EnableSmart
-            | LiveInboxAction::EnableAutoSpeak
-            | LiveInboxAction::EnableAutoGifts
-            | LiveInboxAction::EnableAutoWelcome
-            | LiveInboxAction::EnableAutoFollow
-            | LiveInboxAction::EnableAutoLikes
-    ) {
+    let trial = if action.takes_trial() {
         Some(live.trial.try_lock().map_err(|_| "BUSY")?)
     } else {
         None
@@ -1611,23 +1547,19 @@ pub(super) fn live_inbox_action(
         LiveInboxAction::ConfigureConversation => return Err("CONVERSATION_PREFS_INVALID".into()),
         LiveInboxAction::Start | LiveInboxAction::StartVoice | LiveInboxAction::StartChat | LiveInboxAction::StartMixed => {
             let trial = trial.as_deref().ok_or("STATE_FAILED")?;
-            if trial.opened {
-                return Err("TRIAL_ACTIVE".into());
-            }
-            let voice_mode = !matches!(action, LiveInboxAction::Start);
-            let mixed = matches!(action, LiveInboxAction::StartMixed);
-            let conversation = matches!(action, LiveInboxAction::StartChat | LiveInboxAction::StartMixed);
-            if inbox.voice_busy() {
-                return Err("LIVE_VOICE_ACTIVE".into());
-            }
-            if voice_mode {
-                if trial
-                    .audio
-                    .as_ref()
-                    .is_some_and(|audio| audio.status().busy)
-                {
-                    return Err("TRIAL_ACTIVE".into());
-                }
+            let mode = action.mode().ok_or("STATE_FAILED")?;
+            start_admission(
+                trial.opened,
+                inbox.voice_busy(),
+                mode.voice_mode,
+                mode.voice_mode
+                    && trial
+                        .audio
+                        .as_ref()
+                        .is_some_and(|audio| audio.status().busy),
+            )
+            .map_err(String::from)?;
+            if mode.voice_mode {
                 let selected = live.controller.lock().map_err(|_| "STATE_FAILED")?;
                 let selected = selected.as_ref().ok_or("CONFIG_REQUIRED")?;
                 if selected
@@ -1653,8 +1585,11 @@ pub(super) fn live_inbox_action(
                     log,
                 )?);
             }
-            if inbox.voice_mode != voice_mode || inbox.conversation != conversation || inbox.mixed != mixed {
-                if (inbox.conversation != conversation || inbox.mixed != mixed)
+            if inbox.voice_mode != mode.voice_mode
+                || inbox.conversation != mode.conversation
+                || inbox.mixed != mode.mixed
+            {
+                if (inbox.conversation != mode.conversation || inbox.mixed != mode.mixed)
                     && let Some(bridge) = &inbox.bridge
                 {
                     bridge.clear_for_mode_change()?;
@@ -1670,9 +1605,9 @@ pub(super) fn live_inbox_action(
                     ticket.revoke();
                 }
                 inbox.voice = None;
-                inbox.voice_mode = voice_mode;
-                inbox.conversation = conversation;
-                inbox.mixed = mixed;
+                inbox.voice_mode = mode.voice_mode;
+                inbox.conversation = mode.conversation;
+                inbox.mixed = mode.mixed;
                 inbox.recent_chat.clear();
                 inbox.spoken_chat = None;
             }
@@ -1699,11 +1634,16 @@ pub(super) fn live_inbox_action(
         }
         LiveInboxAction::EnableAvatar => {
             let trial = trial.as_deref().ok_or("STATE_FAILED")?;
-            if trial.opened || inbox.voice_mode || inbox.voice_busy() || inbox.narration.is_some()
-                || inbox.reviews.is_occupied() || inbox.semantic.is_some() || inbox.smart_review
-            {
-                return Err("BUSY".into());
-            }
+            avatar_enable_admission(
+                trial.opened,
+                inbox.voice_mode,
+                inbox.voice_busy(),
+                inbox.narration.is_some(),
+                inbox.reviews.is_occupied(),
+                inbox.semantic.is_some(),
+                inbox.smart_review,
+            )
+            .map_err(String::from)?;
             let output = controller(live)?;
             let binding = AvatarBinding::capture(output.local_playback_round(), &output.status())
                 .ok_or("REPLY_NOT_AVAILABLE")?;
@@ -1726,12 +1666,12 @@ pub(super) fn live_inbox_action(
             // Rehearsal ownership outranks the bridge guard: report the same
             // TRIAL_ACTIVE as Start*/ConfigureAddress/EnableAvatar instead of
             // folding an open trial into BRIDGE_DISABLED.
-            if trial.opened {
-                return Err("TRIAL_ACTIVE".into());
-            }
-            if !inbox.voice_mode || !inbox.bridge.as_ref().is_some_and(|bridge| bridge.running()) {
-                return Err("BRIDGE_DISABLED".into());
-            }
+            smart_enable_admission(
+                trial.opened,
+                inbox.voice_mode,
+                inbox.bridge.as_ref().is_some_and(|bridge| bridge.running()),
+            )
+            .map_err(String::from)?;
             if matches!(action, LiveInboxAction::EnableAutoSpeak) {
                 if !inbox.smart_review {
                     return Err("BRIDGE_DISABLED".into());
@@ -1774,19 +1714,22 @@ pub(super) fn live_inbox_action(
         LiveInboxAction::EnableAutoGifts | LiveInboxAction::EnableAutoWelcome
         | LiveInboxAction::EnableAutoFollow | LiveInboxAction::EnableAutoLikes => {
             let trial = trial.as_deref().ok_or("STATE_FAILED")?;
-            if trial.opened || !inbox.voice_mode
-                || !inbox.bridge.as_ref().is_some_and(|bridge| bridge.running())
-            {
-                return Err("GIFT_AUTO_UNAVAILABLE".into());
-            }
             // Settled gifts arrive as `settled=true` events from the danmaku
             // v1 stream (or the nai_v1 HTTP path); raw combo updates never do.
-            if matches!(action, LiveInboxAction::EnableAutoGifts)
-                && inbox.bridge.as_ref().and_then(|bridge| bridge.caps())
-                    .is_some_and(|caps| !caps.gift)
-            {
-                return Err("GIFT_AUTO_UNAVAILABLE".into());
-            }
+            let gift_unsupported = action == LiveInboxAction::EnableAutoGifts
+                && inbox
+                    .bridge
+                    .as_ref()
+                    .and_then(|bridge| bridge.caps())
+                    .is_some_and(|caps| !caps.gift);
+            auto_social_enable_admission(
+                trial.opened,
+                inbox.voice_mode,
+                inbox.bridge.as_ref().is_some_and(|bridge| bridge.running()),
+                action == LiveInboxAction::EnableAutoGifts,
+                gift_unsupported,
+            )
+            .map_err(String::from)?;
             inbox.read_gift_policy(live)?;
             match action {
                 LiveInboxAction::EnableAutoGifts => inbox.auto_gifts = true,
@@ -1802,17 +1745,14 @@ pub(super) fn live_inbox_action(
         LiveInboxAction::Preview | LiveInboxAction::PreviewGift | LiveInboxAction::PreviewWelcome
         | LiveInboxAction::PreviewFollow | LiveInboxAction::PreviewLike | LiveInboxAction::Confirm => {
             let trial = trial.as_deref().ok_or("STATE_FAILED")?;
-            if trial.opened {
-                return Err("TRIAL_ACTIVE".into());
-            }
-            if !matches!(action, LiveInboxAction::Confirm)
-                && (inbox.semantic.is_some() || inbox.smart_inflight.is_some())
-            {
-                return Err("BUSY".into());
-            }
-            if matches!(action, LiveInboxAction::PreviewGift | LiveInboxAction::PreviewWelcome
-                | LiveInboxAction::PreviewFollow | LiveInboxAction::PreviewLike)
-            {
+            review_action_admission(
+                action,
+                trial.opened,
+                inbox.semantic.is_some(),
+                inbox.smart_inflight.is_some(),
+            )
+            .map_err(String::from)?;
+            if action.is_social_preview() {
                 inbox.read_gift_policy(live)?;
             }
             let id = id.ok_or("BRIDGE_COMMENT_STALE")?;
@@ -1938,7 +1878,7 @@ pub(super) fn review_live_comment(
         {
             return Err("BUSY".into());
         }
-        let kind = social_kind(action).ok_or("STATE_FAILED")?;
+        let kind = action.social_kind().ok_or("STATE_FAILED")?;
         let event = bridge.list(now)?.into_iter().find(|event| event.id == id)
             .ok_or("BRIDGE_COMMENT_STALE")?;
         let answer = social_group_answer(inbox, id, &[], kind, now)?;
@@ -1956,10 +1896,12 @@ pub(super) fn review_live_comment(
         return Ok(());
     }
     if matches!(action, LiveInboxAction::Preview) {
-        if !queue_candidate && inbox.reviews.current().is_some_and(|review| {
-            (review.gift || review.welcome || review.follow || review.like || review.smart_managed)
-                && review.event.expires > now
-        }) {
+        if !queue_candidate
+            && inbox
+                .reviews
+                .current()
+                .is_some_and(|review| review.blocks_preview(now))
+        {
             return Err("BUSY".into());
         }
         if inbox.conversation && !inbox.mixed {

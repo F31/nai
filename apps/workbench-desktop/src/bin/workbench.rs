@@ -58,15 +58,18 @@ use nai_composer::{
     conversation::{ConversationMode, ConversationPreferences, PolicyRevisions},
     director_driver::director_request,
     inbox::{
-        AvatarBinding, AvatarReply, LiveReview, PlaybackView, ReviewQueue, SocialKind, chat_review,
-        faq_playing, faq_candidate, fallback_review, preview_slot, semantic_faq, social_preview,
+        AutoSocialFailure, AvatarBinding, AvatarReply, LiveInboxAction, LiveReview, PlaybackView,
+        ReviewQueue, SocialKind, auto_social_enable_admission, auto_social_failure,
+        avatar_enable_admission, chat_review, fallback_review, faq_candidate, faq_playing,
+        preview_slot, review_action_admission, semantic_faq, smart_enable_admission,
+        social_preview, start_admission,
     },
     narration::{
         Narration, NarrationSource, NarrationView, ProgramCursor, StoryCursor, split_narration,
     },
     reply::{
-        LiveVoiceView, ReplyOrigin, ReplyTiming, active_playback_state, playback_disposition,
-        review_failure_state, review_spacing, settled_playback_state,
+        LiveVoiceView, ReplyOrigin, ReplyTiming, active_playback_state, llm_fallback_eligible,
+        playback_disposition, review_failure_state, review_spacing, settled_playback_state,
     },
     safety::{LiveSafetyAction, LiveSafetyReceipt},
 };
@@ -770,11 +773,7 @@ fn begin_narration(
     // the narration: on a fresh session with no running bridge, StartVoice
     // closes and restarts the inbox, which otherwise clears the pending
     // narration and candidate (observed on the real host with real TTS).
-    let start = match mode {
-        ConversationMode::Business => LiveInboxAction::StartVoice,
-        ConversationMode::Chat => LiveInboxAction::StartChat,
-        ConversationMode::Mixed => LiveInboxAction::StartMixed,
-    };
+    let start = LiveInboxAction::start_for(mode);
     if live_inbox_action(live, start, None, None).is_ok() {
         let _ = live_inbox_action(live, LiveInboxAction::EnableSmart, None, None);
         let _ = live_inbox_action(live, LiveInboxAction::EnableAutoSpeak, None, None);
