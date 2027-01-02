@@ -1,3 +1,12 @@
+## 2027-01-02 V6.1 安全控制下沉、语音对话与数字人切换提速（[本轮报告](reports/2027-01-02-v61-voice-dialog-and-avatar-switch.md)）
+
+- 顶栏移除「恢复自动/静音/接管/结束」整组安全按钮；`aria-label="安全控制"` 下沉至舞台 `.rightops`，`Alt+M` 保留。舞台扬声器图标点击静音、再点恢复（回执文案指向舞台图标）；新增麦克风按钮开/关录音，文字「插播」入口保留。
+- 语音对话按业界级联形态落地：`voice_record` 扩展 `ask_start`/`ask_stop`/`ask_cancel`（≤20 s、不落盘、与声音克隆隔离）；`adapters/llm-openai` 新增 `transcribe`（手写 multipart 调 `{base}/audio/transcriptions`，`whisper-1`，≤2 MiB，密钥零化不进日志）；`nai-workbench-host::llm_provider` 门面、`semantic::Config::transcribe` 复用激活文本模型凭据与代理；`live_ask` 增加可选 `audio`，转写文本作为问题走既有 `controller.ask`。不改 39 条命令名/权限，仅补 `voice_record.ui` 声明。
+- 真实语音片段实测返回 `VOICE_TRANSCRIBE_UNAVAILABLE`（Agnes 网关未开放转写端点，映射自 `HTTP_404/405/501`），链路代码就绪但端到端对话未闭环，报告如实登记待验证。
+- 切换数字人提速：`setup.rs` 三层探测合并为单进程且加 `CREATE_NO_WINDOW` 与 `stdin(null)`，成功结果按解析键进程内缓存；`avatar_windows_compiler.py` 的 `vswhere` 回退补隐藏窗口；舞台新增「正在切换数字人…」加载遮罩与禁用态。E2E 中 1 次比例切换 + 2 次肖像切换全程仅 1 行探测日志（3.3 s → 0.33 s）。
+- 比例切换按钮改纯图标（`ratioWide`/`ratioTall` 反映当前比例 + 双向箭头表示切换），完整比例信息保留在 `aria-label`/`title` 与 `data-ratio`，CSS 清理胶囊文字规则。
+- 门控：前端门控 4 步；`nai-llm-openai` **46/0/0**、桌面 **86/0/6**、引擎 **150/0/7**（本轮未改）；clippy 三包 0；验收 **84/0/0**；命令目录/守卫零漂移；格式新增行零重叠；真机 CDP 端到端 **15/15**（`target-windows/tmp/voice-switch-e2e`）。
+
 ## 2027-01-02 V6.1 数字人弹层精简、舞台快捷切换与输出比例切换（[本轮报告](reports/2027-01-02-v61-stage-output-ratio.md)）
 
 - 数字人弹层移除裁剪比例滑杆、拖动条与「保存裁剪」按钮；卡片以浮动边框反馈——悬停上浮 4px + 绿色描边外发光，选中上浮 2px + 实色描边，`prefers-reduced-motion` 降级。
