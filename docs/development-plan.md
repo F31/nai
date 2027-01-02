@@ -1,3 +1,9 @@
+## 2027-01-02 V6.1 语音交互 UI 调整与语音对话闭环方案（[本轮报告](reports/2027-01-02-v61-voice-mic-toggle-and-loop-plan.md)）
+
+- 「插播」按钮移除（弹窗组件暂留待语音闭环复用）；麦克风按钮改纯图标开关（关闭态 `micOff` 斜杠图标/开启态 `mic`+激活配色，`aria-pressed`/label 齐备），开启时原「语音提问」位置显示实时麦克风电平条：`audio-cpal` recorder 音频回调内 `fetch_max` 峰值追踪（不碰采集锁）→ `input_peak()` 读并自清零 → host 转发 → `voice_record` 新增 `level` action（命令目录仍 39）→ 前端 150ms 轮询（`micLevelPoll`）渲染 `.micLevel/.micLevelBar`。
+- 语音对话闭环分析：链路已通「录音→（断）ASR→LLM→插播队列→TTS 口播」，缺口 G1 ASR 断点（Agnes 网关无 `/audio/transcriptions`，阻塞级）/G2 无 VAD 手动两段式/G3 播报门槛/G4 无 barge-in/G5 回声/G6 状态机缺失；方案 P0 ASR 配置解耦（独立三元组，A 推荐）+ 本地 whisper.cpp 降级（B）→ P1 VAD 自动断句+状态机 → P2 半双工门控+打断 → P3 连续多轮；首响应预算 4–8s；P0 前提待操作员确认 Agnes 端点计划。
+- 门控：audio-cpal 8/0、host 24/0/1、桌面 89/0/7、clippy 0、fmt 0、命令 39、验收 UI 两套通过、架构守卫通过。
+
 ## 2027-01-02 V6.1 舞台实时画面与独立舞台镜像（[本轮报告](reports/2027-01-02-v61-stage-mirror-live-view.md)）
 
 - 主舞台实时视频：引擎在所有输出窗提交点经新 `display::mirror` 把裁切后输出帧写进桌面拥有的共享内存通道（`nai-stage-mirror-{pid}`，32B 头 `NIMG`/w/h/seq/stamp + 1024²×4B 像素，先像素后头防撕裂，sequence 单调）；通道名经 session profile 新字段 `mirror`（serde default）传给引擎；桌面泵线程 20 ms 轮询 → ffmpeg 双管道 BGRA→MJPEG → `stage://` 自定义协议（Windows `http://stage.localhost`）返回最新 JPEG（无帧 204，`access-control-allow-origin: *` 必需）；前端 `useLiveFrame` 120 ms Image 预加载轮询，播放中舞台显示实时帧、无会话回退预览图。
