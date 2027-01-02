@@ -12,6 +12,14 @@ use nai_runtime_core::foundation::Operation;
 
 pub use nai_llm_openai::{credential, vault};
 
+pub use nai_llm_openai::transcribe::{AUDIO_MAX_BYTES, TranscribeRequest, Transcription};
+
+/// Bounded speech-to-text upload through the OpenAI-compatible
+/// `/audio/transcriptions` endpoint of the configured model gateway.
+pub fn transcribe(request: TranscribeRequest<'_>, cancel: Operation) -> Transcription {
+    nai_llm_openai::transcribe::transcribe(request, cancel)
+}
+
 /// Validates a base URL exactly like the engine's run path and returns its
 /// normalized path, so the shell can reject full `.../chat/completions`
 /// endpoints without naming the adapter's URL type.

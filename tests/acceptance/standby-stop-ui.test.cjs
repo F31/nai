@@ -5,7 +5,7 @@ const Module = require('node:module');
 const path = require('node:path');
 const ts = require('typescript');
 
-test('native shell keeps safety controls enabled while browser previews disable them', () => {
+test('native shell keeps stage safety controls enabled while browser previews disable them', () => {
   const UI = path.resolve('apps/workbench-desktop/ui');
   const oldWindow = global.window;
   const oldTs = Module._extensions['.ts'];
@@ -34,11 +34,15 @@ test('native shell keeps safety controls enabled while browser previews disable 
       m.paths = Module._nodeModulePaths(path.dirname(file));
       m._compile(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText, file);
       const html = require('react-dom/server').renderToStaticMarkup(React.createElement(m.exports.Voice));
-      const stop = html.match(/<button[^>]*class="stop"[^>]*>[\s\S]*?<\/button>/)?.[0];
-      assert.ok(stop, 'stop button present');
-      assert.equal(!stop.includes('disabled'), native);
+      const mute = html.match(/<button[^>]*aria-label="静音"[^>]*>/)?.[0];
+      assert.ok(mute, 'stage mute button present');
+      assert.equal(!mute.includes('disabled'), native);
       assert.match(html, /aria-label="安全控制"/);
+      assert.match(html, /aria-label="开启麦克风"/);
       assert.match(html, /紧急静音|静音/);
+      const topbar = html.slice(0, html.indexOf('class="body"'));
+      assert.ok(!topbar.includes('安全控制'), 'top bar no longer carries the safety cluster');
+      for (const label of ['>静音<', '>接管<', '>结束<']) assert.ok(!topbar.includes(label), label + ' removed from top bar');
     }
   } finally {
     global.window = oldWindow;

@@ -101,6 +101,11 @@ export function LiveDesk() {
                         {audioOnly || !preview
                             ? <div className="audioStage"><strong>{audioOnly ? '语音模式 · 无画面' : '未选择肖像'}</strong><span className="levelTag" role="note">{level.text}</span></div>
                             : <img alt="本场数字人形象预览" src={preview} />}
+                        {s.visualBusy && s.visualPending && <div className="stageLoading" role="status">
+                            <i className="spinner" aria-hidden="true" />
+                            <span>{s.visualPending}</span>
+                            <small>正在加载数字人资源，请稍候…</small>
+                        </div>}
                         <div className="overlay top between">
                             <div className="glass liveChip">
                                 <i className={'lamp' + (lamp ? ' hot' : '')} />
@@ -137,11 +142,11 @@ export function LiveDesk() {
                                 <div className="row metaActions">
                                     <button className="plain ratioBtn" type="button"
                                         disabled={!native || s.visualBusy || busy}
+                                        data-ratio={portraitStage ? '9:16' : '16:9'}
                                         aria-label={`当前 ${ratioLabel}，点击切换为 ${nextRatioLabel}`}
                                         title={`当前 ${ratioLabel}，点击切换为 ${nextRatioLabel}`}
                                         onClick={toggleOutputRatio}>
-                                        <b>{portraitStage ? '9:16' : '16:9'}</b>
-                                        <span>{portraitStage ? '适应手机' : '适应电脑或电视'}</span>
+                                        <Icon name={portraitStage ? 'ratioTall' : 'ratioWide'} />
                                     </button>
                                     <button className="plain" onClick={fullscreen} aria-label="全屏" title="全屏"><Icon name="full" /></button>
                                 </div>
@@ -178,22 +183,36 @@ export function LiveDesk() {
                                 <button className="plain" aria-label="下一段" title="下一段" disabled={busy || s.segmentIndex >= s.segments.length - 1}
                                     onClick={() => s.setSegmentIndex(s.segmentIndex + 1)}><Icon name="next" /></button>
                             </div>
-                            <div className="row rightops">
-                                <button className="insertBtn" disabled={!native} onClick={() => setModal('insert')} title="互动提问与插播">
-                                    <Icon name="mic" /><span>插播</span>
+                            <div className="row rightops" role="group" aria-label="安全控制">
+                                <button className={'insertBtn micToggle' + (s.micRecording ? ' on' : '')}
+                                    disabled={!native || s.micBusy}
+                                    aria-label={s.micRecording ? '关闭麦克风' : '开启麦克风'}
+                                    aria-pressed={s.micRecording}
+                                    title={s.micRecording
+                                        ? '关闭麦克风：结束录音并让数字人回答'
+                                        : '开启麦克风：语音向数字人提问（播放已备内容时可用）'}
+                                    onClick={() => void s.toggleMic()}>
+                                    <Icon name="mic" /><span>{s.micRecording ? '停止提问' : '语音提问'}</span>
                                 </button>
-                                {(mutedNow || s.safety.takeover) && <button className="plain" disabled={!native || s.safety.busy}
-                                    aria-label="恢复自动" title="解除静音与人工接管"
+                                <button className="plain" disabled={!native} aria-label="文字插播"
+                                    title="文字提问与插播" onClick={() => setModal('insert')}>
+                                    <span>插播</span>
+                                </button>
+                                {s.safety.takeover && !mutedNow && <button className="plain" disabled={!native || s.safety.busy}
+                                    aria-label="恢复自动" title="解除人工接管"
                                     onClick={() => void s.applySafety('resume')}>
                                     <Icon name="play" />
                                 </button>}
-                                <button className="plain" disabled={!native || s.safety.busy || mutedNow}
-                                    aria-label={mutedNow ? '已静音' : '紧急静音'} title={mutedNow ? '已静音：点击「恢复自动」解除静音' : '紧急静音（键盘 Alt+M）'}
-                                    onClick={() => void s.applySafety('mute')}>
+                                <button className="plain safetyMute" disabled={!native || s.safety.busy}
+                                    aria-label={mutedNow ? '恢复声音' : '静音'}
+                                    title={mutedNow ? '已静音：点击恢复声音（解除静音）' : '静音（键盘 Alt+M）'}
+                                    onClick={() => void s.applySafety(mutedNow ? 'resume' : 'mute')}>
                                     <Icon name={mutedNow ? 'mute' : 'sound'} />
                                 </button>
                             </div>
                         </div>
+                        {s.micNotice && <p className={'micNotice' + (s.micAlert ? ' alert' : '')}
+                            role={s.micAlert ? 'alert' : 'status'}>{s.micNotice}</p>}
                     </div>
                 </div>
                 {s.audioFallback && <p className="preview-note" role="status">{s.audioFallback}</p>}
@@ -294,7 +313,7 @@ export function LiveDesk() {
             </div>
             <FaqPreview question={s.question} participant={s.participant} scope={String(view.requestSequence) + view.code} />
             <FaqDrill question={s.question} participant={s.participant} canPlay={s.canAsk} />
-            <p className="hint">播放已备内容时可插问；回答后自动继续原稿。停止将同时取消回答和恢复。</p>
+            <p className="hint">播放已备内容时可插问；回答后自动继续原稿。停止将同时取消回答和恢复。也可关闭本窗口，点击舞台下方麦克风图标用语音提问。</p>
         </Modal>}
         {modal === 'avatar' && <AvatarModal onClose={() => setModal(null)} />}
         {modal === 'decision' && <Modal title="自主导演 · 决策" onClose={() => setModal(null)}>
@@ -328,7 +347,7 @@ const PORTRAIT_GRID_LIMIT = 9;
  *  `visual.preview`. */
 function AvatarModal({ onClose }: { onClose: () => void }) {
     const s = useSession();
-    const {visual, visualBusy, visualNotice, visualError, updateVisual, view} = s;
+    const {visual, visualBusy, visualPending, visualNotice, visualError, updateVisual, view} = s;
     const [expanded, setExpanded] = useState(false);
     const previews = visual?.previews ?? [];
     const hidden = Math.max(0, previews.length - PORTRAIT_GRID_LIMIT);
@@ -373,6 +392,7 @@ function AvatarModal({ onClose }: { onClose: () => void }) {
         <p className="hint">{PORTRAIT_HINT}</p>
         {visual?.blocker && <p role="alert" className="error">资源不足，已阻断：{message(visual.blocker)}</p>}
         {visualNotice && <p role={visualError ? 'alert' : 'status'}>{visualNotice}</p>}
+        {visualBusy && visualPending && <p role="status">{visualPending}</p>}
         <p className="hint">选择后立即应用并刷新舞台画面；视频模型目录仍在「设置 → 模型 → 视频模型」管理。</p>
     </Modal>;
 }

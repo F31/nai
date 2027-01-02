@@ -90,7 +90,7 @@ def _vswhere_installations():
         result = subprocess.run([str(vswhere), '-latest', '-prerelease', '-products', '*',
             '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-format', 'json', '-utf8'],
             capture_output=True, text=True, encoding='utf-8-sig', timeout=10, check=True,
-            env=_installer_environment())
+            env=_installer_environment(), creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         return json.loads(result.stdout)
     except (subprocess.CalledProcessError, OSError, ValueError, json.JSONDecodeError):
         return []

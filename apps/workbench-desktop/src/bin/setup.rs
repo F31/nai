@@ -236,14 +236,32 @@ fn relative_path(root: &Path, value: &str) -> Option<PathBuf> {
     }
     Some(root.join(path))
 }
-/// Probe the declared isolated runtime in two layers because they fail
-/// differently: the wire layer (`google.protobuf`, `numpy`, `soxr`) kills the
-/// worker before it can write a startup-failure record, while a missing CUDA
-/// torch only shows up as MODEL_PREPARATION_FAILED with the worker log as the
-/// sole clue. The repo-local FlashHead venv carries both layers; the worker
-/// venv carries only the wire layer, so it must not win because it is found
-/// first.
-fn probe(executable: &Path, args: &[String], code: &str) -> Option<i32> {
+/// Probe the declared isolated runtime in one bounded interpreter process.
+/// The three layers fail differently: the wire layer (`google.protobuf`,
+/// `numpy`, `soxr`) kills the worker before it can write a startup-failure
+/// record, while a missing CUDA torch only shows up as
+/// MODEL_PREPARATION_FAILED with the worker log as the sole clue. The
+/// repo-local FlashHead venv carries both layers; the worker venv carries only
+/// the wire layer, so it must not win because it is found first. Each candidate
+/// runs in a single hidden interpreter (no console window, one import cost)
+/// that reports which layer passed.
+fn probe_layers(
+    executable: &Path,
+    args: &[String],
+    wire: &str,
+    runtime: &str,
+    accelerator: &str,
+) -> (bool, bool, bool) {
+    let literal = |code: &str| serde_json::to_string(code).unwrap_or_else(|_| "\"\"".into());
+    let mut script = String::from(
+        "def _p(c):\n    try:\n        exec(compile(c, '<nai-probe>', 'exec'), {'__name__': 'nai_probe'})\n        return True\n    except BaseException:\n        return False\n",
+    );
+    script.push_str(&format!("w = _p({})\n", literal(wire)));
+    script.push_str(&format!("r = w and _p({})\n", literal(runtime)));
+    script.push_str(&format!("a = r and _p({})\n", literal(accelerator)));
+    script.push_str(
+        "print(('1' if w else '0') + ('1' if r else '0') + ('1' if a else '0'))\n",
+    );
     // Probe in the same isolated environment as the avatar worker: an Explorer
     // or shell-launched desktop process may carry PYTHONHOME/PYTHONPATH/user
     // variables that break imports here while the sealed worker still works.
@@ -262,26 +280,74 @@ fn probe(executable: &Path, args: &[String], code: &str) -> Option<i32> {
             command.env(name, plain_path(Path::new(&value)));
         }
     }
-    let status = command
+    command
         .args(args)
-        .arg(code)
+        .arg(script)
         .env("PYTHONUTF8", "1")
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .env("PYTHONFAULTHANDLER", "1")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
-    match status {
-        Ok(status) if status.success() => Some(0),
-        Ok(status) => status.code().or(Some(-1)),
-        Err(_) => None,
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: python.exe is a console-subsystem program, so
+        // without this flag every probe flashes a console window on the
+        // operator's desktop while switching portraits.
+        command.creation_flags(0x08000000);
+    }
+    let output = match command.output() {
+        Ok(output) if output.status.success() => output,
+        _ => return (false, false, false),
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    let verdict = text.lines().rev().find(|line| {
+        line.len() >= 3 && line.bytes().take(3).all(|byte| byte == b'0' || byte == b'1')
+    });
+    match verdict {
+        Some(line) => (
+            line.starts_with('1'),
+            line[1..].starts_with('1'),
+            line[2..].starts_with('1'),
+        ),
+        None => (false, false, false),
     }
 }
+
+/// Successful probes are cached per process, keyed by the resolution inputs
+/// (root, env override, descriptor fields, PATH). Switching portraits used to
+/// re-run every probe twice per click; the interpreter only needs to be found
+/// once, and a stale path is re-resolved when it disappears.
+fn probe_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, PathBuf>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, PathBuf>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
 fn resolve_executable(root: &Path, spec: &ExecutableDescriptor) -> Result<PathBuf, String> {
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Some(name) = &spec.env
-        && let Some(value) = std::env::var_os(name)
+    let env_value = spec.env.as_deref().and_then(std::env::var_os);
+    let path_value = std::env::var_os("PATH");
+    let key = format!(
+        "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+        root,
+        env_value,
+        spec.candidates,
+        spec.path_names,
+        spec.probe_args,
+        spec.wire_probe,
+        spec.runtime_probe,
+        spec.accelerator_probe,
+        path_value
+    );
+    if let Ok(cache) = probe_cache().lock()
+        && let Some(found) = cache.get(&key)
+        && found.is_file()
     {
+        return Ok(found.clone());
+    }
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(value) = &env_value {
         candidates.push(PathBuf::from(value));
     }
     for relative in &spec.candidates {
@@ -292,8 +358,8 @@ fn resolve_executable(root: &Path, spec: &ExecutableDescriptor) -> Result<PathBu
             candidates.push(candidate);
         }
     }
-    if let Some(paths) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&paths) {
+    if let Some(paths) = &path_value {
+        for dir in std::env::split_paths(paths) {
             for name in &spec.path_names {
                 let candidate = dir.join(name);
                 if !candidates.contains(&candidate) {
@@ -309,29 +375,28 @@ fn resolve_executable(root: &Path, spec: &ExecutableDescriptor) -> Result<PathBu
             continue;
         }
         found_any = true;
-        let wire = probe(&candidate, &spec.probe_args, &spec.wire_probe);
+        let (wire, runtime, accelerator) = probe_layers(
+            &candidate,
+            &spec.probe_args,
+            &spec.wire_probe,
+            &spec.runtime_probe,
+            &spec.accelerator_probe,
+        );
         eprintln!(
-            "[avatar-probe] candidate={} wire={wire:?}",
+            "[avatar-probe] candidate={} wire={wire} runtime={runtime} accelerator={accelerator}",
             candidate.display()
         );
-        if wire != Some(0) {
+        if !wire {
             continue;
         }
         found_wire = true;
-        let runtime = probe(&candidate, &spec.probe_args, &spec.runtime_probe);
-        eprintln!(
-            "[avatar-probe] candidate={} runtime={runtime:?}",
-            candidate.display()
-        );
-        if runtime != Some(0) {
+        if !runtime {
             continue;
         }
-        let accelerator = probe(&candidate, &spec.probe_args, &spec.accelerator_probe);
-        eprintln!(
-            "[avatar-probe] candidate={} accelerator={accelerator:?}",
-            candidate.display()
-        );
-        if accelerator == Some(0) {
+        if accelerator {
+            if let Ok(mut cache) = probe_cache().lock() {
+                cache.insert(key, candidate.clone());
+            }
             return Ok(candidate);
         }
     }

@@ -451,13 +451,32 @@ fn faq_input<'a>(question: &str, participant: Option<&'a str>) -> Result<&'a str
     Ok(person)
 }
 
+/// Ask the live digital human a question. With `audio`, the base64 16 kHz mono
+/// WAV clip is transcribed first through the active text model's gateway and
+/// the transcript becomes the question; returns the transcript (or `None` for
+/// a typed question). Both paths share the same interruption rules.
 #[tauri::command]
-fn live_ask(
+async fn live_ask(
     question: String,
+    audio: Option<String>,
     confirmed_faq: Option<bool>,
     participant: Option<String>,
-    live: tauri::State<Live>,
-) -> Result<(), String> {
+    live: tauri::State<'_, Live>,
+) -> Result<Option<String>, String> {
+    let transcript = match audio {
+        Some(audio) if !audio.is_empty() => {
+            let data = live.data.as_ref().map_err(Clone::clone)?.clone();
+            let text = tauri::async_runtime::spawn_blocking(move || transcribe_clip(&data, &audio))
+                .await
+                .map_err(|_| "STATE_FAILED")??;
+            if text.trim().is_empty() {
+                return Err("VOICE_TRANSCRIBE_EMPTY".into());
+            }
+            Some(text)
+        }
+        _ => None,
+    };
+    let question = transcript.clone().unwrap_or(question);
     live_action(&live, |controller| {
         if confirmed_faq != Some(true) {
             return controller.ask(question);
@@ -478,7 +497,8 @@ fn live_ask(
             .memory
             .queued(view.request_sequence, participant, answer, now);
         Ok(())
-    })
+    })?;
+    Ok(transcript)
 }
 fn voice_output(
     selected: &SelectedSession,
@@ -1014,6 +1034,9 @@ fn live_safety(
 
 #[tauri::command]
 fn live_stop(live: tauri::State<Live>) {
+    if let Ok(mut recording) = live.recording.lock() {
+        recording.take();
+    }
     if let Ok(mut inbox) = live.live_inbox.lock() {
         inbox.director.terminate();
     }

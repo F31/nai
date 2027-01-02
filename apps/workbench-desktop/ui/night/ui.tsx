@@ -45,6 +45,10 @@ const PATHS: Record<string, string> = {
     vote: 'M4 20v-8h3v8zM10.5 20V4h3v16zM17 20V9h3v11z',
     shuffle: 'M3 6h2q4 0 7 6t7 6h2m-3-3 3 3-3 3M3 18h2q4 0 6.2-3M15 8q2-2 4-2h2m-3-3 3 3-3 3',
     more: 'M5 12h.1M12 12h.1M19 12h.1',
+    // Aspect-ratio toggle: the frame shows the CURRENT ratio, the paired
+    // arrows signal the switch (icon reflects state, tooltip states the action).
+    ratioWide: 'M2 7h20v10H2z M9 10 7 12l2 2 M15 10l2 2-2 2',
+    ratioTall: 'M7 2h10v20H7z M10 9l2-2 2 2 M10 15l2 2 2-2',
 };
 
 export function Icon({ name }: { name: string }) {

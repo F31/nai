@@ -138,6 +138,24 @@ impl Catalog {
     }
 }
 
+/// Transcription model requested from the configured gateway; the active text
+/// model still supplies the base URL, credential, proxy and deadline.
+const TRANSCRIBE_MODEL: &str = "whisper-1";
+
+fn transcribe_error(code: &str) -> &'static str {
+    match code {
+        "HTTP_401" | "HTTP_403" => "LLM_AUTH_FAILED",
+        "HTTP_402" | "BALANCE_INSUFFICIENT" => "LLM_PAYMENT_REQUIRED",
+        "HTTP_404" | "HTTP_405" | "HTTP_501" => "VOICE_TRANSCRIBE_UNAVAILABLE",
+        "HTTP_400" | "HTTP_413" | "HTTP_415" | "HTTP_422" => "VOICE_TRANSCRIBE_REJECTED",
+        "HTTP_429" => "LLM_RATE_LIMITED",
+        "RESPONSE_EMPTY_CONTENT" => "VOICE_TRANSCRIBE_EMPTY",
+        "WORKBENCH_ERROR_DEADLINE_EXCEEDED" => "LLM_TIMEOUT",
+        "WORKBENCH_ERROR_RESOURCE_EXHAUSTED" => "VOICE_TRANSCRIBE_TOO_LARGE",
+        _ => "LLM_REQUEST_FAILED",
+    }
+}
+
 impl Config {
     pub fn live_value(&self) -> serde_json::Value {
         serde_json::json!({
@@ -291,6 +309,34 @@ impl Config {
 
     pub fn check_credential(&self) -> Result<(), &'static str> {
         self.read_credential().map(drop)
+    }
+
+    /// Bounded speech-to-text for one recorded question clip. Uses the same
+    /// credential, proxy and deadline as text chat; never retries.
+    pub fn transcribe(&self, audio: &[u8], proxy: Option<String>) -> Result<String, &'static str> {
+        self.validate()?;
+        if audio.is_empty() || audio.len() > llm::AUDIO_MAX_BYTES {
+            return Err("VOICE_AUDIO_INVALID");
+        }
+        let key = self.read_credential()?;
+        let op = Operation::model_task(self.deadline_ms).map_err(|_| "LLM_CONFIG_INVALID")?;
+        let result = llm::transcribe(
+            llm::TranscribeRequest {
+                base_url: &self.base_url,
+                model: TRANSCRIBE_MODEL,
+                api_key: key.as_slice(),
+                audio,
+                deadline_ms: self.deadline_ms,
+                connect_ms: self.deadline_ms.min(3000),
+                allow_loopback: true,
+                proxy: proxy.as_deref(),
+            },
+            op,
+        );
+        if result.error.is_empty() {
+            return Ok(result.text);
+        }
+        Err(transcribe_error(&result.error))
     }
 
     pub fn test_model(self, proxy: Option<String>) -> Result<(), &'static str> {
@@ -755,6 +801,35 @@ mod tests {
             "keyring:nai/fixture"
         );
     }
+    #[test]
+    fn speech_transcription_maps_gateway_failures_and_rejects_empty_audio() {
+        for (code, expected) in [
+            ("HTTP_401", "LLM_AUTH_FAILED"),
+            ("HTTP_403", "LLM_AUTH_FAILED"),
+            ("HTTP_402", "LLM_PAYMENT_REQUIRED"),
+            ("BALANCE_INSUFFICIENT", "LLM_PAYMENT_REQUIRED"),
+            ("HTTP_404", "VOICE_TRANSCRIBE_UNAVAILABLE"),
+            ("HTTP_400", "VOICE_TRANSCRIBE_REJECTED"),
+            ("HTTP_415", "VOICE_TRANSCRIBE_REJECTED"),
+            ("HTTP_429", "LLM_RATE_LIMITED"),
+            ("RESPONSE_EMPTY_CONTENT", "VOICE_TRANSCRIBE_EMPTY"),
+            ("WORKBENCH_ERROR_DEADLINE_EXCEEDED", "LLM_TIMEOUT"),
+            ("WORKBENCH_ERROR_RESOURCE_EXHAUSTED", "VOICE_TRANSCRIBE_TOO_LARGE"),
+            ("WORKBENCH_ERROR_OUTCOME_UNKNOWN", "LLM_REQUEST_FAILED"),
+        ] {
+            assert_eq!(transcribe_error(code), expected, "{code}");
+        }
+        let cfg: Config = serde_json::from_str(
+            r#"{"base_url":"https://example.invalid/v1","model":"fixture","deadline_ms":15000}"#,
+        )
+        .unwrap();
+        assert_eq!(cfg.transcribe(b"", None), Err("VOICE_AUDIO_INVALID"));
+        assert_eq!(
+            cfg.transcribe(&vec![0; llm::AUDIO_MAX_BYTES + 1], None),
+            Err("VOICE_AUDIO_INVALID")
+        );
+    }
+
     #[test]
     fn model_only_selects_existing_confirmed_answer() {
         let facts = vec![("size".into(), "500 ml".into())];

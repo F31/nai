@@ -161,25 +161,6 @@ function Shell() {
                     <button className="plain bell" title="通知" aria-label="通知" onClick={() => setModal('notices')}>
                         <Icon name="bell" />
                     </button>
-                    <i className="rule" />
-                    <div className="row safety" role="group" aria-label="安全控制">
-                        {(s.safety.muted || s.safety.takeover) && <button className="resume" title="解除静音与人工接管"
-                            disabled={!native || s.safety.busy} onClick={() => void s.applySafety('resume')}>
-                            <Icon name="play" />恢复自动
-                        </button>}
-                        <button className={s.safety.muted ? 'mutedNow' : ''} title="立即静音（键盘 Alt+M）"
-                            disabled={!native || s.safety.busy || s.safety.muted} onClick={() => void s.applySafety('mute')}>
-                            <Icon name="mute" />静音
-                        </button>
-                        <button className="take" title="人工接管"
-                            disabled={!native || s.safety.busy || s.safety.takeover} onClick={() => void s.applySafety('takeover')}>
-                            <Icon name="user" />接管
-                        </button>
-                        <button className="stop" title="结束本场输出与接收"
-                            disabled={!native || s.safety.busy} onClick={() => void s.applySafetyEnd()}>
-                            <Icon name="stop" />结束
-                        </button>
-                    </div>
                 </div>
             </header>
             <div className="body">
@@ -214,7 +195,7 @@ function Shell() {
         {modal === 'guide' && <Modal title="体验指南" onClose={() => setModal(null)}>
             <p className="hint">本工作台按夜航原型重构：左侧六入口（场控 / 方案 / 智能体 / 内容 / 复盘 / 设置）共 16 页，直播工作台为舞台、自主导演、实时互动三栏。</p>
             <p className="hint">执行仍以 V5.6.1 单引擎为基线：语音服务或数字人不可用时如实显示未准备；本机已接入弹幕桥订阅与 HTTP 入站、授权内容库轮播与故事分支投票，按用途的模型任务路由尚未接入，界面只显示真实回执，不提供假数据。</p>
-            <p className="hint">安全键「静音 / 接管 / 结束 / 恢复自动」常驻顶栏，键盘 Alt+M 可随时静音。</p>
+            <p className="hint">安全键常驻舞台下方：麦克风图标开关语音提问（数字人播放已备内容时可用），扬声器图标静音或恢复声音；键盘 Alt+M 可随时静音；舞台中央播放键可停止或结束本场。</p>
         </Modal>}
         {modal === 'notices' && <Modal title="通知中心" onClose={() => setModal(null)} footer={<>
             <button onClick={() => go(15)}>查看运行记录</button>

@@ -12,6 +12,7 @@ export const TIMING = {
     clockTick: 500,
     toast: 3000,
     voiceRecordLimit: 60000,
+    voiceAskLimit: 20000,
     policyRead: 8000,
     policyRetry: 400,
     safetyReceipt: 2500,

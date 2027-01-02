@@ -408,11 +408,41 @@ pub(super) async fn voice_library(
 pub(super) enum VoiceRecordAction {
     Start,
     Stop,
+    AskStart,
+    AskStop,
+    AskCancel,
 }
 
-/// Bounded microphone recording for voice cloning (≤ 60 s, 16 kHz mono WAV
-/// staged under the data root). Recording never auto-starts and never runs
-/// alongside a live or trial session.
+/// Decode one recorded question clip and run bounded speech-to-text through
+/// the active text model's gateway. Malformed uploads are rejected before any
+/// network call; the base64 payload never enters logs.
+pub(super) fn transcribe_clip(data: &DataRoot, audio: &str) -> Result<String, String> {
+    use base64::Engine as _;
+    let limit = nai_workbench_host::llm_provider::AUDIO_MAX_BYTES;
+    let max_chars = limit.div_ceil(3).saturating_mul(4).saturating_add(4);
+    if audio.is_empty() || audio.len() > max_chars {
+        return Err("VOICE_AUDIO_INVALID".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(audio.as_bytes())
+        .map_err(|_| "VOICE_AUDIO_INVALID")?;
+    if bytes.len() < 44
+        || bytes.len() > limit
+        || &bytes[0..4] != b"RIFF"
+        || &bytes[8..12] != b"WAVE"
+    {
+        return Err("VOICE_AUDIO_INVALID".into());
+    }
+    let config = active_text_model(data)?.ok_or("LLM_NOT_CONFIGURED")?;
+    let proxy = proxy_setting(data)?;
+    config.transcribe(&bytes, proxy).map_err(str::to_owned)
+}
+
+/// Bounded microphone recording: `Start`/`Stop` capture a voice-cloning clip
+/// (≤ 60 s, 16 kHz mono WAV staged under the data root); `AskStart`/`AskStop`
+/// capture one live question while the digital human is playing prepared
+/// content, and `AskCancel` drops an in-flight capture without using it.
+/// Recording never auto-starts.
 pub(super) fn voice_record(
     live: tauri::State<'_, Live>,
     action: VoiceRecordAction,
@@ -460,6 +490,47 @@ pub(super) fn voice_record(
                 "overflowed": overflowed,
                 "audio": base64::engine::general_purpose::STANDARD.encode(&clip.wav_bytes),
             }))
+        }
+        VoiceRecordAction::AskStart => {
+            if live.trial.try_lock().map_err(|_| "BUSY")?.opened {
+                return Err("TRIAL_ACTIVE".into());
+            }
+            {
+                let inbox = live.live_inbox.lock().map_err(|_| "STATE_FAILED")?;
+                if inbox.voice_mode || inbox.voice_busy() || inbox.narration.is_some() {
+                    return Err("LIVE_VOICE_ACTIVE".into());
+                }
+            }
+            let mut slot = live.recording.lock().map_err(|_| "STATE_FAILED")?;
+            if slot.is_some() {
+                return Err("BUSY".into());
+            }
+            let recorder =
+                nai_workbench_host::voice_recorder::start_default().map_err(str::to_owned)?;
+            *slot = Some(recorder);
+            Ok(serde_json::json!({"recording": true}))
+        }
+        VoiceRecordAction::AskStop => {
+            let recorder = live
+                .recording
+                .lock()
+                .map_err(|_| "STATE_FAILED")?
+                .take()
+                .ok_or("VOICE_RECORD_NOT_STARTED")?;
+            let overflowed = recorder.overflowed();
+            let clip = recorder.stop().map_err(str::to_owned)?;
+            Ok(serde_json::json!({
+                "duration_ms": clip.duration_ms,
+                "overflowed": overflowed,
+                "audio": base64::engine::general_purpose::STANDARD.encode(&clip.wav_bytes),
+            }))
+        }
+        VoiceRecordAction::AskCancel => {
+            let mut slot = live.recording.lock().map_err(|_| "STATE_FAILED")?;
+            if slot.take().is_none() {
+                return Err("VOICE_RECORD_NOT_STARTED".into());
+            }
+            Ok(serde_json::json!({"recording": false}))
         }
     }
 }

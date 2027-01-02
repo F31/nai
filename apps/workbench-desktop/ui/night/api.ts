@@ -114,6 +114,14 @@ errors.TRIAL_ACTIVE = '请先退出私有试播，等待试听停止后再开始
 errors.TRIAL_CLOSED = '本次私有试播已结束，请重新打开。';
 errors.TRIAL_AUDIO_UNAVAILABLE = '缺少本机试听程序，请使用含试听程序的运行组合。';
 errors.SAFETY_NO_RECEIPT = '安全指令未收到回执，状态未知，请重试。';
+errors.VOICE_RECORD_UNAVAILABLE = '没有可用的麦克风设备，或设备被其他程序占用。';
+errors.VOICE_RECORD_NOT_STARTED = '麦克风尚未开启。';
+errors.VOICE_RECORD_TOO_SHORT = '录音太短，请靠近麦克风再试一次。';
+errors.VOICE_AUDIO_INVALID = '录音数据无效，请重新开启麦克风。';
+errors.VOICE_TRANSCRIBE_UNAVAILABLE = '当前文本模型服务未提供语音转写接口，无法识别语音；可改用文字提问。';
+errors.VOICE_TRANSCRIBE_REJECTED = '语音转写请求被服务拒绝，请检查模型配置或缩短提问后重试。';
+errors.VOICE_TRANSCRIBE_EMPTY = '没有识别到语音内容，请靠近麦克风重试。';
+errors.VOICE_TRANSCRIBE_TOO_LARGE = '录音超出语音转写大小限制，请缩短提问。';
 errors.STORY_PLAYBACK_INCOMPLETE = '设备未完整播完本句，未记入已播历史。';
 errors.STORY_STALE_BRANCH = '分支版本已变更，旧预取与在途结果已作废。';
 export function message(value: unknown) { return errors[String(value)] ?? '操作未完成，请检查本机服务和音画配置。'; }

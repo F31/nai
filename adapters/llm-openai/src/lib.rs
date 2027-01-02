@@ -5,6 +5,7 @@ pub mod credential;
 mod failure;
 pub mod qwen;
 pub mod sse;
+pub mod transcribe;
 pub mod vault;
 use futures_util::StreamExt;
 use nai_contracts::workbench::{LlmWorkerRequest, LlmWorkerResult, WorkbenchError as Error};

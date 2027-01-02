@@ -75,6 +75,7 @@ export type NightSession = {
     closeTrial: () => void;
     visual?: VisualView;
     visualBusy: boolean;
+    visualPending: string;
     visualNotice: string;
     visualError: boolean;
     updateVisual: (request: VisualRequest) => Promise<boolean>;
@@ -84,6 +85,11 @@ export type NightSession = {
     safety: SafetyState;
     applySafety: (action: SafetyAction) => Promise<void>;
     applySafetyEnd: () => Promise<void>;
+    micRecording: boolean;
+    micBusy: boolean;
+    micNotice: string;
+    micAlert: boolean;
+    toggleMic: () => Promise<void>;
     audioFallback: string;
     obs: boolean;
     setObs: (value: boolean) => void;
@@ -161,6 +167,16 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
     const oneClickRef = useRef(false), oneClickText = useRef('');
     const loop = useRef<{ text: string; after: bigint } | null>(null);
     const safetyActionRef = useRef<(action: SafetyAction) => Promise<void>>(async () => {});
+    // Appended after the original state slots so existing index-based hook
+    // stubs in acceptance tests keep addressing the same values.
+    const [visualPending, setVisualPending] = useState('');
+    const [micRecording, setMicRecording] = useState(false);
+    const [micBusy, setMicBusy] = useState(false);
+    const [micNotice, setMicNotice] = useState('');
+    const [micAlert, setMicAlert] = useState(false);
+    const canAskRef = useRef(false);
+    const micRecordingRef = useRef(false);
+    const micStopRef = useRef<() => Promise<void>>(async () => {});
 
     function setError(value: string) { setErrorText(value); }
     function setScript(value: string) {
@@ -260,10 +276,20 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         void checkSetup();
         return () => {
             alive.current = false;
+            if (micRecordingRef.current) {
+                micRecordingRef.current = false;
+                void native?.core.invoke('voice_record', { action: 'ask_cancel' }).catch(() => {});
+            }
             void native?.core.invoke('live_stop').catch(() => {});
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+
+    useEffect(() => {
+        if (!micRecording) return;
+        const timer = setTimeout(() => { void micStopRef.current(); }, TIMING.voiceAskLimit);
+        return () => clearTimeout(timer);
+    }, [micRecording]);
 
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
@@ -279,12 +305,23 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
 
     async function act(name: CommandName, args?: Record<string, unknown>) {
         if (!native) return;
+        if (name === 'live_stop' && micRecordingRef.current) {
+            micRecordingRef.current = false;
+            setMicRecording(false);
+            setMicNotice('');
+            setMicAlert(false);
+        }
         if (name !== 'live_play_prepared' && name !== 'live_ask') endLoop();
         const own = ++ticket.current;
         setError('');
         try {
             await invoke(name, args);
-            pushLog(name, typeof args?.text === 'string' ? String(args.text).slice(0, 48) : JSON.stringify(args ?? {}).slice(0, 64));
+            const detail = typeof args?.text === 'string'
+                ? String(args.text).slice(0, 48)
+                : typeof args?.audio === 'string'
+                    ? '语音提问'
+                    : JSON.stringify(args ?? {}).slice(0, 64);
+            pushLog(name, detail);
         } catch (reason) {
             pushLog(name + ' · 失败', message(reason));
             if (alive.current && own === ticket.current) {
@@ -315,12 +352,108 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         if (started) { setPreparedText(nextScript); void refresh(); }
     }
 
+    async function cancelMicRecording() {
+        if (!micRecordingRef.current) return;
+        micRecordingRef.current = false;
+        setMicRecording(false);
+        setMicNotice('麦克风已关闭。');
+        setMicAlert(false);
+        try {
+            await invoke('voice_record', { action: 'ask_cancel' });
+        } catch {
+            // The slot is already gone after stop/mute; nothing left to cancel.
+        }
+    }
+
+    async function startMic() {
+        if (!native || micBusy) return;
+        if (!canAskRef.current) {
+            setMicAlert(true);
+            setMicNotice('请先开播并播放已备内容：数字人播放时才能回答语音提问。');
+            return;
+        }
+        setMicBusy(true);
+        setMicAlert(false);
+        setMicNotice('正在开启麦克风…');
+        try {
+            await invoke('voice_record', { action: 'ask_start' });
+            if (!alive.current) return;
+            micRecordingRef.current = true;
+            setMicRecording(true);
+            setMicNotice('麦克风已开启：说完后再次点击麦克风结束，数字人会回答。');
+            pushLog('开启麦克风', '语音提问录音中');
+        } catch (reason) {
+            if (!alive.current) return;
+            setMicAlert(true);
+            setMicNotice(`无法开启麦克风：${message(reason)}`);
+            pushLog('开启麦克风 · 失败', message(reason));
+        } finally {
+            if (alive.current) setMicBusy(false);
+        }
+    }
+
+    async function voiceAsk(audio: string) {
+        const own = ++ticket.current;
+        setError('');
+        try {
+            const transcript = await invoke<string | null>('live_ask', { question: '', audio });
+            if (!alive.current || own !== ticket.current) return;
+            const text = typeof transcript === 'string' ? transcript.trim() : '';
+            if (text) {
+                setQuestion(text);
+                setMicAlert(false);
+                setMicNotice(`已识别：${text.slice(0, 60)}`);
+                pushLog('语音提问', text.slice(0, 48));
+            }
+        } catch (reason) {
+            if (!alive.current || own !== ticket.current) return;
+            endLoop();
+            setError(message(reason));
+            setMicAlert(true);
+            setMicNotice(`语音提问未完成：${message(reason)}`);
+            pushLog('语音提问 · 失败', message(reason));
+        }
+    }
+
+    async function stopMic() {
+        if (!native || micBusy) return;
+        setMicBusy(true);
+        setMicAlert(false);
+        setMicNotice('正在结束录音并识别语音…');
+        try {
+            const clip = await invoke<{ audio: string; duration_ms: number }>(
+                'voice_record', { action: 'ask_stop' });
+            if (!alive.current) return;
+            micRecordingRef.current = false;
+            setMicRecording(false);
+            await voiceAsk(clip.audio);
+        } catch (reason) {
+            if (!alive.current) return;
+            micRecordingRef.current = false;
+            setMicRecording(false);
+            setMicAlert(true);
+            setMicNotice(`语音提问未完成：${message(reason)}`);
+            pushLog('结束录音 · 失败', message(reason));
+        } finally {
+            if (alive.current) setMicBusy(false);
+            await refresh();
+        }
+    }
+
+    async function toggleMic() {
+        if (!native || micBusy) return;
+        if (micRecordingRef.current) await stopMic();
+        else await startMic();
+    }
+    micStopRef.current = stopMic;
+
     async function applySafety(action: SafetyAction) {
         const label = action === 'mute' ? '静音' : action === 'takeover' ? '接管' : '恢复自动';
         if (!native) {
             setSafetyState(prev => ({ ...prev, busy: false, alert: true, notice: `未收到${label}回执，状态未知。` }));
             return;
         }
+        if (action !== 'resume') await cancelMicRecording();
         setSafetyState(prev => ({ ...prev, busy: true, alert: false, notice: `正在执行${label}…` }));
         try {
             const receipt = await safetyInvoke(native.core.invoke<{ muted: boolean; takeover: boolean }>('live_safety', { action }));
@@ -330,9 +463,9 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
                 ...prev,
                 muted: receipt.muted, takeover: receipt.takeover, busy: false, alert: false,
                 notice: action === 'mute'
-                    ? '已静音：输出已停止，自动播报暂停；点击「恢复自动」可解除静音与接管。'
+                    ? '已静音：输出已停止，自动播报暂停；点击舞台下方扬声器图标可恢复声音。'
                     : action === 'takeover'
-                        ? '已接管：自动播报暂停，由人工接管；点击「恢复自动」可解除静音与接管。'
+                        ? '已接管：自动播报暂停，由人工接管；点击舞台下方扬声器图标可解除人工接管。'
                         : autoOn
                             ? '已解除静音与人工接管，自动播报继续。'
                             : '已解除静音与人工接管；自动播报未开启，可在「实时互动」重新开启。',
@@ -344,7 +477,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
             setSafetyState(prev => ({
                 ...prev, busy: false, alert: true,
                 notice: reason === 'SAFETY_NO_RECEIPT'
-                    ? `未收到${label}回执，状态未知，请重试或点击结束。`
+                    ? `未收到${label}回执，状态未知，请重试或点击停止。`
                     : `未收到${label}回执，状态未知（${message(reason)}）。`,
             }));
         }
@@ -352,6 +485,10 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
 
     async function applySafetyEnd() {
         endLoop();
+        micRecordingRef.current = false;
+        setMicRecording(false);
+        setMicNotice('');
+        setMicAlert(false);
         if (!native) {
             setSafetyState(prev => ({ ...prev, busy: false, alert: true, notice: '未收到结束回执，状态未知。' }));
             return;
@@ -373,9 +510,23 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
     }
     safetyActionRef.current = applySafety;
 
+    function visualPendingLabel(request: VisualRequest) {
+        switch (request.action) {
+            case 'select_portrait': return '正在切换数字人…';
+            case 'set_output_ratio': return '正在切换输出比例…';
+            case 'import_portrait': return '正在导入数字人形象…';
+            case 'delete_portrait': return '正在删除数字人形象…';
+            case 'apply':
+            case 'check':
+            case 'choose_model': return '正在应用视频模型设置…';
+            default: return '';
+        }
+    }
+
     async function updateVisual(request: VisualRequest): Promise<boolean> {
         if (!native) return false;
         setVisualBusy(true);
+        setVisualPending(visualPendingLabel(request));
         setVisualNotice('');
         setVisualError(false);
         try {
@@ -402,7 +553,10 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
             setVisualNotice(visualErrors[String(reason)] ?? message(reason));
             return false;
         } finally {
-            setVisualBusy(false);
+            if (alive.current) {
+                setVisualBusy(false);
+                setVisualPending('');
+            }
         }
     }
 
@@ -430,6 +584,7 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
     }
 
     const canAsk = view.busy && ['PLAYING_PREPARED', 'REPLY_ANSWER_PLAYED'].includes(view.code);
+    canAskRef.current = canAsk;
     const status = view.code === 'REPLY_ANSWER_PLAYED' ? '回答已播完，正在续播原稿。' : view.code === 'VISUAL_UNAVAILABLE' ? message(view.code) : view.kind === Kind.KIND_CONTENT_PREPARING ? '正在准备完整音画，准备期间不会播放声音；可随时停止。' : view.kind === Kind.KIND_CONTENT_PREPARED ? '内容已准备，可重复播放；修改正文或参考素材后需要重新准备。' : view.kind === Kind.KIND_PREPARING ? (view.code === 'TTS_PREPARING' ? '正在静音预热语音服务，不会播放声音；可随时停止。' : '语音已预热，正在加载并准备画面；可随时停止。') : view.kind === Kind.KIND_STARTING ? (view.code === 'REPLY_TEXT' ? '正在准备或播放已确认答案，随后继续原稿。' : view.code === 'GENERATING_ANSWER' ? '正在生成回答或播放回答，完成后自动回到被打断的句子；可随时停止。' : view.code === 'PLAYING_PREPARED' ? '正在播放已备内容，本次不会调用模型；可随时停止。' : '正在本机生成或播放音画，首次声音需要等待数秒；可随时停止，不会自动重试。') : view.kind === Kind.KIND_STOPPING ? '正在清退当前操作…' : view.kind === Kind.KIND_COMPLETED ? (view.code === 'REPLY_COMPLETED' ? '回答已播放，原稿已归位并播完。' : '本段讲解已完成，设备样本已核对。') : view.kind === Kind.KIND_STOPPED ? '当前操作已停止，不会自动继续。' : view.kind === Kind.KIND_FAILED ? message(view.code) : ready ? '语音和画面已准备，可开始讲解。' : '尚未准备数字人。';
     const sayState = safetyState.muted ? '紧急静音' : safetyState.takeover ? '人工接管' : view.kind === Kind.KIND_FAILED ? '故障待处理' : view.kind === Kind.KIND_STOPPED ? '已停止' : view.kind === Kind.KIND_COMPLETED ? '本段完成' : view.busy ? '本机运行中' : ready ? '已准备' : '待准备';
     const voiceOnly = view.code === 'VIDEO_CONFIG_REQUIRED';
@@ -440,9 +595,10 @@ export function useNightSession(): { session: NightSession; Provider: typeof Ses
         view, script, setScript, segments, segmentIndex: safeSegmentIndex, setSegmentIndex, segment, applyScene,
         error, preparedText, setPreparedText, question, setQuestion, participant, setParticipant,
         trial, trialResult, setTrialResult, enterTrial, closeTrial,
-        visual, visualBusy, visualNotice, visualError, updateVisual,
+        visual, visualBusy, visualPending, visualNotice, visualError, updateVisual,
         setupIssues, checkingSetup, checkSetup,
         safety: safetyState, applySafety, applySafetyEnd,
+        micRecording, micBusy, micNotice, micAlert, toggleMic,
         audioFallback, obs, setObs, repeat, setRepeat, looping, rounds,
         ready, contentReady, status, sayState, voiceOnly, obsAddress, obsStatus, canAsk,
         act, oneClick, playPrepared, refresh, logs, toast, toastText,

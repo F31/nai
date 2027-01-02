@@ -105,7 +105,8 @@
       "domain": "voice",
       "permission": "allow-voice-control",
       "ui": [
-        "ui/night/panels-tts.tsx"
+        "ui/night/panels-tts.tsx",
+        "ui/night/session.tsx"
       ]
     },
     {
@@ -243,7 +244,8 @@
       "domain": "live",
       "permission": "allow-voice-control",
       "ui": [
-        "ui/night/live.tsx"
+        "ui/night/live.tsx",
+        "ui/night/session.tsx"
       ]
     },
     {

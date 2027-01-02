@@ -140,14 +140,13 @@ details summary { color: var(--v); }
 .avatarSwitch { gap: 6px; flex-wrap: nowrap; }
 .overlay.top .glass.square { padding: 8px; display: inline-flex; align-items: center; justify-content: center; }
 .glass:disabled { opacity: .4; background: #1415199e; color: #ffffffa0; }
-/* Output ratio switch, left of the fullscreen button. */
+/* Output ratio switch, left of the fullscreen button: an icon-only toggle
+   whose frame shows the current ratio; the tooltip/aria-label carries the text
+   so the compact control stays discoverable without crowding the stage. */
 .metaActions { gap: 4px; flex: none; }
-.meta .ratioBtn { display: inline-flex; align-items: center; gap: 5px; width: auto; padding: 4px 8px; border: 1px solid #ffffff2e; border-radius: 999px; color: #f4f4f6; font-size: 12px; line-height: 1.5; white-space: nowrap; }
-.meta .ratioBtn b { color: var(--v); font-weight: 650; font-variant-numeric: tabular-nums; }
+.meta .ratioBtn { display: inline-flex; align-items: center; justify-content: center; padding: 4px; border-radius: 8px; color: #f4f4f6; }
 .meta .ratioBtn:hover:not(:disabled) { background: #ffffff26; color: #fff; }
-@media (max-width: 660px) {
-  .meta .ratioBtn span { display: none; }
-}
+.meta .ratioBtn:disabled { opacity: .45; }
 /* Portrait cards: floating border and lift on hover / selection. */
 .portraitGrid .portraitCard { position: relative; z-index: 0; background: #1f2026; border: 1px solid #34353b; border-radius: 12px; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease, background-color .16s ease; }
 .portraitGrid .portraitCard:hover, .portraitGrid .portraitCard:focus-within { z-index: 2; transform: translateY(-4px); border-color: var(--v); background: #262a20; box-shadow: 0 12px 24px #000000a6, 0 0 0 2px #ccfa7659; }
@@ -167,7 +166,6 @@ details summary { color: var(--v); }
 .stage.portrait .meta > .row.grow { gap: 4px; min-width: 0; flex-wrap: nowrap; }
 .stage.portrait .meta small { padding-left: 6px; font-size: 10px; white-space: nowrap; }
 .stage.portrait .metaActions { gap: 2px; margin-left: auto; }
-.stage.portrait .meta .ratioBtn { padding: 2px 6px; font-size: 11px; gap: 3px; }
 .stage.portrait .meta .plain { padding: 2px; }
 .stage.portrait .meta .plain svg { width: 17px; height: 17px; }
 @container (max-width: 230px) {
@@ -178,6 +176,17 @@ details summary { color: var(--v); }
   .stage.portrait .overlay.top .glass.square { padding: 4px; }
   .stage.portrait .overlay.top .glass svg { width: 13px; height: 13px; }
   .stage.portrait .overlay.top .glass[title="画面与输出设置"] { display: none; }
-  .stage.portrait .meta .ratioBtn span { display: none; }
   .stage.portrait .meta .plain svg { width: 15px; height: 15px; }
 }
+
+/* Operator feedback for long-running avatar switches and live voice asks. */
+.stageLoading { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 14px; text-align: center; color: #f4f6ef; background: #05060bb0; backdrop-filter: blur(2px); font-size: 13px; }
+.stageLoading small { font-size: 11px; opacity: .78; }
+.stageLoading .spinner { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #ffffff45; border-top-color: var(--v); animation: stageLoadingSpin .85s linear infinite; }
+@keyframes stageLoadingSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .stageLoading .spinner { animation: none; } }
+.transport .micToggle.on { color: #ffb4ad; background: #4a1f24; }
+.transport .micToggle.on:hover { background: #5d262c; }
+.transport .micToggle:disabled { opacity: .55; }
+.playercontrols .micNotice { margin: 6px 0 0; font-size: 12px; color: #c9cec2; }
+.playercontrols .micNotice.alert { color: #ffb4ad; }
